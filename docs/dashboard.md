@@ -10,7 +10,7 @@ sign out.
 
 | Tab | What it shows | What you can do |
 |---|---|---|
-| **Today** | Equity, cash, available and reserved cash, gross exposure, broker sync, alerts and desk health | Approve, hold or cancel proposals; run a research scan; arm the account; turn the account kill switch on or off |
+| **Today** | An equity hero card (cash, available, reserved, gross exposure, broker sync), the desk controls tile, proposals waiting for approval, open positions, alerts and desk health | Approve, hold or cancel proposals; run a research scan; arm the account; turn the account kill switch on or off |
 | **Research** | Recent runs, the candidates a run ranked (score, entry limit, invalidation, forecast, veto reason) | Open a candidate's daily chart with SMA 50/100, the prior 60-day high, the entry limit and the invalidation level |
 | **Book** | Positions with marks and unrealized P&L, active exit plans, orders with fills and venue confirmation | Read only |
 | **LLM costs** | Approximate tokens and dollars per trade for every model route (low, typical, high), per-role detail, and measured cost from model receipts | Change how many candidates are researched per proposed trade |
@@ -22,8 +22,11 @@ Every command (approve, hold, cancel, scan, arm, kill switch) asks for confirmat
 The page sets a strict Content-Security-Policy (`connect-src 'self'`, no frames, no external
 scripts or fonts). The Manrope and DM Sans fonts are embedded under the SIL Open Font License.
 
-On phones the tabs dock to the bottom of the screen. The theme follows the system unless you pick
-Dark or Light.
+The layout follows the design system of the earlier AI Day Trader dashboard: a sticky glass header
+with status pills and a segmented tab bar, a blue control tile next to the hero card, and list rows,
+tables and confirmation sheets in the same style. On phones the tabs dock to the bottom of the
+screen and tables stack into rows. The theme follows the system unless you pick Dark or Light in
+Settings or with the moon and sun button in the header.
 
 ## Building your own front end
 

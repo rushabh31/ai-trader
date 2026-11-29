@@ -1,0 +1,85 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "proposition": {
+      "title": "Proposition",
+      "type": "string"
+    },
+    "supports": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Supports",
+      "type": "array"
+    },
+    "contradicts": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Contradicts",
+      "type": "array"
+    },
+    "horizon_sessions": {
+      "title": "Horizon Sessions",
+      "type": "integer"
+    },
+    "invalidation_rule_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Invalidation Rule Id"
+    },
+    "forecast_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Forecast Ref"
+    },
+    "status": {
+      "default": "open",
+      "enum": [
+        "open",
+        "supported",
+        "contradicted",
+        "expired",
+        "superseded"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "author_role": {
+      "title": "Author Role",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "proposition",
+    "horizon_sessions",
+    "expires_at",
+    "author_role"
+  ],
+  "title": "Hypothesis",
+  "type": "object"
+}

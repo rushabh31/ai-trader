@@ -1,0 +1,121 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "source_event_id": {
+      "title": "Source Event Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "session",
+        "semantic",
+        "episodic",
+        "procedural"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "key": {
+      "pattern": "^[a-z][a-z0-9_.:-]{1,80}$",
+      "title": "Key",
+      "type": "string"
+    },
+    "value": {
+      "title": "Value"
+    },
+    "scope": {
+      "default": "user",
+      "enum": [
+        "user",
+        "account"
+      ],
+      "title": "Scope",
+      "type": "string"
+    },
+    "account_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Account Id"
+    },
+    "mode": {
+      "anyOf": [
+        {
+          "enum": [
+            "paper",
+            "live"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mode"
+    },
+    "expected_revision": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expected Revision"
+    },
+    "effective_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Effective At"
+    },
+    "matured_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Matured At"
+    },
+    "trust_class": {
+      "default": "user_asserted",
+      "enum": [
+        "user_confirmed",
+        "user_asserted",
+        "computed",
+        "model_proposed"
+      ],
+      "title": "Trust Class",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source_event_id",
+    "kind",
+    "key",
+    "value"
+  ],
+  "title": "MemoryCandidate",
+  "type": "object"
+}

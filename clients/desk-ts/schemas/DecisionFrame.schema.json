@@ -1,0 +1,272 @@
+{
+  "$defs": {
+    "Hypothesis": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "proposition": {
+          "title": "Proposition",
+          "type": "string"
+        },
+        "supports": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Supports",
+          "type": "array"
+        },
+        "contradicts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Contradicts",
+          "type": "array"
+        },
+        "horizon_sessions": {
+          "title": "Horizon Sessions",
+          "type": "integer"
+        },
+        "invalidation_rule_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Invalidation Rule Id"
+        },
+        "forecast_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Forecast Ref"
+        },
+        "status": {
+          "default": "open",
+          "enum": [
+            "open",
+            "supported",
+            "contradicted",
+            "expired",
+            "superseded"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "title": "Expires At",
+          "type": "string"
+        },
+        "author_role": {
+          "title": "Author Role",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "proposition",
+        "horizon_sessions",
+        "expires_at",
+        "author_role"
+      ],
+      "title": "Hypothesis",
+      "type": "object"
+    },
+    "Objection": {
+      "additionalProperties": false,
+      "properties": {
+        "objection_id": {
+          "title": "Objection Id",
+          "type": "string"
+        },
+        "claim_id": {
+          "title": "Claim Id",
+          "type": "string"
+        },
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "severity": {
+          "enum": [
+            "low",
+            "material",
+            "blocking"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "stale_evidence",
+            "leakage",
+            "correlated_indicators",
+            "regime_dependence",
+            "cost_risk",
+            "spread_risk",
+            "missing_evidence",
+            "data_quality",
+            "loss_scenario",
+            "other"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 600,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objection_id",
+        "claim_id",
+        "severity",
+        "reason",
+        "note"
+      ],
+      "title": "Objection",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "frame_id": {
+      "title": "Frame Id",
+      "type": "string"
+    },
+    "revision": {
+      "default": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "intent": {
+      "enum": [
+        "research",
+        "paper_proposal",
+        "explain"
+      ],
+      "title": "Intent",
+      "type": "string"
+    },
+    "requested_mode": {
+      "enum": [
+        "paper",
+        "live"
+      ],
+      "title": "Requested Mode",
+      "type": "string"
+    },
+    "entities": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Entities",
+      "type": "array"
+    },
+    "unresolved_entities": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Unresolved Entities",
+      "type": "array"
+    },
+    "horizon_sessions": {
+      "title": "Horizon Sessions",
+      "type": "integer"
+    },
+    "as_of": {
+      "format": "date-time",
+      "title": "As Of",
+      "type": "string"
+    },
+    "mandate_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Mandate Ref"
+    },
+    "observations": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Observations",
+      "type": "array"
+    },
+    "hypotheses": {
+      "items": {
+        "$ref": "#/$defs/Hypothesis"
+      },
+      "title": "Hypotheses",
+      "type": "array"
+    },
+    "objections": {
+      "items": {
+        "$ref": "#/$defs/Objection"
+      },
+      "title": "Objections",
+      "type": "array"
+    },
+    "missing_inputs": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Missing Inputs",
+      "type": "array"
+    },
+    "action_eligibility": {
+      "enum": [
+        "research_only",
+        "proposal_within_mandate",
+        "requires_operator"
+      ],
+      "title": "Action Eligibility",
+      "type": "string"
+    },
+    "next_information_request": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Next Information Request"
+    }
+  },
+  "required": [
+    "frame_id",
+    "intent",
+    "requested_mode",
+    "entities",
+    "horizon_sessions",
+    "as_of",
+    "mandate_ref",
+    "action_eligibility"
+  ],
+  "title": "DecisionFrame",
+  "type": "object"
+}

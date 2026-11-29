@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+var/
+secrets/
+.env
+clients/desk-ts/node_modules/
+clients/desk-ts/dist/
+build/
+alpaca-keys.txt
+data/
+node_modules/
+*.zip
+*.tgz
+.DS_Store
+*.egg-info/

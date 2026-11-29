@@ -1,0 +1,5 @@
+# Alpaca PAPER keys. Copy this file to alpaca-keys.txt (which git ignores) and fill in the two values.
+# Use a paper account no other app trades on. Never put live keys here: the harness refuses live
+# endpoints, and nothing in this release can enable them.
+APCA_API_KEY_ID=
+APCA_API_SECRET_KEY=

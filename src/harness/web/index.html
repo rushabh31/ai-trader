@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#080b12">
+<title>AI Trader Desk</title>
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%235b7cff'/%3E%3Cpath d='M7 21l6-6 4 4 8-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+/* Desk dashboard. One static file served by the API at "/", no build step. Glass header with status pills, a gradient hero, cards on a dark base, and tabs that
+   dock to the bottom on phones. Every number on screen comes from the /v1 API; nothing is computed here
+   except formatting. */
+:root{
+  color-scheme:dark;
+  --bg:#080b12;--bg-glow-a:#2a47c233;--bg-glow-b:#7a4fd61f;
+  --surface:#10151f;--surface-2:#151b27;--raised:#1b2232;--glass:#0b0f18cc;
+  --line:#222a3a;--line-2:#2f3a50;
+  --text:#f2f5fd;--muted:#97a3ba;--faint:#6c7890;
+  --accent:#5b7cff;--accent-hi:#8ea5ff;--accent-ink:#fff;--accent-soft:#5b7cff24;
+  --pos:#6ce6bf;--pos-soft:#6ce6bf1f;--neg:#ff8b81;--neg-soft:#ff8b811f;--warn:#f3c46d;--warn-soft:#f3c46d1f;
+  --violet:#b8a2ff;--violet-soft:#b8a2ff1f;
+  --hero-a:#4f74ff;--hero-b:#3554e0;--hero-c:#2c3ea8;
+  --shadow:0 18px 50px #00000059;--shadow-sm:0 4px 16px #00000040;
+  --radius:20px;--radius-sm:12px;--ease:cubic-bezier(.2,.8,.2,1);
+  --f-display:'Manrope','SF Pro Display',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --f-body:'DM Sans','SF Pro Text',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --f-mono:ui-monospace,'SF Mono',SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+  color-scheme:light;
+  --bg:#f3f5fa;--bg-glow-a:#5b7cff1f;--bg-glow-b:#a68bff17;
+  --surface:#fff;--surface-2:#f8f9fc;--raised:#eef1f8;--glass:#f7f8fccc;--line:#e2e6ef;--line-2:#cfd6e4;
+  --text:#0d1324;--muted:#56627a;--faint:#7c879c;--accent:#3a5bf0;--accent-hi:#2f4fe0;--accent-soft:#3a5bf01a;
+  --pos:#0b8459;--pos-soft:#0b84591a;--neg:#cf3528;--neg-soft:#cf35281a;--warn:#9a5c00;--warn-soft:#c9800018;
+  --violet:#6a4bd6;--violet-soft:#6a4bd61a;--hero-a:#4a6dff;--hero-b:#3554e0;--hero-c:#2b3fae;
+  --shadow:0 18px 44px #1a28501a;--shadow-sm:0 3px 12px #1a28500f;
+}}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f3f5fa;--bg-glow-a:#5b7cff1f;--bg-glow-b:#a68bff17;
+  --surface:#fff;--surface-2:#f8f9fc;--raised:#eef1f8;--glass:#f7f8fccc;--line:#e2e6ef;--line-2:#cfd6e4;
+  --text:#0d1324;--muted:#56627a;--faint:#7c879c;--accent:#3a5bf0;--accent-hi:#2f4fe0;--accent-soft:#3a5bf01a;
+  --pos:#0b8459;--pos-soft:#0b84591a;--neg:#cf3528;--neg-soft:#cf35281a;--warn:#9a5c00;--warn-soft:#c9800018;
+  --violet:#6a4bd6;--violet-soft:#6a4bd61a;--hero-a:#4a6dff;--hero-b:#3554e0;--hero-c:#2b3fae;
+  --shadow:0 18px 44px #1a28501a;--shadow-sm:0 3px 12px #1a28500f;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:400 15px/1.55 var(--f-body);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+  background:radial-gradient(900px 520px at 85% -8%,var(--bg-glow-a),transparent 70%),radial-gradient(700px 420px at -10% 10%,var(--bg-glow-b),transparent 70%)}
+[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;letter-spacing:-.02em}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent-hi);outline-offset:3px;border-radius:10px}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.muted{color:var(--muted)}.faint{color:var(--faint)}.warn{color:var(--warn)}
+.mono{font-family:var(--f-mono);font-size:12.5px}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.wrap{max-width:1240px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 14px;border-radius:12px;border:1px solid var(--line-2);background:var(--raised);font-size:14px;font-weight:600;white-space:nowrap;transition:transform .18s var(--ease),background .18s,border-color .18s,box-shadow .18s}
+.btn:hover{border-color:var(--faint);transform:translateY(-1px);box-shadow:var(--shadow-sm)}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}
+.btn.primary{background:linear-gradient(180deg,var(--accent-hi),var(--accent));border-color:transparent;color:var(--accent-ink);box-shadow:0 6px 22px var(--accent-soft),inset 0 1px 0 #ffffff33}
+.btn.danger{color:var(--neg);border-color:color-mix(in srgb,var(--neg) 45%,transparent);background:var(--neg-soft)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--text);background:var(--raised);box-shadow:none}
+.btn.sm{min-height:32px;padding:5px 11px;font-size:13px;border-radius:10px}
+.icon-btn{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%}
+.btn svg{width:17px;height:17px;flex-shrink:0}
+input,select{width:100%;min-width:0;min-height:44px;padding:10px 13px;border:1px solid var(--line-2);border-radius:12px;background:var(--surface-2);font-size:15px}
+input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+label{display:grid;gap:6px;font-size:13px;color:var(--muted);font-weight:600}
+
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--raised);color:var(--muted);border:1px solid var(--line);white-space:nowrap;line-height:1.3}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.pill.plain::before{display:none}
+.t-pos{color:var(--pos)!important;background:var(--pos-soft)!important;border-color:transparent!important}
+.t-neg{color:var(--neg)!important;background:var(--neg-soft)!important;border-color:transparent!important}
+.t-warn{color:var(--warn)!important;background:var(--warn-soft)!important;border-color:transparent!important}
+.t-accent{color:var(--accent-hi)!important;background:var(--accent-soft)!important;border-color:transparent!important}
+.t-violet{color:var(--violet)!important;background:var(--violet-soft)!important;border-color:transparent!important}
+.pill.sm{padding:2px 8px;font-size:11px}
+
+/* login */
+#login{min-height:100vh;display:grid;place-items:center;padding:40px 16px}
+.login-card{width:100%;max-width:440px;padding:32px;border-radius:28px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:grid;gap:18px;animation:rise .6s var(--ease) both}
+.login-card h1{font-size:28px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--hero-a),var(--hero-c));box-shadow:0 6px 20px var(--accent-soft)}
+.logo svg{width:22px;height:22px}
+.brand b{font:800 17px/1.1 var(--f-display);letter-spacing:-.02em}
+.brand small{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
+/* header */
+header.top{position:sticky;top:0;z-index:20;background:var(--glass);backdrop-filter:saturate(1.6) blur(18px);-webkit-backdrop-filter:saturate(1.6) blur(18px);border-bottom:1px solid var(--line)}
+.top-row{display:flex;align-items:center;gap:14px;min-height:64px}
+.top-pills{display:flex;gap:8px;flex-wrap:wrap;flex:1;min-width:0}
+.top-actions{display:flex;gap:8px;align-items:center}
+.top-actions select{min-height:38px;padding:6px 10px;font-size:13.5px;width:auto;max-width:200px}
+nav.tabs{display:flex;gap:4px;padding:6px;margin:14px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:16px;width:max-content;max-width:100%;overflow-x:auto}
+nav.tabs button{border:0;background:transparent;color:var(--muted);padding:8px 14px;border-radius:11px;font-weight:600;font-size:14px;display:flex;gap:8px;align-items:center;white-space:nowrap}
+nav.tabs button svg{width:17px;height:17px}
+nav.tabs button[aria-selected="true"]{background:var(--raised);color:var(--text);box-shadow:var(--shadow-sm)}
+nav.tabs .badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:11px;display:inline-grid;place-items:center}
+
+main{padding:18px 0 110px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.span2{grid-column:span 2}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;box-shadow:var(--shadow-sm);min-width:0;animation:rise .45s var(--ease) both}
+.card h2{font-size:17px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.card-head p{font-size:13px;color:var(--muted);margin-top:2px}
+.hero{background:linear-gradient(135deg,var(--hero-a),var(--hero-b) 55%,var(--hero-c));color:#fff;border:0;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-80px;top:-80px;width:280px;height:280px;border-radius:50%;background:#ffffff14}
+.hero .eyebrow{color:#ffffffb3}
+.hero .big{font:800 clamp(34px,6vw,48px)/1.05 var(--f-display);letter-spacing:-.03em;margin:6px 0 4px}
+.hero .pill{background:#ffffff1f;color:#fff;border-color:#ffffff2e}
+.hero-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:18px;position:relative;z-index:1}
+.hero-stats div{background:#ffffff14;border-radius:14px;padding:10px 12px}
+.hero-stats span{display:block;font-size:12px;color:#ffffffb3}
+.hero-stats b{font:700 18px/1.3 var(--f-display)}
+.stat{display:grid;gap:2px}
+.stat span{font-size:12.5px;color:var(--muted)}
+.stat b{font:700 20px/1.25 var(--f-display);letter-spacing:-.01em}
+
+.list{display:grid;gap:10px}
+.item{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2);flex-wrap:wrap}
+.item.selectable{cursor:pointer;transition:border-color .15s}
+.item.selectable:hover,.item.selected{border-color:var(--accent)}
+.item .main{display:grid;gap:3px;min-width:0;flex:1}
+.item .main b{font:700 15px/1.3 var(--f-display)}
+.item .meta{font-size:12.5px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}
+.item .acts{display:flex;gap:8px;flex-wrap:wrap}
+.empty{padding:22px;text-align:center;color:var(--muted);font-size:14px;border:1px dashed var(--line-2);border-radius:14px}
+
+.tbl-wrap{overflow-x:auto;margin:0 -4px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.r,th.r{text-align:right}
+tr:last-child td{border-bottom:0}
+
+.chart{width:100%;height:auto;display:block}
+.chart .grid-l{stroke:var(--line);stroke-width:1}
+.chart text{fill:var(--faint);font:11px var(--f-body)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13.5px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right}
+.note{font-size:12.5px;color:var(--muted);line-height:1.5}
+.banner{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:var(--warn-soft);color:var(--warn);font-size:13.5px;margin-bottom:16px}
+.banner.neg{background:var(--neg-soft);color:var(--neg)}
+.scen{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.scen div{padding:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line)}
+.scen div.typ{border-color:var(--accent);background:var(--accent-soft)}
+.scen span{font-size:12px;color:var(--muted);text-transform:capitalize}
+.scen b{display:block;font:800 22px/1.2 var(--f-display)}
+.scen small{color:var(--muted);font-size:12px}
+.seg{display:inline-flex;padding:4px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);gap:2px}
+.seg button{border:0;background:transparent;padding:6px 12px;border-radius:9px;color:var(--muted);font-weight:600;font-size:13px}
+.seg button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:50;padding:12px 18px;border-radius:14px;background:var(--raised);border:1px solid var(--line-2);box-shadow:var(--shadow);font-size:14px;max-width:min(560px,92vw)}
+#toast.err{border-color:var(--neg);color:var(--neg)}
+dialog{border:1px solid var(--line-2);border-radius:22px;background:var(--surface);color:var(--text);padding:22px;max-width:min(460px,92vw);box-shadow:var(--shadow)}
+dialog::backdrop{background:#000a;backdrop-filter:blur(3px)}
+dialog .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.skel{height:14px;border-radius:7px;background:linear-gradient(90deg,var(--raised),var(--surface-2),var(--raised));background-size:200% 100%;animation:sh 1.2s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+
+@media (max-width:980px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:1fr}.hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){
+  .g2,.g4{grid-template-columns:1fr}.span2{grid-column:auto}
+  .top-pills .opt{display:none}
+  nav.tabs{position:fixed;left:10px;right:10px;bottom:max(10px,env(safe-area-inset-bottom,0px));z-index:30;margin:0;width:auto;justify-content:space-between;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:var(--shadow)}
+  nav.tabs button{flex-direction:column;gap:2px;font-size:11px;padding:6px 8px;flex:1}
+  .scen{grid-template-columns:1fr}
+  .card{padding:16px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<section id="login" hidden>
+  <form class="login-card" id="login-form" autocomplete="off">
+    <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l5-5 4 4 7-8"/></svg></div>
+      <div><b>AI Trader</b><small>Paper-first research desk</small></div></div>
+    <div><h1>Sign in to the desk</h1><p class="muted" style="margin-top:6px">Paste the API token for your principal. It stays in this browser only.</p></div>
+    <label>API token<input id="token" type="password" required minlength="24" spellcheck="false" autocomplete="off" placeholder="harness_api_token"></label>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p class="note" id="login-err" role="alert"></p>
+    <p class="note">The token is the one in <span class="mono">secrets/migrate/harness_api_token</span> on the host, or one added with <span class="mono">harness add-principal</span>.</p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="wrap top-row">
+      <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l5-5 4 4 7-8"/></svg></div>
+        <div><b>AI Trader</b><small id="who">desk</small></div></div>
+      <div class="top-pills" id="top-pills"></div>
+      <div class="top-actions">
+        <select id="acct" aria-label="Account"></select>
+        <button class="btn ghost icon-btn" id="refresh" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <nav class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-tab="today" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12l9-8 9 8M5 10v10h14V10"/></svg>Today<span class="badge" id="badge-approvals" hidden></span></button>
+      <button role="tab" data-tab="research" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Research</button>
+      <button role="tab" data-tab="book" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6"/></svg>Book</button>
+      <button role="tab" data-tab="costs" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12"/></svg>LLM costs</button>
+      <button role="tab" data-tab="settings" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+    </nav>
+
+    <main>
+      <div id="banners"></div>
+
+      <!-- TODAY -->
+      <section data-view="today" class="grid">
+        <div class="card hero" id="hero"><div class="skel" style="width:40%"></div></div>
+        <div class="grid g3">
+          <div class="card span2">
+            <div class="card-head"><div><h2>Waiting for your approval</h2><p>Proposed entries and exits. Approval asks the risk service to sign a short-lived authorization.</p></div></div>
+            <div class="list" id="approvals"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div><h2>Controls</h2><p>Paper account actions.</p></div></div>
+            <div class="grid" style="gap:10px">
+              <button class="btn primary" id="btn-scan">Run a research scan</button>
+              <button class="btn" id="btn-arm">Arm account</button>
+              <button class="btn danger" id="btn-kill">Kill switch for this account</button>
+              <button class="btn" id="btn-unkill" hidden>Clear kill switch</button>
+            </div>
+            <p class="note" style="margin-top:12px">Arming checks the paper endpoint, keys and account status. The kill switch blocks new entries and cancels working entry orders; protective exits keep running.</p>
+          </div>
+        </div>
+        <div class="grid g2">
+          <div class="card"><div class="card-head"><div><h2>Alerts</h2><p>Unresolved, newest first.</p></div></div><div class="list" id="alerts"></div></div>
+          <div class="card"><div class="card-head"><div><h2>Desk health</h2><p>From <span class="mono">/v1/readyz</span>.</p></div></div><dl class="kv" id="health"></dl></div>
+        </div>
+      </section>
+
+      <!-- RESEARCH -->
+      <section data-view="research" class="grid" hidden>
+        <div class="grid g3">
+          <div class="card">
+            <div class="card-head"><div><h2>Runs</h2><p>Latest research runs for this account.</p></div></div>
+            <div class="list" id="runs"></div>
+          </div>
+          <div class="card span2">
+            <div class="card-head"><div><h2 id="cand-title">Candidates</h2><p id="cand-sub">Pick a run to see what it ranked.</p></div></div>
+            <div class="list" id="candidates"></div>
+          </div>
+        </div>
+        <div class="card" id="chart-card" hidden>
+          <div class="card-head"><div><h2 id="chart-title">Chart</h2><p id="chart-sub"></p></div><div class="seg" id="chart-range"><button data-n="60" aria-pressed="false">60D</button><button data-n="120" aria-pressed="true">120D</button></div></div>
+          <div id="chart"></div>
+          <div class="legend" id="chart-legend"></div>
+        </div>
+      </section>
+
+      <!-- BOOK -->
+      <section data-view="book" class="grid" hidden>
+        <div class="card"><div class="card-head"><div><h2>Positions</h2><p id="pos-sub">Marked from the ledger.</p></div></div><div class="tbl-wrap" id="positions"></div></div>
+        <div class="card"><div class="card-head"><div><h2>Exit plans</h2><p>Protective stops and trailing exits the exit worker manages.</p></div></div><div class="tbl-wrap" id="exits"></div></div>
+        <div class="card"><div class="card-head"><div><h2>Orders</h2><p>An order the venue has not confirmed reads as unknown until reconciliation; nothing resubmits it.</p></div></div><div class="tbl-wrap" id="orders"></div></div>
+      </section>
+
+      <!-- COSTS -->
+      <section data-view="costs" class="grid" hidden>
+        <div class="card">
+          <div class="card-head"><div><h2>Approximate LLM cost per trade</h2><p id="cost-note">Estimates, not a bill.</p></div>
+            <label style="width:180px">Candidates researched per trade<input id="cpt" type="number" min="1" max="50" step="1" value="3"></label></div>
+          <div class="grid" id="routes"></div>
+        </div>
+        <div class="grid g2">
+          <div class="card"><div class="card-head"><div><h2>Measured from model receipts</h2><p id="meas-sub">Actual usage, last 30 days.</p></div></div><div id="measured"></div></div>
+          <div class="card"><div class="card-head"><div><h2>How the estimate is built</h2><p>Assumptions the API states with every estimate.</p></div></div><div id="assumptions"></div></div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section data-view="settings" class="grid g2" hidden>
+        <div class="card">
+          <div class="card-head"><div><h2>Display</h2></div></div>
+          <div class="grid" style="gap:14px">
+            <label>Theme<div class="seg" id="theme"><button data-v="auto">Auto</button><button data-v="dark">Dark</button><button data-v="light">Light</button></div></label>
+            <label>Refresh every<select id="every"><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="60">1 minute</option><option value="0">Manual only</option></select></label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2>Session</h2></div></div>
+          <dl class="kv" id="me"></dl>
+          <div style="margin-top:16px"><button class="btn danger" id="signout">Sign out of this browser</button></div>
+        </div>
+        <div class="card span2">
+          <div class="card-head"><div><h2>Mandate</h2><p>Limits the risk service enforces on this account.</p></div></div>
+          <dl class="kv" id="mandate"></dl>
+        </div>
+        <div class="card span2">
+          <h2>About</h2>
+          <p class="note" style="margin-top:8px">Paper trading only. Live trading, IBKR and Robinhood are disabled stubs behind <span class="mono">live_trading_enabled: false</span>. Models never produce prices, sizes or limits; the deterministic services do, and the risk service signs every authorization. Nothing here is investment advice.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<dialog id="dlg"><h3 id="dlg-title" style="font-size:18px"></h3><p id="dlg-body" class="muted" style="margin-top:8px;font-size:14px"></p>
+  <label id="dlg-reason-wrap" style="margin-top:12px">Reason (optional)<input id="dlg-reason" maxlength="500"></label>
+  <div class="acts"><button class="btn ghost" value="cancel" id="dlg-no">Cancel</button><button class="btn primary" id="dlg-yes">Confirm</button></div></dialog>
+<div id="toast" hidden role="status"></div>
+
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("desk." + k); return v === null ? d : v; } catch { return d; } },
+  set(k, v) { try { v === null ? localStorage.removeItem("desk." + k) : localStorage.setItem("desk." + k, v); } catch {} },
+};
+const S = { token: store.get("token", ""), me: null, acct: store.get("acct", ""), tab: store.get("tab", "today"),
+            run: null, cand: null, chartN: 120, timer: null, busy: false };
+
+// ---------------------------------------------------------------- formatting
+const n = v => v === null || v === undefined || v === "" ? null : Number(v);
+const usd = (v, d = 2) => n(v) === null ? "—" : n(v).toLocaleString(undefined, {style: "currency", currency: "USD", minimumFractionDigits: d, maximumFractionDigits: d});
+const num = (v, d = 0) => n(v) === null ? "—" : n(v).toLocaleString(undefined, {maximumFractionDigits: d, minimumFractionDigits: d});
+const tok = v => { v = n(v); if (v === null) return "—"; return v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : String(v); };
+const when = v => { if (!v) return "—"; const d = new Date(v); if (isNaN(d)) return esc(v);
+  const s = (Date.now() - d) / 1000; if (Math.abs(s) < 60) return "just now"; if (s > 0 && s < 3600) return Math.round(s / 60) + "m ago";
+  if (s > 0 && s < 86400) return Math.round(s / 3600) + "h ago"; return d.toLocaleString(undefined, {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); };
+const tone = s => { s = String(s || "").toLowerCase();
+  if (/(fill|done|active|armed|ok|approved|complete|accept|proposed_trade|trade)/.test(s)) return "t-pos";
+  if (/(reject|fail|error|veto|cancel|kill|divergent|unknown|halt|block)/.test(s)) return "t-neg";
+  if (/(queue|running|pending|hold|proposed|working|wait|dispatch|submitted)/.test(s)) return "t-warn";
+  return ""; };
+const pill = (txt, t = tone(txt), extra = "") => `<span class="pill sm ${t} ${extra}">${esc(txt)}</span>`;
+const empty = t => `<div class="empty">${esc(t)}</div>`;
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+function toast(msg, err = false) {
+  const t = $("#toast"); t.textContent = msg; t.className = err ? "err" : ""; t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, err ? 7000 : 3500);
+}
+
+// ---------------------------------------------------------------- API
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+async function api(path, {method = "GET", body, idem = false} = {}) {
+  const h = {"Authorization": "Bearer " + S.token, "Accept": "application/json"};
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  if (idem) h["Idempotency-Key"] = typeof idem === "string" ? idem : uuid();
+  const r = await fetch(path, {method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store"});
+  let data = null; try { data = await r.json(); } catch {}
+  if (r.status === 401) { signOut("Your token was not accepted. Sign in again."); throw new ApiError(401, "unauthorized"); }
+  if (!r.ok) throw new ApiError(r.status, (data && (data.detail || data.error || data.message)) ? (typeof data.detail === "string" ? data.detail : (data.error || data.message || JSON.stringify(data.detail))) : r.statusText);
+  return data;
+}
+const acctPath = () => { const [a, m] = S.acct.split(":"); return `/v1/accounts/${encodeURIComponent(a)}/${encodeURIComponent(m)}`; };
+const safe = async (p, d = null) => { try { return await p; } catch (e) { if (e.status !== 401) console.warn(e); return d; } };
+
+// ---------------------------------------------------------------- auth
+function signOut(msg) {
+  S.token = ""; store.set("token", null); S.me = null; clearInterval(S.timer);
+  $("#app").hidden = true; $("#login").hidden = false; $("#login-err").textContent = msg || "";
+}
+$("#login-form").addEventListener("submit", async e => {
+  e.preventDefault(); S.token = $("#token").value.trim(); $("#login-err").textContent = "";
+  try { S.me = await api("/v1/me"); store.set("token", S.token); $("#token").value = ""; start(); }
+  catch (err) { if (err.status !== 401) $("#login-err").textContent = "Could not reach the desk API: " + err.message; }
+});
+$("#signout").addEventListener("click", () => signOut("Signed out."));
+
+// ---------------------------------------------------------------- shell
+function setTab(t) {
+  S.tab = t; store.set("tab", t);
+  $$("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  $$("main section[data-view]").forEach(s => s.hidden = s.dataset.view !== t);
+  refresh();
+}
+$$("#tabs button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+$("#refresh").addEventListener("click", () => refresh(true));
+$("#acct").addEventListener("change", e => { S.acct = e.target.value; store.set("acct", S.acct); S.run = S.cand = null; refresh(true); });
+
+function applyTheme(v) {
+  if (v === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = v;
+  store.set("theme", v); $$("#theme button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+}
+$$("#theme button").forEach(b => b.addEventListener("click", e => { e.preventDefault(); applyTheme(b.dataset.v); }));
+applyTheme(store.get("theme", "auto"));
+$("#every").value = store.get("every", "20");
+$("#every").addEventListener("change", e => { store.set("every", e.target.value); schedule(); });
+function schedule() { clearInterval(S.timer); const s = Number($("#every").value); if (s > 0) S.timer = setInterval(() => { if (!document.hidden) refresh(); }, s * 1000); }
+
+function confirmDlg(title, body, {reason = false, danger = false, yes = "Confirm"} = {}) {
+  return new Promise(res => {
+    const d = $("#dlg"); $("#dlg-title").textContent = title; $("#dlg-body").textContent = body;
+    $("#dlg-reason-wrap").hidden = !reason; $("#dlg-reason").value = "";
+    const y = $("#dlg-yes"); y.textContent = yes; y.className = "btn " + (danger ? "danger" : "primary");
+    const done = v => { d.close(); y.onclick = $("#dlg-no").onclick = null; res(v); };
+    y.onclick = e => { e.preventDefault(); done({reason: $("#dlg-reason").value.trim()}); };
+    $("#dlg-no").onclick = e => { e.preventDefault(); done(null); };
+    d.oncancel = () => res(null);
+    d.showModal();
+  });
+}
+
+async function start() {
+  $("#login").hidden = true; $("#app").hidden = false;
+  if (!S.me) S.me = await api("/v1/me");
+  const accs = S.me.accounts || [];
+  $("#who").textContent = S.me.principal_id + " · " + (S.me.roles || []).join(", ");
+  $("#acct").innerHTML = accs.map(a => `<option value="${esc(a.account_id + ":" + a.mode)}">${esc(a.account_id)} · ${esc(a.mode)}</option>`).join("") || `<option value="">No accounts bound</option>`;
+  if (!accs.some(a => a.account_id + ":" + a.mode === S.acct)) S.acct = accs[0] ? accs[0].account_id + ":" + accs[0].mode : "";
+  $("#acct").value = S.acct;
+  $("#me").innerHTML = `<dt>Principal</dt><dd class="mono">${esc(S.me.principal_id)}</dd><dt>Roles</dt><dd>${esc((S.me.roles || []).join(", ") || "none")}</dd><dt>Accounts</dt><dd>${esc(accs.map(a => a.account_id + " (" + a.mode + ")").join(", ") || "none")}</dd>`;
+  schedule(); setTab(S.tab);
+}
+
+// ---------------------------------------------------------------- refresh
+async function refresh(force = false) {
+  if (!S.token || (S.busy && !force)) return;
+  S.busy = true;
+  try {
+    const common = Promise.all([safe(api("/v1/readyz")), safe(api("/v1/kill-switches"), []), S.acct ? safe(api(acctPath())) : null,
+                                S.acct ? safe(api(acctPath() + "/intents"), []) : []]);
+    const [ready, kills, acct, intents] = await common;
+    renderTop(ready, kills, acct, intents);
+    if (S.tab === "today") await renderToday(ready, kills, acct, intents);
+    else if (S.tab === "research") await renderResearch();
+    else if (S.tab === "book") await renderBook();
+    else if (S.tab === "costs") await renderCosts();
+    else if (S.tab === "settings") renderSettings(acct);
+  } finally { S.busy = false; }
+}
+
+function killFor(kills) {
+  const [a, m] = (S.acct || ":").split(":");
+  return (kills || []).filter(k => k.active !== false && (k.scope_kind === "desk" || (k.scope_kind === "account" && k.scope_value === `${a}:${m}`)));
+}
+
+function renderTop(ready, kills, acct, intents) {
+  const p = [];
+  p.push(`<span class="pill t-accent">Paper</span>`);
+  p.push(ready ? (ready.live_trading_enabled ? `<span class="pill t-neg">Live trading enabled</span>` : `<span class="pill opt">Live off</span>`) : `<span class="pill t-neg">API unreachable</span>`);
+  if (acct) {
+    p.push(acct.armed ? `<span class="pill t-pos">Armed</span>` : `<span class="pill t-warn">Not armed</span>`);
+    if (acct.divergent) p.push(`<span class="pill t-neg">Divergent</span>`);
+  }
+  if (killFor(kills).length) p.push(`<span class="pill t-neg">Kill switch on</span>`);
+  if (ready && ready.order_writer) { const age = (Date.now() - new Date(ready.order_writer.heartbeat_at)) / 1000;
+    p.push(age < 60 ? `<span class="pill t-pos opt">Order writer up</span>` : `<span class="pill t-warn opt">Order writer quiet ${Math.round(age / 60)}m</span>`); }
+  $("#top-pills").innerHTML = p.join("");
+  const pend = (intents || []).filter(i => i.state === "Proposed").length;
+  const b = $("#badge-approvals"); b.hidden = !pend; b.textContent = pend;
+  const ban = [];
+  if (acct && acct.divergent) ban.push(`<div class="banner neg"><b>Account divergent.</b>&nbsp;The broker shows positions or cash the ledger did not book. New entries are held until reconciliation clears it.</div>`);
+  if (acct && acct.status && acct.status !== "active") ban.push(`<div class="banner">Account status is <b>&nbsp;${esc(acct.status)}&nbsp;</b>${acct.paused_reason ? "(" + esc(acct.paused_reason) + ")" : ""}.</div>`);
+  $("#banners").innerHTML = ban.join("");
+}
+
+// ---------------------------------------------------------------- today
+async function renderToday(ready, kills, acct, intents) {
+  const alerts = await safe(api("/v1/alerts"), []);
+  if (acct) {
+    const a = acct, v = a.venue || {};
+    const exp = n(a.equity) ? (n(a.gross_exposure) / n(a.equity) * 100) : null;
+    $("#hero").innerHTML = `<div style="position:relative;z-index:1">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><span class="eyebrow">Equity · ${esc(S.acct.replace(":", " · "))}</span>
+      <span>${pill(a.armed ? "Armed" : "Not armed", "", "plain")} ${pill(a.status || "unknown", "", "plain")}</span></div>
+      <div class="big num">${usd(a.equity)}</div>
+      <div style="font-size:13.5px;color:#ffffffcc">${v.broker_equity ? `Broker reports ${usd(v.broker_equity)} · synced ${when(v.broker_synced_at)}` : "Simulated venue"} · ledger v${esc(a.ledger_version)}</div>
+      <div class="hero-stats">
+        <div><span>Cash</span><b class="num">${usd(a.cash)}</b></div>
+        <div><span>Available</span><b class="num">${usd(a.available_cash)}</b></div>
+        <div><span>Reserved</span><b class="num">${usd(a.reserved)}</b></div>
+        <div><span>Gross exposure</span><b class="num">${usd(a.gross_exposure, 0)}${exp !== null ? ` <small style="font-size:12px;opacity:.8">${exp.toFixed(1)}%</small>` : ""}</b></div>
+      </div></div>`;
+  } else $("#hero").innerHTML = `<p>No account is bound to this principal.</p>`;
+  const kill = killFor(kills).length > 0;
+  $("#btn-kill").hidden = kill; $("#btn-unkill").hidden = !kill;
+  $("#btn-arm").textContent = acct && acct.armed ? "Re-check and arm" : "Arm account";
+
+  const pend = (intents || []).filter(i => i.state === "Proposed");
+  const recent = (intents || []).filter(i => i.state !== "Proposed").slice(0, 4);
+  $("#approvals").innerHTML = pend.length ? pend.map(i => `<div class="item">
+      <div class="main"><b>${esc(i.side === "buy" ? "Buy" : i.side === "sell" ? "Sell" : i.side)} ${num(i.quantity)} ${esc(i.symbol)} ${i.limit_price ? "@ " + usd(i.limit_price) : ""}</b>
+      <div class="meta"><span>${esc(i.purpose)}</span><span>${esc(i.order_type)} · ${esc(i.tif)}</span><span>expires ${when(i.expires_at)}</span>${i.limit_price ? `<span>notional ${usd(n(i.limit_price) * n(i.quantity), 0)}</span>` : ""}</div></div>
+      <div class="acts"><button class="btn primary sm" data-act="approve" data-id="${esc(i.intent_id)}" data-label="${esc(i.side + " " + i.quantity + " " + i.symbol)}">Approve</button>
+      <button class="btn sm" data-act="hold" data-id="${esc(i.intent_id)}">Hold</button><button class="btn danger sm" data-act="cancel" data-id="${esc(i.intent_id)}">Cancel</button></div></div>`).join("")
+    : empty("Nothing waiting. Proposals appear here after a research run.") + (recent.length ? `<p class="eyebrow" style="margin-top:8px">Recent</p>` + recent.map(i => `<div class="item"><div class="main"><b>${esc(i.side)} ${num(i.quantity)} ${esc(i.symbol)}</b><div class="meta"><span>${esc(i.purpose)}</span><span>${when(i.created_at)}</span></div></div>${pill(i.state)}</div>`).join("") : "");
+
+  $("#alerts").innerHTML = (alerts || []).length ? alerts.slice(0, 8).map(a => `<div class="item"><div class="main"><b>${esc(a.kind)}</b><div class="meta"><span>${esc(a.message)}</span><span>${when(a.created_at)}</span></div></div>${pill(a.severity, a.severity === "critical" || a.severity === "error" ? "t-neg" : "t-warn")}</div>`).join("") : empty("No open alerts.");
+
+  const ow = ready && ready.order_writer, op = ready && ready.overlay_projection;
+  $("#health").innerHTML = ready ? `<dt>API</dt><dd>${pill("ok", "t-pos")}</dd><dt>Tenant</dt><dd class="mono">${esc(ready.tenant)}</dd>
+     <dt>Live trading</dt><dd>${ready.live_trading_enabled ? pill("enabled", "t-neg") : pill("disabled", "t-pos")}</dd>
+     <dt>Order writer</dt><dd>${ow ? esc(ow.owner) + " · " + when(ow.heartbeat_at) : "not started"}</dd>
+     <dt>Overlay projection</dt><dd>${op ? num(op.lag_events) + " events behind" : "—"}</dd>
+     <dt>Kill switches</dt><dd>${(kills || []).filter(k => k.active !== false).length || "none"}</dd>` : `<dt>API</dt><dd>${pill("unreachable", "t-neg")}</dd>`;
+}
+
+$("#approvals").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const id = b.dataset.id, act = b.dataset.act;
+  let body;
+  if (act === "approve") {
+    const ok = await confirmDlg("Approve " + b.dataset.label + "?", "The risk service re-checks the quote, entry window and limits, then signs a short-lived authorization and the order service sends it to the paper venue.", {yes: "Approve"});
+    if (!ok) return; body = undefined;
+  } else {
+    const ok = await confirmDlg(act === "hold" ? "Hold this proposal?" : "Cancel this proposal?", act === "hold" ? "It stays on the desk but is not sent." : "It will not be sent. You can run research again later.", {reason: true, danger: act === "cancel", yes: act === "hold" ? "Hold" : "Cancel proposal"});
+    if (!ok) return; body = {reason: ok.reason};
+  }
+  b.disabled = true;
+  try {
+    const r = await api(`${acctPath()}/intents/${encodeURIComponent(id)}/${act}`, {method: "POST", body, idem: true});
+    if (act === "approve") toast(r.decision === "approve" || r.decision === "approved" || r.order ? "Approved. The order service will send it." : "Risk service said " + (r.decision || "no") + ": " + (r.reasons || []).join("; "), !(r.order || /approv/.test(r.decision || "")));
+    else toast(act === "hold" ? "Held." : "Cancelled.");
+  } catch (err) { toast(err.message, true); }
+  refresh(true);
+});
+
+$("#btn-scan").addEventListener("click", async () => {
+  const ok = await confirmDlg("Run a research scan?", "Queues one research run for this account. It screens the universe, researches the best candidates and may propose trades for your approval. Model routes may cost money if enabled.", {yes: "Run scan"});
+  if (!ok) return;
+  try { const r = await api(acctPath() + "/runs", {method: "POST", body: {}, idem: "ui-scan:" + uuid()}); toast("Run " + r.run_id + " " + r.status + "."); S.run = r.run_id; }
+  catch (err) { toast(err.message, true); }
+  refresh(true);
+});
+$("#btn-arm").addEventListener("click", async () => {
+  try { const r = await api(acctPath() + "/arm", {method: "POST", idem: true}); toast(r.armed ? "Account armed." : "Not armed: " + ((r.reasons || r.checks || []).join ? (r.reasons || []).join("; ") : JSON.stringify(r)), !r.armed); }
+  catch (err) { toast(err.message, true); }
+  refresh(true);
+});
+async function setKill(active) {
+  const ok = await confirmDlg(active ? "Turn on the kill switch?" : "Clear the kill switch?", active ? "Blocks new entries and cancels working entry orders for this account. Protective exits keep running." : "New entries can be proposed and sent again. Only a risk admin can do this.", {reason: true, danger: active, yes: active ? "Turn on" : "Clear"});
+  if (!ok) return;
+  try { await api("/v1/kill-switches", {method: "POST", idem: true, body: {scope_kind: "account", scope_value: S.acct, active, reason: ok.reason}}); toast(active ? "Kill switch on." : "Kill switch cleared."); }
+  catch (err) { toast(err.message, true); }
+  refresh(true);
+}
+$("#btn-kill").addEventListener("click", () => setKill(true));
+$("#btn-unkill").addEventListener("click", () => setKill(false));
+
+// ---------------------------------------------------------------- research
+async function renderResearch() {
+  if (!S.acct) return;
+  const runs = await safe(api(acctPath() + "/runs?limit=15"), []);
+  if (!S.run && runs.length) S.run = runs[0].run_id;
+  $("#runs").innerHTML = runs.length ? runs.map(r => `<div class="item selectable ${r.run_id === S.run ? "selected" : ""}" data-run="${esc(r.run_id)}">
+     <div class="main"><b>${esc(r.decision_session || "latest")} · ${esc(r.strategy_version || "")}</b>
+     <div class="meta"><span class="mono">${esc(r.run_id.slice(-10))}</span><span>${when(r.created_at)}</span>${n(r.spent) ? `<span>${usd(r.spent, 4)} spent</span>` : ""}</div>
+     ${r.error ? `<div class="meta neg">${esc(r.error)}</div>` : ""}</div>${pill(r.state || r.status)}</div>`).join("") : empty("No runs yet. Start one from Today.");
+  if (!S.run) { $("#candidates").innerHTML = ""; return; }
+  const c = await safe(api(acctPath() + "/candidates?run_id=" + encodeURIComponent(S.run)), {candidates: []});
+  const cs = (c && c.candidates) || [];
+  $("#cand-title").textContent = "Candidates";
+  $("#cand-sub").textContent = cs.length ? `${cs.length} ranked by run ${S.run.slice(-10)}.` : "This run ranked no candidates.";
+  if (!S.cand && cs.length) S.cand = cs[0].instrument_id;
+  $("#candidates").innerHTML = cs.length ? cs.map(x => { const f = x.forecast || {}, d = x.decision || {};
+    return `<div class="item selectable ${x.instrument_id === S.cand ? "selected" : ""}" data-ins="${esc(x.instrument_id)}" data-entry="${esc(x.entry_limit ?? "")}" data-inv="${esc(x.invalidation ?? "")}" data-sym="${esc(x.symbol)}">
+      <div class="main"><b>#${esc(x.rank ?? "–")} ${esc(x.symbol)} <span class="faint" style="font-weight:500;font-size:13px">score ${num(x.score, 2)}</span></b>
+      <div class="meta">${x.entry_limit ? `<span>entry ≤ ${usd(x.entry_limit)}</span>` : ""}${x.invalidation ? `<span>invalidation ${usd(x.invalidation)}</span>` : ""}${f.expected_return !== undefined ? `<span>forecast ${num(n(f.expected_return) * 100, 2)}%</span>` : ""}${f.prob_up !== undefined ? `<span>P(up) ${num(n(f.prob_up) * 100, 0)}%</span>` : ""}</div>
+      ${x.veto_reason ? `<div class="meta neg">Vetoed: ${esc(x.veto_reason)}</div>` : ""}${d.summary || d.rationale ? `<div class="meta">${esc(d.summary || d.rationale)}</div>` : ""}</div>${pill(x.state)}</div>`; }).join("") : empty("No candidates passed the screen for this run.");
+  if (S.cand) await renderChart();
+}
+$("#runs").addEventListener("click", e => { const it = e.target.closest("[data-run]"); if (!it) return; S.run = it.dataset.run; S.cand = null; renderResearch(); });
+$("#candidates").addEventListener("click", e => { const it = e.target.closest("[data-ins]"); if (!it) return; S.cand = it.dataset.ins; $$("#candidates .item").forEach(x => x.classList.toggle("selected", x === it)); renderChart(); });
+$$("#chart-range button").forEach(b => b.addEventListener("click", () => { S.chartN = Number(b.dataset.n); $$("#chart-range button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); renderChart(); }));
+
+async function renderChart() {
+  const card = $("#chart-card"); const it = $(`#candidates [data-ins="${CSS.escape(S.cand)}"]`);
+  const ch = await safe(api("/v1/charts/" + encodeURIComponent(S.cand)));
+  if (!ch || !ch.bars || !ch.bars.length) { card.hidden = true; return; }
+  card.hidden = false;
+  const N = Math.min(S.chartN, ch.bars.length), bars = ch.bars.slice(-N), off = ch.bars.length - N;
+  const ind = ch.indicators || {}, sl = k => (ind[k] || []).slice(-N);
+  const entry = it ? n(it.dataset.entry) : null, inv = it ? n(it.dataset.inv) : null, ph = ch.levels ? n(ch.levels.prior_high) : null;
+  const vals = bars.flatMap(b => [n(b.h), n(b.l)]).concat(sl("sma_50"), sl("sma_100")).map(n).filter(v => v !== null && !isNaN(v));
+  [entry, inv, ph].forEach(v => v !== null && vals.push(v));
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .06 || 1; lo -= pad; hi += pad;
+  const W = 900, H = 340, L = 8, R = 62, T = 10, B = 26, iw = W - L - R, ih = H - T - B;
+  const x = i => L + (i + .5) * iw / N, y = v => T + (hi - v) / (hi - lo) * ih, bw = Math.max(1.5, iw / N * .62);
+  const css = getComputedStyle(document.documentElement), col = k => css.getPropertyValue(k).trim();
+  let g = "";
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; g += `<line class="grid-l" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${W - R + 6}" y="${y(v) + 4}">${v.toFixed(2)}</text>`; }
+  const step = Math.max(1, Math.round(N / 6));
+  bars.forEach((b, i) => { if (i % step === 0) g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc(String(b.t).slice(5, 10))}</text>`; });
+  let c = "";
+  bars.forEach((b, i) => { const up = n(b.c) >= n(b.o), k = up ? col("--pos") : col("--neg");
+    c += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(n(b.h))}" y2="${y(n(b.l))}" stroke="${k}" stroke-width="1"/>`;
+    c += `<rect x="${x(i) - bw / 2}" y="${y(Math.max(n(b.o), n(b.c)))}" width="${bw}" height="${Math.max(1, Math.abs(y(n(b.o)) - y(n(b.c))))}" fill="${k}" opacity="${b.complete === false ? .45 : .9}" rx="1"/>`; });
+  const line = (arr, k, w = 1.8, dash = "") => { const pts = arr.map((v, i) => n(v) === null ? null : `${x(i)},${y(n(v))}`); let d = "", on = false;
+    pts.forEach(p => { if (p) { d += (on ? "L" : "M") + p; on = true; } else on = false; }); return d ? `<path d="${d}" fill="none" stroke="${k}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""}/>` : ""; };
+  const hl = (v, k, label) => v === null ? "" : `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${k}" stroke-width="1.4" stroke-dasharray="5 4"/><rect x="${W - R + 2}" y="${y(v) - 9}" width="${R - 4}" height="18" rx="5" fill="${k}"/><text x="${W - R + 6}" y="${y(v) + 4}" style="fill:#fff;font-weight:600">${esc(label)}</text>`;
+  const svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(ch.symbol)} daily chart">${g}${c}
+    ${line(sl("sma_50"), col("--accent-hi"))}${line(sl("sma_100"), col("--violet"))}
+    ${hl(ph, col("--faint"), "prior hi")}${hl(entry, col("--accent"), "entry")}${hl(inv, col("--neg"), "stop")}</svg>`;
+  $("#chart").innerHTML = svg;
+  $("#chart-title").textContent = `${ch.symbol}${ch.name ? " · " + ch.name : ""}`;
+  $("#chart-sub").textContent = `${ch.sector || ""} · daily, ${ch.price_basis || ""} · feed ${ch.feed || ""} · as of ${ch.as_of ? new Date(ch.as_of).toLocaleDateString() : "—"} · shared analysis …${String(ch.analysis_key || "").slice(-8)}`;
+  $("#chart-legend").innerHTML = `<span><i style="background:var(--accent-hi)"></i>SMA 50</span><span><i style="background:var(--violet)"></i>SMA 100</span>
+    <span><i style="background:var(--faint)"></i>Prior 60-day high</span>${entry !== null ? `<span><i style="background:var(--accent)"></i>Entry limit</span>` : ""}${inv !== null ? `<span><i style="background:var(--neg)"></i>Invalidation</span>` : ""}
+    ${ch.signal ? `<span>Signal: <b>${esc(typeof ch.signal === "string" ? ch.signal : (ch.signal.state || ch.signal.name || JSON.stringify(ch.signal)))}</b></span>` : ""}`;
+  void off;
+}
+
+// ---------------------------------------------------------------- book
+const table = (cols, rows, emptyMsg) => rows.length ? `<table><thead><tr>${cols.map(c => `<th class="${c.r ? "r" : ""}">${esc(c.h)}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${cols.map(c => `<td class="${c.r ? "r num" : ""}">${c.f(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : empty(emptyMsg);
+async function renderBook() {
+  if (!S.acct) return;
+  const [p, o] = await Promise.all([safe(api(acctPath() + "/positions"), {positions: [], exit_plans: []}), safe(api(acctPath() + "/orders"), [])]);
+  const pos = (p && p.positions) || [];
+  $("#pos-sub").textContent = `Ledger version ${p && p.ledger_version !== undefined ? p.ledger_version : "—"}.`;
+  $("#positions").innerHTML = table([
+    {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b> <span class="faint">${esc(r.sector || "")}</span>`},
+    {h: "Sleeve", f: r => esc(r.sleeve)}, {h: "Qty", r: 1, f: r => num(r.qty)},
+    {h: "Avg cost", r: 1, f: r => n(r.qty) ? usd(n(r.cost) / n(r.qty)) : "—"}, {h: "Mark", r: 1, f: r => usd(r.mark) + ` <span class="faint">${esc(r.mark_source || "")}</span>`},
+    {h: "Value", r: 1, f: r => usd(r.market_value)},
+    {h: "Unrealized", r: 1, f: r => { const u = n(r.market_value) - n(r.cost); return isNaN(u) ? "—" : `<span class="${u >= 0 ? "pos" : "neg"}">${usd(u)}</span>`; }},
+  ], pos, "No open positions.");
+  const ex = (p && p.exit_plans) || [];
+  $("#exits").innerHTML = ex.length ? `<table><thead><tr>${Object.keys(ex[0]).map(k => `<th>${esc(k.replace(/_/g, " "))}</th>`).join("")}</tr></thead><tbody>${ex.map(r => `<tr>${Object.values(r).map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : empty("No active exit plans.");
+  $("#orders").innerHTML = table([
+    {h: "Updated", f: r => when(r.updated_at)}, {h: "Symbol", f: r => `<b>${esc(r.symbol)}</b>`}, {h: "Side", f: r => esc(r.side)}, {h: "Purpose", f: r => esc(r.purpose)},
+    {h: "Qty", r: 1, f: r => `${num(r.cum_qty)} / ${num(r.quantity)}`}, {h: "Limit", r: 1, f: r => usd(r.limit_price)}, {h: "Avg fill", r: 1, f: r => usd(r.avg_price)},
+    {h: "State", f: r => pill(r.state) + (r.venue_confirmed === false ? " " + pill("unconfirmed", "t-warn") : "")}, {h: "Broker", f: r => esc(r.broker) + (r.last_broker_status ? ` <span class="faint">${esc(r.last_broker_status)}</span>` : "")},
+  ], o || [], "No orders yet.");
+}
+
+// ---------------------------------------------------------------- costs
+let costTimer;
+$("#cpt").value = store.get("cpt", "3");
+$("#cpt").addEventListener("input", () => { clearTimeout(costTimer); costTimer = setTimeout(() => { store.set("cpt", $("#cpt").value); renderCosts(); }, 350); });
+async function renderCosts() {
+  const cpt = Math.max(1, Math.min(50, Number($("#cpt").value) || 3));
+  const e = await safe(api("/v1/cost-estimates?candidates_per_trade=" + cpt));
+  if (!e) { $("#routes").innerHTML = empty("Could not load estimates."); return; }
+  $("#cost-note").textContent = e.note;
+  $("#routes").innerHTML = e.routes.map(r => { const pt = r.per_trade, pc = r.per_candidate, typ = r.per_call.typical || {};
+    const price = r.usd_per_mtok.input !== null ? `$${esc(r.usd_per_mtok.input)} in / $${esc(r.usd_per_mtok.output)} out per million tokens · ${esc(r.usd_per_mtok.source)}` : esc(r.usd_per_mtok.source);
+    return `<div class="item" style="display:block;padding:16px">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <div><b style="font:700 16px var(--f-display)">${esc(r.route)}</b> <span class="muted">· ${esc(r.model || r.adapter)}${r.effort ? " · " + esc(r.effort) + " effort" : ""}</span><div class="note">${price}</div></div>
+        ${r.enabled ? pill("enabled", "t-pos") : pill("disabled")}</div>
+      <div class="scen">${["low", "typical", "high"].map(s => `<div class="${s === "typical" ? "typ" : ""}"><span>${s} per trade</span><b class="num">${pt[s].usd === null ? "price not set" : "$" + Number(pt[s].usd).toFixed(2)}</b>
+        <small>${tok(pt[s].input_tokens)} in · ${tok(pt[s].output_tokens)} out · ${pc[s].model_calls} calls × ${cpt}</small></div>`).join("")}</div>
+      ${r.adapter !== "rules" ? `<details style="margin-top:12px"><summary class="note" style="cursor:pointer">Typical tokens per role, one candidate</summary><div class="tbl-wrap" style="margin-top:8px">${table([
+        {h: "Role", f: x => esc(x[0].replace(/_/g, " "))}, {h: "Turns", r: 1, f: x => num(x[1].turns)}, {h: "Input", r: 1, f: x => tok(x[1].input_tokens)}, {h: "Output", r: 1, f: x => tok(x[1].output_tokens)}, {h: "Cost", r: 1, f: x => x[1].usd === null ? "—" : "$" + Number(x[1].usd).toFixed(4)},
+      ], Object.entries(typ), "")}</div></details>` : `<p class="note" style="margin-top:10px">Deterministic rules: no model calls, no token cost.</p>`}</div>`; }).join("");
+  const m = e.measured || {};
+  $("#meas-sub").textContent = `Actual usage, last ${m.window_days || 30} days.`;
+  $("#measured").innerHTML = m.runs ? `<div class="grid g3" style="margin-bottom:14px"><div class="stat"><span>Runs</span><b>${num(m.runs)}</b></div><div class="stat"><span>Total</span><b>${usd(m.usd_total, 4)}</b></div><div class="stat"><span>Per proposed trade</span><b>${m.usd_per_trade ? usd(m.usd_per_trade, 4) : "—"}</b></div></div>
+    <div class="tbl-wrap">${table([{h: "Role", f: x => esc(x.role)}, {h: "Route", f: x => esc(x.route)}, {h: "Calls", r: 1, f: x => num(x.calls)}, {h: "Avg in", r: 1, f: x => tok(x.avg_input_tokens)}, {h: "Avg out", r: 1, f: x => tok(x.avg_output_tokens)}, {h: "Cost", r: 1, f: x => usd(x.usd, 4)}], m.by_role || [], "")}</div>`
+    : empty("No model receipts yet. The rules route makes no model calls; measured costs appear once a model route runs.");
+  const a = e.assumptions || {};
+  $("#assumptions").innerHTML = `<dl class="kv"><dt>Roles per candidate</dt><dd>${esc((e.roles_per_candidate || []).length)}</dd><dt>Candidates per trade</dt><dd>${esc(a.candidates_researched_per_trade)}</dd>
+    <dt>Tokenizer</dt><dd>${esc(a.tokenizer)}</dd><dt>Prompt caching</dt><dd style="white-space:normal">${esc(a.prompt_caching)}</dd></dl>
+    <p class="note" style="margin-top:12px">Each researched candidate goes through ${esc((e.roles_per_candidate || []).map(r => r.replace(/_/g, " ")).join(", "))}. A trade costs one candidate's research times the candidates researched per proposed trade. Screening, forecasts, sizing, risk and orders make no model calls. A run stops once it spends the configured <span class="mono">max_usd_per_run</span>.</p>`;
+}
+
+// ---------------------------------------------------------------- settings
+function renderSettings(acct) {
+  const md = acct && acct.mandate; const lim = (md && md.limits) || {};
+  $("#mandate").innerHTML = md ? `<dt>Mandate</dt><dd class="mono">${esc(md.mandate_id)} v${esc(md.version)}</dd><dt>Strategies</dt><dd>${esc((md.strategies || []).join(", "))}</dd><dt>Unattended</dt><dd>${md.unattended ? "yes" : "no, every entry needs approval"}</dd>`
+    + Object.entries(lim).map(([k, v]) => `<dt>${esc(k.replace(/_/g, " "))}</dt><dd class="num">${esc(typeof v === "object" ? JSON.stringify(v) : v)}</dd>`).join("") : `<dt>Mandate</dt><dd>—</dd>`;
+}
+
+// ---------------------------------------------------------------- boot
+if (S.token) start().catch(() => signOut("")); else signOut("");
+</script>
+</body>
+</html>

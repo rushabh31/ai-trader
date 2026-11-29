@@ -1,0 +1,165 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "desk.order.event.v1",
+      "default": "desk.order.event.v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "event_id": {
+      "title": "Event Id",
+      "type": "string"
+    },
+    "broker": {
+      "title": "Broker",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "paper",
+        "live"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "account": {
+      "title": "Account",
+      "type": "string"
+    },
+    "broker_order_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Broker Order Id"
+    },
+    "client_ref": {
+      "title": "Client Ref",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "ack",
+        "partial_fill",
+        "fill",
+        "canceled",
+        "rejected",
+        "expired",
+        "pending_cancel",
+        "replaced",
+        "correct",
+        "bust",
+        "unknown"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "execution_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Execution Id"
+    },
+    "cumulative_qty": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        }
+      ],
+      "title": "Cumulative Qty"
+    },
+    "last_fill_qty": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Last Fill Qty"
+    },
+    "price": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Price"
+    },
+    "fees": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        }
+      ],
+      "default": "0",
+      "title": "Fees"
+    },
+    "event_time": {
+      "format": "date-time",
+      "title": "Event Time",
+      "type": "string"
+    },
+    "received_at": {
+      "format": "date-time",
+      "title": "Received At",
+      "type": "string"
+    },
+    "raw_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Raw Ref"
+    }
+  },
+  "required": [
+    "event_id",
+    "broker",
+    "mode",
+    "account",
+    "broker_order_id",
+    "client_ref",
+    "kind",
+    "cumulative_qty",
+    "event_time",
+    "received_at"
+  ],
+  "title": "OrderEvent",
+  "type": "object"
+}

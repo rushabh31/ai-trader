@@ -1,0 +1,87 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "decision": {
+      "enum": [
+        "edge_above_hurdle",
+        "edge_below_hurdle",
+        "insufficient_evidence"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "instrument_id": {
+      "title": "Instrument Id",
+      "type": "string"
+    },
+    "forecast_ref": {
+      "title": "Forecast Ref",
+      "type": "string"
+    },
+    "cohort_size": {
+      "title": "Cohort Size",
+      "type": "integer"
+    },
+    "expected_net_bps": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        }
+      ],
+      "title": "Expected Net Bps"
+    },
+    "net_bps_lower": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        }
+      ],
+      "title": "Net Bps Lower"
+    },
+    "probability_net_positive": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Probability Net Positive"
+    },
+    "out_of_sample": {
+      "title": "Out Of Sample",
+      "type": "boolean"
+    },
+    "notes": {
+      "default": "",
+      "maxLength": 800,
+      "title": "Notes",
+      "type": "string"
+    }
+  },
+  "required": [
+    "decision",
+    "instrument_id",
+    "forecast_ref",
+    "cohort_size",
+    "expected_net_bps",
+    "net_bps_lower",
+    "probability_net_positive",
+    "out_of_sample"
+  ],
+  "title": "QuantReport",
+  "type": "object"
+}

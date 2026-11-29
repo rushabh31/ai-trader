@@ -1,0 +1,41 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "playbook": {
+      "title": "Playbook",
+      "type": "string"
+    },
+    "roles": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Roles",
+      "type": "array"
+    },
+    "required_evidence": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Required Evidence",
+      "type": "array"
+    },
+    "deadline_s": {
+      "title": "Deadline S",
+      "type": "integer"
+    },
+    "stop_condition": {
+      "maxLength": 300,
+      "title": "Stop Condition",
+      "type": "string"
+    }
+  },
+  "required": [
+    "playbook",
+    "roles",
+    "required_evidence",
+    "deadline_s",
+    "stop_condition"
+  ],
+  "title": "TaskPlan",
+  "type": "object"
+}

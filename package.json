@@ -1,0 +1,61 @@
+{
+  "name": "ai-trader",
+  "version": "0.1.0",
+  "description": "Paper-first AI trading desk: checkpointed multi-role research, a fenced order service with a double-entry journal, a chart stream, LLM cost estimates and a web dashboard. Runs with Docker Compose.",
+  "license": "MIT",
+  "author": "rushabh31",
+  "homepage": "https://github.com/rushabh31/ai-trader#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rushabh31/ai-trader.git"
+  },
+  "bugs": {
+    "url": "https://github.com/rushabh31/ai-trader/issues"
+  },
+  "keywords": [
+    "trading",
+    "paper-trading",
+    "alpaca",
+    "llm",
+    "claude",
+    "langgraph",
+    "agents",
+    "fastapi",
+    "docker"
+  ],
+  "bin": {
+    "ai-trader": "bin/ai-trader.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "config/",
+    "deploy/",
+    "docs/",
+    "clients/desk-ts/src/",
+    "clients/desk-ts/schemas/",
+    "clients/desk-ts/package.json",
+    "clients/desk-ts/tsconfig.json",
+    "scripts/",
+    "tests/",
+    "Dockerfile",
+    ".dockerignore",
+    "docker-compose.yml",
+    "pyproject.toml",
+    "alpaca-keys.example.txt",
+    ".env.example",
+    ".env.test",
+    "README.md",
+    "SPEC-GAPS.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "python -m pytest",
+    "pack:check": "npm pack --dry-run"
+  }
+}

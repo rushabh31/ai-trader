@@ -1,0 +1,10 @@
+const PY_RSI: f64 = 64.90558652716459;
+const PY_MACD: f64 = 2.103949115570046;
+const PY_MACD_SIGNAL: f64 = 2.097948578958806;
+const PY_SMA20: f64 = 120.825;
+const PY_EMA20: f64 = 120.85159951246841;
+const PY_ATR: f64 = 1.8938887683079082;
+const PY_VOL: f64 = 0.011169741773294833;
+const PY_SIGNAL: &str = "HOLD";
+const PY_STRENGTH: f64 = 0.0;
+const PY_REASON: &str = "Technical: +1 net indicators (RSI 65 high, MACD above signal, above SMA/EMA20)";

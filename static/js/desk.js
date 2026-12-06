@@ -2,7 +2,7 @@
  * ADT Desk — live window onto the agents (Jev news bot, desk autopilot, Claude,
  * order guard), with on-demand analysis, local paper portfolios and a manual
  * ticket. Streams quotes, agent activity, the news bot's and autopilot's status
- * and the Alpaca paper account over /ws/desk (python -m trader.desk).
+ * and the Alpaca paper account over /ws/desk (adt desk).
  */
 (() => {
   'use strict';

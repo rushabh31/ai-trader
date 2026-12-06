@@ -6,13 +6,13 @@ Thank you for your interest in contributing!
 
 - Fork the repository and create your branch from `main`.
 - Make your changes with clear, descriptive commit messages.
-- Ensure your code is clean and follows Python best practices.
+- Ensure your code is clean and follows Rust best practices (`cargo fmt`, `cargo clippy`, `cargo test`).
 - Submit a pull request with a clear description of your changes.
 
 ## Code Style
 
-- Use PEP8-compliant Python code.
-- Add docstrings and comments where helpful.
+- Format with `cargo fmt`.
+- Add doc comments where helpful.
 - Keep code modular and readable.
 
 ## Issues

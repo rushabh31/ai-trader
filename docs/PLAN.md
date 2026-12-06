@@ -1,5 +1,8 @@
 # Plan
 
+> Note: this plan was written for the Python version. The code is now the Rust binary `adt`;
+> read `python -m trader.X` below as `adt X`.
+
 The tool is being rebuilt around Claude Code and Robinhood's MCP tools. Robinhood
 covers market data, indicators, account data and order entry, so this repository keeps
 only what Robinhood does not provide: enforced limits, cheap always-on judgment (Jev),

@@ -1,0 +1,82 @@
+//! A fake broker for the agents' tests: records orders instead of sending them.
+
+use std::collections::BTreeMap;
+
+use anyhow::Result;
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+
+use crate::alpaca::{Broker, Owned};
+use crate::timeutil;
+
+pub struct FakeBroker {
+    pub price: f64,
+    pub clock: Value,
+    pub equity: f64,
+    pub orders: Mutex<Vec<Value>>,
+    pub close_all_calls: Mutex<usize>,
+    pub flatten_calls: Mutex<usize>,
+    pub held: Mutex<BTreeMap<String, f64>>,
+    pub mode: &'static str,
+}
+
+impl FakeBroker {
+    pub fn open(price: f64, next_close: DateTime<Utc>) -> Self {
+        FakeBroker {
+            price,
+            clock: json!({"is_open": true, "next_close": timeutil::iso(next_close), "next_open": null}),
+            equity: 10_000.0,
+            orders: Mutex::new(vec![]),
+            close_all_calls: Mutex::new(0),
+            flatten_calls: Mutex::new(0),
+            held: Mutex::new(BTreeMap::new()),
+            mode: "paper",
+        }
+    }
+}
+
+#[async_trait]
+impl Broker for FakeBroker {
+    async fn market_clock(&self) -> Result<Value> {
+        Ok(self.clock.clone())
+    }
+    async fn latest_price(&self, _symbol: &str) -> Result<f64> {
+        Ok(self.price)
+    }
+    async fn submit_order(&self, payload: &Value) -> Result<Value> {
+        let mut o = self.orders.lock();
+        o.push(payload.clone());
+        Ok(json!({"id": format!("order-{}", o.len()), "status": "accepted"}))
+    }
+    async fn close_all_positions(&self) -> Result<Vec<Value>> {
+        *self.close_all_calls.lock() += 1;
+        Ok(vec![json!({"symbol": "ACME"})])
+    }
+    async fn flatten_owned(&self, _prefix: &str) -> Result<Vec<Value>> {
+        *self.flatten_calls.lock() += 1;
+        Ok(vec![])
+    }
+    async fn account(&self) -> Result<Value> {
+        Ok(json!({"equity": self.equity.to_string(), "last_equity": self.equity.to_string()}))
+    }
+    async fn positions(&self) -> Result<Vec<Value>> {
+        Ok(self.held.lock().iter().map(|(s, q)| json!({"symbol": s, "qty": q.to_string(), "side": "long"})).collect())
+    }
+    async fn owned_positions(&self, _prefix: &str) -> Result<BTreeMap<String, Owned>> {
+        Ok(self.held.lock().iter().map(|(s, q)| (s.clone(), Owned { qty: *q, open_order_ids: vec![] })).collect())
+    }
+    async fn owned_qty(&self, _prefix: &str, symbol: &str) -> Result<f64> {
+        Ok(self.held.lock().get(symbol).copied().unwrap_or(0.0))
+    }
+    fn require_mode(&self, expected: &str, who: &str) -> Result<()> {
+        if expected != self.mode {
+            anyhow::bail!("{who} is set to trade {} but the account is {}", expected.to_uppercase(), self.mode.to_uppercase());
+        }
+        Ok(())
+    }
+    fn max_live_qty(&self, price: f64) -> i64 {
+        (500.0 / price).floor() as i64
+    }
+}

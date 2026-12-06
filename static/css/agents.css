@@ -1,0 +1,79 @@
+/* ═══ ADT Agents — booked profit and agent output (extends desk.css) ═══ */
+
+.gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.cmd { display: flex; align-items: center; gap: 6px; }
+.cmd-prompt { color: var(--amber); font-weight: 800; }
+#sym { width: 92px; text-transform: uppercase; }
+a.btn { text-decoration: none; display: inline-block; color: var(--text); }
+.btn-go { background: var(--amber); color: #000; border-color: var(--amber); }
+.btn-ghost { background: transparent; }
+.sim-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; letter-spacing: .06em; color: var(--muted); cursor: pointer; }
+.sim-toggle input { accent-color: var(--amber); }
+.sim-toggle:has(input:checked) { color: var(--text); }
+
+/* ── KPI strip ── */
+.kpis { display: flex; align-items: stretch; gap: var(--gap); padding: var(--gap) var(--gap) 0; }
+.kpi { background: var(--panel); border: 1px solid var(--line); padding: 8px 14px; display: flex; flex-direction: column; justify-content: center; line-height: 1.2; min-width: 150px; }
+.kpi .k { font-size: 9px; letter-spacing: .12em; color: var(--muted); }
+.kpi .v { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.kpi .v.big { font-size: 30px; letter-spacing: .01em; }
+.kpi .s { font-size: 10px; color: var(--muted); }
+.kpi-final { border-top: 2px solid var(--amber); min-width: 240px; }
+.kpi-agents { display: flex; gap: var(--gap); flex: 1; min-width: 0; overflow-x: auto; }
+.kpi-agent { border-top: 2px solid var(--agent, var(--dim)); }
+.kpi-agent .k { color: var(--agent, var(--muted)); font-weight: 800; }
+.kpi-sim { border-top: 2px dashed var(--muted); }
+.tag { font-style: normal; font-size: 8px; padding: 1px 4px; margin-left: 4px; border: 1px solid var(--line-2); color: var(--muted); letter-spacing: .08em; }
+.tag-sim { color: var(--warn); border-color: var(--warn); }
+
+/* ── Pipeline strip ── */
+.pipe { display: flex; align-items: center; gap: 8px; padding: 6px 12px; margin: var(--gap) var(--gap) 0; background: var(--panel); border: 1px solid var(--line); }
+.pipe .step { display: flex; align-items: baseline; gap: 6px; }
+.pipe .step b { font-size: 15px; }
+.pipe .step span { font-size: 9px; letter-spacing: .12em; color: var(--muted); }
+.pipe > i { color: var(--dim); font-style: normal; font-size: 18px; }
+.pipe .step-end b { color: var(--amber); }
+.pipe-note { margin-left: auto; font-size: 10px; color: var(--muted); }
+
+/* ── Layout ── */
+.desk { overflow: hidden; }
+.ag-grid {
+  flex: 1; min-height: 0; display: grid; gap: var(--gap); padding: var(--gap);
+  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-rows: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-areas: "candles feed" "pnl trades";
+}
+.p-candles { grid-area: candles; }
+.p-pnl { grid-area: pnl; }
+.p-feed { grid-area: feed; }
+.p-trades { grid-area: trades; }
+.chart-wrap { position: relative; flex: 1; min-height: 0; }
+.chart { position: absolute; inset: 0; }
+.chart-legend { position: absolute; top: 6px; left: 8px; z-index: 3; font-size: 11px; color: var(--muted); pointer-events: none; max-width: 78%; }
+.chart-legend b { color: var(--text); font-weight: 600; }
+.chart-legend .hv { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-msg { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; color: var(--muted); background: rgba(5, 7, 10, .55); pointer-events: none; }
+.legend { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 10px; letter-spacing: .06em; cursor: pointer;
+  border: 1px solid var(--line-2); padding: 1px 6px; border-radius: 2px; color: var(--text); background: transparent; user-select: none;
+}
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--agent); }
+.chip.off { opacity: .35; text-decoration: line-through; }
+.chip.dash i { background: none; border: 1px dashed var(--agent); border-radius: 0; }
+
+/* ── Feed ── */
+.feed-row { display: grid; grid-template-columns: 64px 76px 1fr; gap: 6px; padding: 3px 2px; border-bottom: 1px solid #0f141a; align-items: baseline; }
+.feed-row .t { color: var(--muted); }
+.feed-row .a { color: var(--agent); font-weight: 800; font-size: 10px; letter-spacing: .06em; white-space: nowrap; }
+.feed-row .m { overflow-wrap: anywhere; }
+.feed-row .m em { font-style: normal; color: var(--muted); font-size: 10px; margin-right: 6px; }
+.feed-row.buy .m b { color: var(--up); }
+.feed-row.sell .m b { color: var(--down); }
+
+.foot { padding: 4px 10px 6px; font-size: 10px; color: var(--muted); border-top: 1px solid var(--line); }
+@media (max-width: 1100px) {
+  .ag-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: 420px 320px 320px 320px; grid-template-areas: "candles" "pnl" "feed" "trades"; overflow: auto; }
+  .desk { overflow: auto; }
+  .kpis { flex-wrap: wrap; }
+}

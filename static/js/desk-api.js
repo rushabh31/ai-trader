@@ -1,5 +1,5 @@
 /**
- * ADT Desk API client for trader.desk (python -m trader.desk).
+ * ADT Desk API client for the desk server (adt desk).
  * The desk runs locally; a token is only needed when DESK_TOKEN is set on the server.
  */
 const API = (() => {
@@ -71,5 +71,14 @@ const API = (() => {
       return request('POST', '/desk/orders', { symbol, side, qty, destination, confirm_live: confirmLive });
     },
     cancelOrder(id)   { return request('POST', `/desk/orders/${encodeURIComponent(id)}/cancel`); },
+
+    // Agents view: booked profit, agent outputs on the candles, and the labeled simulation.
+    getPnl(days = 1) { return request('GET', `/desk/pnl?days=${encodeURIComponent(days)}`); },
+    getAgentView(sym, timeframe, limit = 400) {
+      return request('GET', `/desk/agents/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(timeframe)}&limit=${limit}`);
+    },
+    getSimulation(sym, timeframe) {
+      return request('GET', `/desk/simulate/${encodeURIComponent(sym)}?timeframe=${encodeURIComponent(timeframe)}`);
+    },
   };
 })();

@@ -14,11 +14,11 @@ what those tools do not provide:
   strategy works before risking money.
 - **A playbook** (`.claude/skills/day-trader`) that tells Claude how to analyze, size,
   review and journal a trade.
-- **A news bot** (`trader.newsbot`) that trades Alpaca's news stream on its own: Jev
+- **A news bot** (`adt newsbot`) that trades Alpaca's news stream on its own: Jev
   judges each headline, rules in code decide, and a bracket order (entry, stop, target)
   goes in with no approval step. Paper by default; real money only if you opt in
   (see [Real money](#real-money-alpaca-live)).
-- **A live desk** (`trader.desk`) that shows all of it as it happens, runs the
+- **A live desk** (`adt desk`) that shows all of it as it happens, runs the
   technical + sentiment + dividend analysis on demand, switches the desk autopilot and
   the news bot's trading on and off, and keeps local paper portfolios.
 
@@ -30,15 +30,15 @@ server) is preserved under the `v1-legacy` tag.
 ```
 you ──► Claude Code ──► Robinhood MCP tools (quotes, indicators, account, orders)
              │               ▲
-             │               └── .claude/hooks/order_guard.sh ─► trader.guard
+             │               └── .claude/hooks/order_guard.sh ─► adt guard (see "Order guard hook")
              │                   (runs before every order; fails closed)
-             ├──► python -m trader.scan    (candidates: Alpaca movers + Jev triage)
-             ├──  python -m trader.newsbot (on its own: Alpaca news ─► Jev ─► paper bracket orders)
-             ├──► python -m trader.news    (Jev headline judgments)
-             ├──► python -m trader.sizing  (quantity and stop from account figures)
-             └──► python -m trader.journal (decisions, outcomes, hit rate)
+             ├──► adt scan    (candidates: Alpaca movers + Jev triage)
+             ├──  adt newsbot (on its own: Alpaca news ─► Jev ─► paper bracket orders)
+             ├──► adt news    (Jev headline judgments)
+             ├──► adt sizing  (quantity and stop from account figures)
+             └──► adt journal (decisions, outcomes, hit rate)
 
-browser ──► python -m trader.desk ──► live view of all of the above: quotes and charts,
+browser ──► adt desk ──► live view of all of the above: quotes and charts,
                                       the bot's signals/orders, Claude's decisions, guard
                                       reviews, the Alpaca paper account; ANALYZE and JUDGE;
                                       the desk autopilot (on/off); local paper portfolios;
@@ -50,9 +50,9 @@ browser ──► python -m trader.desk ──► live view of all of the above:
 ```bash
 git clone https://github.com/Ap6pack/ai-day-trader-agent.git
 cd ai-day-trader-agent
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env    # then add your keys; leave TRADER_MODE=review
+cargo build --release                       # one binary: target/release/adt
+export PATH="$PWD/target/release:$PATH"      # or: cargo install --path .
+cp .env.example .env                         # then add your keys; leave TRADER_MODE=review
 ```
 
 Start Claude Code in the project directory (`claude`). When it asks about the
@@ -62,7 +62,7 @@ to Robinhood. Order placement needs a Robinhood account with agentic trading ena
 Check the setup without exposing secrets:
 
 ```bash
-python -m trader.status
+adt status
 ```
 
 Then ask Claude, for example: *"Scan my watchlist for day-trade setups"* or
@@ -73,8 +73,8 @@ Then ask Claude, for example: *"Scan my watchlist for day-trade setups"* or
 `TRADER_MODE=review` is the default. In this mode the guard blocks every
 `place_*_order` call; Claude reviews the order with `review_equity_order` and records
 what it would have done. Score those decisions each day
-(`python -m trader.journal pending`, then `outcome`) and check
-`python -m trader.journal summary`. Switch `.env` to `TRADER_MODE=live` yourself, and
+(`adt journal pending`, then `outcome`) and check
+`adt journal summary`. Switch `.env` to `TRADER_MODE=live` yourself, and
 only once the record justifies it.
 
 ## The order guard
@@ -99,7 +99,7 @@ anything that can place an order.
 
 ## The news bot (Alpaca paper)
 
-`python -m trader.newsbot run` streams Alpaca news, judges each headline with Jev and
+`adt newsbot run` streams Alpaca news, judges each headline with Jev and
 applies the `NEWSBOT_*` rules in `.env`: a relevance, materiality and bullish-probability
 threshold per headline, a maximum headline age, and roundups skipped. A bullish signal
 becomes a market-entry bracket order with a take-profit and a stop-loss, subject to a
@@ -112,11 +112,11 @@ decisions so they are scored, but never shorted.
 - Order functions refuse to run unless `ALPACA_TRADING_BASE_URL` is
   `https://paper-api.alpaca.markets` (the default). There is no live mode.
 - The Claude Code order guard does not see these orders; the limits live in the bot.
-- `python -m trader.newsbot replay SYMBOL --hours 24` applies the rules to recent
+- `adt newsbot replay SYMBOL --hours 24` applies the rules to recent
   headlines, never trading or journaling, for tuning thresholds.
 - `run` flattens (cancels open orders, closes every paper position)
   `NEWSBOT_FLATTEN_MINUTES` before the close, read from Alpaca's clock, so early-close
-  days are covered. `python -m trader.newsbot flatten` does the same by hand or as a
+  days are covered. `adt newsbot flatten` does the same by hand or as a
   cron backup.
 - The bot picks its own stocks with `NEWSBOT_SYMBOLS=auto`: every
   `NEWSBOT_UNIVERSE_REFRESH_MINUTES` it rebuilds today's in-play list from Alpaca's
@@ -130,17 +130,17 @@ decisions so they are scored, but never shorted.
 Suggested schedule (weekdays, `CRON_TZ=America/New_York`):
 
 ```
-25 9  * * 1-5  cd /path/to/ai-day-trader-agent && timeout 7h .venv/bin/python -m trader.newsbot run >> data/newsbot.log 2>&1
-50 15 * * 1-5  cd /path/to/ai-day-trader-agent && .venv/bin/python -m trader.newsbot flatten >> data/newsbot.log 2>&1
-20 16 * * 1-5  cd /path/to/ai-day-trader-agent && .venv/bin/python -m trader.autopilot score >> data/autopilot.log 2>&1
-40 16 * * 1-5  cd /path/to/ai-day-trader-agent && .venv/bin/python -m trader.autopilot review >> data/autopilot.log 2>&1
+25 9  * * 1-5  cd /path/to/ai-day-trader-agent && timeout 7h adt newsbot run >> data/newsbot.log 2>&1
+50 15 * * 1-5  cd /path/to/ai-day-trader-agent && adt newsbot flatten >> data/newsbot.log 2>&1
+20 16 * * 1-5  cd /path/to/ai-day-trader-agent && adt autopilot score >> data/autopilot.log 2>&1
+40 16 * * 1-5  cd /path/to/ai-day-trader-agent && adt autopilot review >> data/autopilot.log 2>&1
 ```
 
-`python -m trader.autopilot cron` prints these lines with your real paths.
+`adt autopilot cron` prints these lines with your real paths.
 
 ### Claude's daily review
 
-After the close, `trader.autopilot` starts Claude Code unattended (`claude -p`, with
+After the close, `adt autopilot` starts Claude Code unattended (`claude -p`, with
 `--permission-mode dontAsk` and a short tool allowlist that never includes order placement):
 
 - `score` fills in each pending decision's outcome from the day's close.
@@ -176,7 +176,7 @@ Then each agent opts in on its own:
   bought itself, and closes its own positions `AUTOPILOT_FLATTEN_MINUTES` before the
   close (as it now does in paper mode too).
 
-Hard limits on every live buy, checked in `trader.alpaca` at the moment of sending, so
+Hard limits on every live buy, checked in `src/alpaca.rs` at the moment of sending, so
 no agent can skip them: `ALPACA_LIVE_MAX_ORDER_USD` (default $500 per order),
 `ALPACA_LIVE_MAX_ORDERS_PER_DAY` (default 3) and `ALPACA_LIVE_MAX_DAILY_LOSS_USD`
 (default $200; new buys stop for the day once the account is down that much). Sells
@@ -186,16 +186,39 @@ Your own holdings are safe: on a live account the news bot and the autopilot onl
 and flatten shares they bought that day (tracked by their order ids), never positions
 you already hold, and "close every position" is paper only.
 
-Start small, watch the desk, and run `python -m trader.newsbot replay SYMBOL` on recent
+Start small, watch the desk, and run `adt newsbot replay SYMBOL` on recent
 headlines first. Robinhood real-money trading is separate: it goes through Claude Code
 with `TRADER_MODE=live` and the order guard (see above).
+
+## Agents chart: what each agent produced and the profit it booked
+
+```bash
+adt desk          # then open http://127.0.0.1:8000/agents   (linked from the desk as AGENTS & P&L)
+```
+
+- **Candles with agent output.** For one symbol, every output of every agent is drawn on
+  the bar it happened in: news-bot signals and bracket orders, autopilot decisions and
+  orders, manual desk orders, Claude's journaled decisions and guard reviews, and the
+  fills. Colors are per agent; click a legend chip to hide one. Hover a bar to read
+  exactly what the agent said and why.
+- **Cumulative booked profit.** One step line per agent plus the total, on the same time
+  axis as the candles. **Booked means realized**: profit from closed trades only (Alpaca
+  fills matched first-in-first-out, bracket legs credited to the agent that opened the
+  trade, plus the local portfolios' realized P&L). Open positions are shown separately
+  as UNREALIZED and are never added to the booked figure. With no closed trades the line
+  stays at $0.00.
+- **FINAL BOOKED P&L** is the headline number for the chosen window (1D, 3D, 5D, 10D),
+  with a per-agent breakdown and every closed trade listed.
+- **SIMULATE** replays the autopilot's technical strategy over the charted bars (long
+  only, one position, 2-ATR stop, 3-ATR target) and overlays it as a dashed line marked
+  SIMULATED / NOT REAL. It is a what-if on historical bars, not a record of orders.
 
 ## Live trading desk
 
 ![Live trading desk](docs/images/live-desk.png)
 
 ```bash
-python -m trader.desk          # then open http://127.0.0.1:8000/desk
+adt desk          # then open http://127.0.0.1:8000/desk
 ```
 
 ### The agents run on their own
@@ -207,7 +230,7 @@ you watch them, step in, or trade yourself:
   off to 5 min). A setup problem such as missing keys, or `NEWSBOT_EXECUTION` not
   matching the Alpaca account, is shown on the NEWS BOT tab and not retried. Its output
   goes to `data/newsbot.log`. START / STOP BOT and PAUSE / RESUME TRADING are on the tab.
-  Don't also run `python -m trader.newsbot run` in a terminal: Alpaca allows one news
+  Don't also run `adt newsbot run` in a terminal: Alpaca allows one news
   stream per account.
 - **Autopilot**: started with `DESK_AUTOPILOT_MODE` (default `signals`: analyze and
   report, no trades; set `paper` to trade the paper account) on `DESK_AUTOPILOT_SYMBOLS`
@@ -218,10 +241,10 @@ To keep them running around the clock, even after a reboot or crash, install the
 a background service (Linux, systemd):
 
 ```bash
-python -m trader.desk service     # prints the service file and the three commands to install it
+adt desk service     # prints the service file and the three commands to install it
 ```
 
-It runs `python -m trader.desk` at boot and restarts it if it stops. Market hours are
+It runs `adt desk` at boot and restarts it if it stops. Market hours are
 handled by the agents themselves: they keep watching and analyzing at any hour, and trade
 only when Alpaca's clock says the market is open.
 
@@ -253,7 +276,7 @@ Everything streams live:
   `.env`.
 - **Local paper portfolios**: simulated accounts with cash, holdings and P&L, kept in the
   journal database. Create as many as you like (**+ PORTFOLIO**, or
-  `python -m trader.portfolios create NAME --cash 10000`) to compare approaches, view one
+  `adt portfolios create NAME --cash 10000`) to compare approaches, view one
   in POSITIONS, route the ticket to it, or have the autopilot record into it.
 - **Market and account**: watchlist, ticker tape and candlestick chart (Alpaca, or
   `DESK_DEMO_MODE=true` for simulated data), news, and the Alpaca paper account's
@@ -268,25 +291,77 @@ It binds to `127.0.0.1`. To open it from another machine set `DESK_TOKEN` and
 Charts are drawn with [TradingView](https://www.tradingview.com/) Lightweight Charts™
 (Apache 2.0, bundled in `static/vendor/lightweight-charts`).
 
+## Rust engine
+
+The whole runtime is one Rust binary, `adt` (tokio, axum, reqwest with a pooled client,
+rusqlite). It reads the same `.env` and writes the same SQLite journal the earlier Python
+version did, so existing `data/journal.db` files keep working. The Python package and its
+tests were removed; they remain in git history before the Rust rewrite.
+
+Measured once on one machine (Apple silicon, release build) against the removed Python
+version, `python -m trader...`:
+
+| | Rust | Python |
+|---|---|---|
+| order-guard hook, per invocation (median of 40) | 4.1 ms | 29.4 ms |
+| `sizing` command (median of 40) | 3.5 ms | 26.3 ms |
+| `journal summary` (median of 40) | 3.9 ms | 30.7 ms |
+| replay the technical strategy over 365 bars of one symbol | 2.1 ms | 40.6 ms |
+
+What this does and does not speed up: process start-up and the in-process maths are
+several times faster. The time from a headline to an order is dominated by the network
+(Jev and Alpaca round trips), which Rust cannot shorten; the bot records `jev_ms` and
+`total_ms` on every signal so you can see your real figures in the NEWS BOT tab. Jev
+and Alpaca REST calls share one pooled HTTP client, so connections are reused.
+
+Limits to know about:
+
+- **Robinhood cannot be automated from compiled code.** Robinhood is only reachable
+  through Claude's MCP tools, so that path still runs through Claude Code (`adt
+  autopilot ...`) behind the order guard. Fully automatic trading is the Alpaca path:
+  the news bot and the desk autopilot.
+- Defaults are unchanged and safe: `TRADER_MODE=review`, `NEWSBOT_EXECUTION=off`, paper
+  account, autopilot `signals`. Nothing trades until you turn it on; live money still
+  needs the explicit opt-in in [Real money](#real-money-alpaca-live).
+- `rusqlite` bundles SQLite, which is C code compiled by your C toolchain; the rest is
+  Rust. The Yahoo Finance bars fallback was not ported (Alpaca or demo data only).
+
+### Order guard hook
+
+The Python guard no longer exists. `.claude/hooks/order_guard.sh` must call `adt guard`, or the
+hook fails closed and blocks every guarded Robinhood order. The Rust guard gave the same
+verdicts as the Python one (checked on 12 order scenarios in review and live mode). Replace
+the Python lines of the hook with:
+
+```diff
+-PY=".venv/bin/python"
+-[ -x "$PY" ] || PY="$(command -v python3)"
+-[ -n "$PY" ] || { echo "Order guard: no python3 found; blocking" >&2; exit 2; }
+-"$PY" -m trader.guard
++ADT="$PWD/target/release/adt"
++[ -x "$ADT" ] || { echo "Order guard: adt not built (cargo build --release); blocking" >&2; exit 2; }
++"$ADT" guard
+```
+
 ## Commands
 
 | Command | Purpose |
 |---|---|
-| `python -m trader.status` | Mode, limits, credential status |
-| `python -m trader.scan [--all]` | Today's candidates: watchlist + Alpaca most-active and movers, ranked with Jev (material news first) |
-| `python -m trader.news SYMBOL [--json] [--sample]` | Jev judgments of recent headlines |
-| `python -m trader.sizing --symbol S --side buy --price P --equity E [...]` | Max quantity and stop-loss |
-| `python -m trader.journal decide ...` / `list` / `events` / `pending` / `outcome` / `summary` | Journal |
-| `python -m trader.newsbot run` / `replay SYMBOL [--hours H]` / `flatten` | Autonomous Alpaca paper news bot |
-| `python -m trader.autopilot score` / `review` / `run` / `check` / `cron` | Claude's scheduled runs |
-| `python -m trader.desk` | Live trading desk at http://127.0.0.1:8000/desk |
-| `python -m trader.analysis SYMBOL [--capital C] [--held N]` | Technical + sentiment + dividend analysis with sizing and risk |
-| `python -m trader.portfolios list` / `create NAME [--cash C]` / `show NAME` / `delete NAME` | Local paper portfolios |
+| `adt status` | Mode, limits, credential status |
+| `adt scan [--all]` | Today's candidates: watchlist + Alpaca most-active and movers, ranked with Jev (material news first) |
+| `adt news SYMBOL [--json] [--sample]` | Jev judgments of recent headlines |
+| `adt sizing --symbol S --side buy --price P --equity E [...]` | Max quantity and stop-loss |
+| `adt journal decide ...` / `list` / `events` / `pending` / `outcome` / `summary` | Journal |
+| `adt newsbot run` / `replay SYMBOL [--hours H]` / `flatten` | Autonomous Alpaca paper news bot |
+| `adt autopilot score` / `review` / `run` / `check` / `cron` | Claude's scheduled runs |
+| `adt desk` | Live trading desk at http://127.0.0.1:8000/desk |
+| `adt analysis SYMBOL [--capital C] [--held N]` | Technical + sentiment + dividend analysis with sizing and risk |
+| `adt portfolios list` / `create NAME [--cash C]` / `show NAME` / `delete NAME` | Local paper portfolios |
 
 ## Tests
 
 ```bash
-python -m pytest
+cargo test          # the Rust engine (55 tests, including numeric parity with the removed Python version)
 ```
 
 ## Plan

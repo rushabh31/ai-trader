@@ -35,17 +35,8 @@ h1,h2,h3,p{margin:0}
 .shell{min-height:100dvh}
 .brand,.mbrand{display:flex;align-items:center;gap:11px;color:var(--strong);text-decoration:none}
 .brand{padding:0 8px}
-.wordmark{display:inline-flex;align-items:flex-start;gap:5px;font-family:Sora,var(--font);font-size:19px;font-weight:700;letter-spacing:-.035em;line-height:1;color:var(--strong)}
-.wordmark .ai{font-size:9.5px;font-weight:700;letter-spacing:.06em;line-height:1;padding:3px 5px 2.5px;border-radius:5px;background:var(--accent);color:var(--accent-ink);margin-top:-2px}
-.logo{width:30px;height:30px;flex:none;overflow:visible}
-.logo circle{transform-box:fill-box;transform-origin:center}
-.lg-dot{animation:lgIn 4.8s cubic-bezier(.6,0,.2,1) infinite;animation-delay:var(--d)}
-.lg-mid{animation:lgMid 4.8s cubic-bezier(.6,0,.2,1) infinite}
-.lg-ring{fill:none;stroke:var(--accent);stroke-width:1.2;vector-effect:non-scaling-stroke;opacity:0;animation:lgRing 4.8s ease-out infinite}
-.brand:hover .logo circle,.mbrand:hover .logo circle{animation-duration:1.6s}
-@keyframes lgIn{0%,52%,100%{transform:none;opacity:1}68%,78%{transform:translate(var(--tx),var(--ty)) scale(.8);opacity:.9}}
-@keyframes lgMid{0%,60%,100%{transform:none}72%{transform:scale(1.55)}84%{transform:scale(.95)}}
-@keyframes lgRing{0%,70%{transform:scale(1);opacity:0}74%{opacity:.7}100%{transform:scale(4.4);opacity:0}}
+.wordmark{white-space:nowrap;font-family:Sora,var(--font);font-size:18px;font-weight:700;letter-spacing:-.035em;line-height:1;color:var(--strong)}
+.logo{width:30px;height:30px;flex:none}
 .topnav{display:flex;align-items:center;gap:4px;margin-left:10px}
 .navlink{display:flex;align-items:center;gap:8px;white-space:nowrap;min-height:38px;padding:6px 10px;border-radius:10px;color:var(--text2);text-decoration:none;font-size:14px;font-weight:500;text-align:left;transition:background .15s,color .15s}
 .navlink:hover{background:rgba(var(--ink),.05);color:var(--strong)}
@@ -305,7 +296,7 @@ a.crewcell{text-decoration:none;color:inherit}
  .bottomnav [aria-current]{color:var(--strong);background:var(--accent-soft)}
  .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
 }
-@media (max-width:420px){.topbar:has(#logout:not([hidden])) .mbrand .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+@media (max-width:480px){.topbar:has(#logout:not([hidden])) .mbrand .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 /* expanded chart: the card covers the window; theme.js makes everything behind it inert */
 .btn-expand{display:inline-flex;align-items:center;gap:7px}
 body:has(.is-full){overflow:hidden}

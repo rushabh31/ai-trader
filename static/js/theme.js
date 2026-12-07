@@ -1,4 +1,4 @@
-/** Ennead look shared by the desk and the agents page: light/dark, the nine-dot logo, chart colours. */
+/** Shared by the desk and the agents page: light/dark, the logo, chart colours (Ennead design). */
 (() => {
   'use strict';
   const root = document.documentElement;
@@ -36,18 +36,6 @@
     return { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down };
   };
 
-  // The animated nine-dot mark. It is brand only and carries no live state.
-  function logo() {
-    const hues = ['coordinator', 'news', 'technical', 'quant', null, 'challenger', 'planner', 'monitor', 'reviewer'];
-    const at = [5, 15, 25];
-    const dots = hues.map((hue, i) => {
-      const x = at[i % 3], y = at[Math.floor(i / 3)], mid = !hue;
-      const d = (Math.abs((i % 3) - 1) + Math.abs(Math.floor(i / 3) - 1)) * 0.07;
-      return `<circle class="${mid ? 'lg-mid' : 'lg-dot'}" cx="${x}" cy="${y}" r="${mid ? 3.4 : 3}" style="--tx:${(15 - x) * 0.44}px;--ty:${(15 - y) * 0.44}px;--d:${d}s;fill:var(--${mid ? 'accent' : `agent-${hue}`})"/>`;
-    }).join('');
-    return `<svg class="logo" viewBox="0 0 30 30" aria-hidden="true"><circle class="lg-ring" cx="15" cy="15" r="3.4"/>${dots}</svg>`;
-  }
-
   // One glyph per actor; colour (set by the a-* class) says who is acting.
   const GLYPH = {
     newsbot: 'M4 5h13v14H6a2 2 0 0 1-2-2z M17 9h3v8a2 2 0 0 1-2 2 M8 9h5 M8 13h5',
@@ -67,7 +55,8 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-brand]').forEach((el) => {
-      el.innerHTML = `${logo()}<b class="wordmark">Ennead<span class="ai">AI</span></b>`;
+      // The mark animates by itself (CSS inside the SVG) and carries no live state.
+      el.innerHTML = '<img class="logo" src="/static/img/logo.svg" alt=""><b class="wordmark">AI Day Trader</b>';
     });
     // Static glyphs in the markup (tabs, crew cells).
     document.querySelectorAll('[data-glyph]').forEach((el) => { el.outerHTML = glyph(el.dataset.glyph, el.dataset.size); });

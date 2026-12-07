@@ -50,7 +50,7 @@ body.is-live .livestrip{display:flex}
 .topbar{position:sticky;top:0;z-index:20;min-height:62px;display:flex;align-items:center;gap:12px;padding:10px clamp(16px,2.6vw,36px);background:var(--chrome);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .cmd{display:flex;align-items:center;gap:8px;flex:1 1 240px;max-width:460px;min-width:0;min-height:38px;margin:0 auto;padding:0 5px 0 12px;border-radius:12px;background:rgba(var(--ink),.04);border:1px solid var(--line);color:var(--dim);transition:border-color .15s}
 .cmd:hover{border-color:var(--line2)}
-.cmd:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.cmd:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-line)}
 .cmd input{flex:1;min-width:0;height:36px;border:0;background:transparent;outline:0;font-size:13.5px;color:var(--text)}
 .cmd input::placeholder{color:var(--dim)}
 .cmd .btn{min-height:28px;padding:0 10px;border-radius:8px;font-size:12px}
@@ -137,7 +137,7 @@ body.is-live .tabs button.on{color:var(--amber-t)}
 
 .field,.ticket label,.auto label,.login-card label{display:grid;gap:6px;font-size:12.5px;font-weight:600;color:var(--text2)}
 .field input,.field select,.ticket input,.ticket select,.auto input,.auto select,.login-card input,.ph-select,.ph-form input{min-height:40px;width:100%;min-width:0;border:1px solid var(--line2);border-radius:10px;background:var(--well);padding:8px 11px;color:var(--text);font-weight:400;font-size:13.5px}
-.field input:focus,.ticket input:focus,.ticket select:focus,.auto input:focus,.auto select:focus,.ph-form input:focus,.login-card input:focus{border-color:var(--accent);outline:0;box-shadow:0 0 0 3px var(--accent-soft)}
+.field input:focus,.ticket input:focus,.ticket select:focus,.auto input:focus,.auto select:focus,.ph-form input:focus,.login-card input:focus{border-color:var(--accent);outline:0;box-shadow:0 0 0 3px var(--accent-line)}
 .ph-select{width:auto;min-height:32px;padding:4px 8px;font-size:12px;font-weight:600;border-radius:8px}
 .ph-form input{min-height:32px;width:120px;padding:4px 10px;font-size:12.5px;border-radius:8px}
 
@@ -187,7 +187,7 @@ html[data-theme=light] .brief{background:var(--card);border-color:var(--line);bo
 .tbl{width:100%;border-collapse:collapse;font-size:13.5px;white-space:nowrap}
 .tbl th,.tbl td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line)}
 .tbl th:first-child,.tbl td:first-child{padding-left:18px}.tbl th:last-child,.tbl td:last-child{padding-right:18px}
-.tbl th{font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);background:rgba(var(--ink),.02);position:sticky;top:0;z-index:1}
+.tbl th{font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--sub);background:rgba(var(--ink),.02);position:sticky;top:0;z-index:1}
 html[data-theme=light] .tbl th{background:#FAFAFB}
 .tbl .r{text-align:right}
 .tbl tbody tr:last-child td{border-bottom:0}
@@ -244,7 +244,7 @@ a.crewcell{text-decoration:none;color:inherit}
 .login-card p{color:var(--sub)}.login-card .btn{width:100%}
 
 /* ───────── responsive (shared) ───────── */
-@media (max-width:1360px) and (min-width:761px){
+@media (max-width:1360px) and (min-width:1261px),(max-width:1060px) and (min-width:761px){
  .topbar{flex-wrap:wrap;row-gap:8px}
  .topnav{margin-right:auto}
  .cmd{order:9;flex:1 1 100%;max-width:none;margin:0}
@@ -305,3 +305,36 @@ body:has(.is-full){overflow:hidden}
 /* the card covers the top bar, so it carries the live-money warning itself */
 body.is-live .panel.is-full::before{content:"LIVE MONEY · this Alpaca account trades real money";flex:none;position:sticky;top:0;z-index:6;padding:7px 16px;font-size:12.5px;font-weight:700;letter-spacing:.04em;color:var(--amber-t);background:linear-gradient(rgba(245,181,68,.16),rgba(245,181,68,.16)),var(--surface);border-bottom:1px solid rgba(245,181,68,.4)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+
+/* ───────── round 2: review fixes (shared) ───────── */
+/* connection chip: when the data was last fresh (the time is the arrival of the last message) */
+.conn-time{color:var(--dim);font-weight:400}
+code{font:500 .92em var(--code);padding:1px 5px;border-radius:5px;background:rgba(var(--ink),.07);color:var(--text2);overflow-wrap:anywhere}
+/* legend chips are real buttons now */
+button.chip{font:inherit;font-size:12px;font-weight:600;background:none;color:var(--text2);cursor:pointer}
+.chip.off .lbl{text-decoration:line-through}
+/* dialogs: close icon, the app's own ask/confirm */
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.dlg-card{width:min(440px,94vw)}
+.dlg-card p{color:var(--sub);font-size:13.5px;line-height:1.5}
+.dlg-fields{display:grid;gap:12px}
+.dlg-fields:empty{display:none}
+.dlg-fields label{display:grid;gap:6px;font-size:12.5px;font-weight:600;color:var(--text2)}
+.dlg-fields input{min-height:40px;width:100%;border:1px solid var(--line2);border-radius:10px;background:var(--well);padding:8px 11px;color:var(--text);font-size:13.5px}
+.dlg-fields input:focus{border-color:var(--accent);outline:0;box-shadow:0 0 0 3px var(--accent-line)}
+.dlg-actions{display:flex;justify-content:flex-end;gap:8px}
+.login-card .btn:disabled{opacity:.6;cursor:default}
+/* one header grid on both pages, so the logo, nav and search box stay put between them */
+@media (min-width:1361px){
+ .topbar{display:grid;grid-template-columns:auto 340px minmax(240px,460px) 1fr;column-gap:12px}
+ .topnav{margin:0}
+ .cmd{margin:0;max-width:none;width:100%}
+ .top-right{justify-self:end}
+}
+/* the connection state is words, not just a dot, whenever it is not healthy */
+@media (max-width:760px){
+ .conn:not(.live) b{position:static;width:auto;height:auto;clip:auto;overflow:visible}
+ .conn:not(.live){min-width:0}
+ .conn-time{display:none}
+}

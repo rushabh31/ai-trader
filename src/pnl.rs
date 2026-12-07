@@ -140,6 +140,168 @@ pub fn booked_from_orders(orders: &[Value]) -> (Vec<Booked>, f64) {
     (booked, unmatched)
 }
 
+/// `2026-12-07T16:06:41Z`, the timestamp form of `GET /api/desk/positions`.
+pub fn iso_z(dt: DateTime<Utc>) -> String {
+    dt.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// One buy order that still holds shares, with the exit legs hanging off it.
+#[derive(Debug, Clone)]
+struct OpenLot {
+    agent: &'static str,
+    qty: f64,
+    order: usize,
+    time: i64,
+    price: f64,
+}
+
+fn leg_price(order: &Value, kinds: &[&str], key: &str) -> Option<f64> {
+    order
+        .get("legs")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(|l| sk(l, "side").as_deref() == Some("sell"))
+        .filter(|l| {
+            let t = sk(l, "type").or_else(|| sk(l, "order_type")).unwrap_or_default();
+            kinds.contains(&t.as_str())
+        })
+        .find_map(|l| fk(l, key))
+}
+
+/// `working` when any exit leg can still fill, `filled` when one did, `canceled` when the
+/// legs exist but are all closed without filling, `none` when the order has no legs.
+fn legs_status(order: &Value) -> &'static str {
+    let legs: Vec<&Value> = order.get("legs").and_then(Value::as_array).into_iter().flatten().collect();
+    if legs.is_empty() {
+        return "none";
+    }
+    let status = |l: &&Value| sk(l, "status").unwrap_or_default();
+    if legs.iter().any(|l| crate::alpaca::OPEN_ORDER_STATUSES.contains(&status(l).as_str())) {
+        "working"
+    } else if legs.iter().any(|l| status(l) == "filled" || fk(l, "filled_qty").unwrap_or(0.0) > 0.0) {
+        "filled"
+    } else {
+        "canceled"
+    }
+}
+
+/// Open positions split into the buy orders (lots) that built them. Read-only and pure.
+///
+/// Lots come from the same first-in-first-out matching `/pnl` uses (a sell closes its own
+/// agent's lots first, then the oldest of anyone's), so what is left is what is still held.
+/// Each lot carries the take-profit and stop of its bracket legs. Shares the order history
+/// cannot explain are reported as `unattributed_qty`, never guessed.
+pub fn positions_with_lots(positions: &[Value], orders: &[Value]) -> Vec<Value> {
+    // Fills in time order. Buys remember their order index; sells (including bracket legs)
+    // only need the agent that placed them.
+    struct Ev {
+        time: i64,
+        symbol: String,
+        buy: bool,
+        qty: f64,
+        price: f64,
+        agent: &'static str,
+        order: usize,
+    }
+    let mut evs: Vec<Ev> = vec![];
+    for (i, o) in orders.iter().enumerate() {
+        let agent = agent_of_order(&sk(o, "client_order_id").unwrap_or_default());
+        let mut push = |o: &Value| {
+            let qty = fk(o, "filled_qty").unwrap_or(0.0);
+            let price = fk(o, "filled_avg_price").unwrap_or(0.0);
+            let time = sk(o, "filled_at").and_then(|t| timeutil::parse(&t)).map(|d| d.timestamp());
+            if let (true, true, Some(time)) = (qty > 0.0, price > 0.0, time) {
+                evs.push(Ev {
+                    time,
+                    symbol: sk(o, "symbol").unwrap_or_default().to_uppercase(),
+                    buy: sk(o, "side").as_deref() == Some("buy"),
+                    qty,
+                    price,
+                    agent,
+                    order: i,
+                });
+            }
+        };
+        push(o);
+        for leg in o.get("legs").and_then(Value::as_array).into_iter().flatten() {
+            push(leg);
+        }
+    }
+    evs.sort_by_key(|e| e.time);
+    let mut books: HashMap<String, Vec<OpenLot>> = HashMap::new();
+    for e in evs {
+        let book = books.entry(e.symbol.clone()).or_default();
+        if e.buy {
+            book.push(OpenLot { agent: e.agent, qty: e.qty, order: e.order, time: e.time, price: e.price });
+            continue;
+        }
+        let mut remaining = e.qty;
+        for pass in 0..2 {
+            for lot in book.iter_mut() {
+                if remaining <= 1e-9 {
+                    break;
+                }
+                if (pass == 0 && lot.agent != e.agent) || lot.qty <= 1e-9 {
+                    continue;
+                }
+                let q = lot.qty.min(remaining);
+                lot.qty -= q;
+                remaining -= q;
+            }
+        }
+        book.retain(|l| l.qty > 1e-9);
+    }
+
+    let mut out: Vec<Value> = vec![];
+    for p in positions {
+        let symbol = sk(p, "symbol").unwrap_or_default().to_uppercase();
+        let qty = fk(p, "qty").unwrap_or(0.0);
+        let mut lots = books.remove(&symbol).unwrap_or_default();
+        lots.sort_by_key(|l| l.time);
+        // Never explain more shares than the broker says are held: the oldest are the ones
+        // an unseen sale would have taken.
+        let mut excess = lots.iter().map(|l| l.qty).sum::<f64>() - qty.max(0.0);
+        for lot in lots.iter_mut() {
+            if excess <= 1e-9 {
+                break;
+            }
+            let cut = lot.qty.min(excess);
+            lot.qty -= cut;
+            excess -= cut;
+        }
+        lots.retain(|l| l.qty > 1e-9);
+        let explained: f64 = lots.iter().map(|l| l.qty).sum();
+        let lot_rows: Vec<Value> = lots
+            .iter()
+            .map(|l| {
+                let o = &orders[l.order];
+                json!({
+                    "agent": l.agent,
+                    "order_id": o.get("id"),
+                    "qty": pyround(l.qty, 6),
+                    "entry_price": pyround(l.price, 4),
+                    "opened_at": chrono::DateTime::from_timestamp(l.time, 0).map(iso_z),
+                    "take_profit": leg_price(o, &["limit"], "limit_price"),
+                    "stop": leg_price(o, &["stop", "stop_limit"], "stop_price"),
+                    "legs_status": legs_status(o),
+                })
+            })
+            .collect();
+        out.push(json!({
+            "symbol": symbol,
+            "qty": qty,
+            "avg_entry_price": fk(p, "avg_entry_price"),
+            "current_price": fk(p, "current_price"),
+            "unrealized_pl": fk(p, "unrealized_pl"),
+            "unrealized_plpc": fk(p, "unrealized_plpc").map(|v| pyround(v * 100.0, 4)),
+            "lots": lot_rows,
+            "unattributed_qty": pyround((qty - explained).max(0.0), 6),
+        }));
+    }
+    out.sort_by(|a, b| a["symbol"].as_str().cmp(&b["symbol"].as_str()));
+    out
+}
+
 /// Portfolio sell fills (with their realized P&L) as booked trades.
 pub fn booked_from_fills(fills: &[Fill]) -> Vec<Booked> {
     fills
@@ -419,6 +581,224 @@ mod tests {
     fn order(cid: &str, sym: &str, side: &str, qty: f64, px: f64, at: &str, legs: Vec<Value>) -> Value {
         json!({"client_order_id": cid, "symbol": sym, "side": side, "filled_qty": qty.to_string(),
                "filled_avg_price": px.to_string(), "filled_at": at, "status": "filled", "legs": legs})
+    }
+
+    fn buy_with_legs(cid: &str, sym: &str, qty: f64, px: f64, at: &str, tp: Option<(&str, &str)>, stop: Option<(&str, &str)>) -> Value {
+        let mut legs = vec![];
+        if let Some((px, status)) = tp {
+            legs.push(json!({"id": format!("{cid}-tp"), "side": "sell", "symbol": sym, "type": "limit", "limit_price": px, "status": status, "filled_qty": "0"}));
+        }
+        if let Some((px, status)) = stop {
+            legs.push(json!({"id": format!("{cid}-sl"), "side": "sell", "symbol": sym, "type": "stop", "stop_price": px, "status": status, "filled_qty": "0"}));
+        }
+        let mut o = order(cid, sym, "buy", qty, px, at, legs);
+        o["id"] = json!(format!("id-{cid}"));
+        o
+    }
+
+    fn position(sym: &str, qty: f64) -> Value {
+        json!({"symbol": sym, "qty": qty.to_string(), "avg_entry_price": "27.42", "current_price": "27.565", "unrealized_pl": "15.37", "unrealized_plpc": "0.0053"})
+    }
+
+    #[test]
+    fn open_lot_links_its_bracket_legs() {
+        let orders = vec![buy_with_legs("autopilot-a", "SOXL", 53.0, 27.31, "2026-12-07T16:06:41Z", Some(("28.13", "new")), Some(("26.90", "held")))];
+        let out = positions_with_lots(&[position("SOXL", 53.0)], &orders);
+        assert_eq!(out.len(), 1);
+        let lot = &out[0]["lots"][0];
+        assert_eq!(lot["agent"], "autopilot");
+        assert_eq!(lot["order_id"], "id-autopilot-a");
+        assert_eq!(lot["qty"], 53.0);
+        assert_eq!(lot["entry_price"], 27.31);
+        assert_eq!(lot["take_profit"], 28.13);
+        assert_eq!(lot["stop"], 26.90);
+        assert_eq!(lot["legs_status"], "working");
+        assert_eq!(lot["opened_at"], "2026-12-07T16:06:41Z");
+        assert_eq!(out[0]["unattributed_qty"], 0.0);
+        // percent, like /api/desk/account
+        assert_eq!(out[0]["unrealized_plpc"], 0.53);
+    }
+
+    #[test]
+    fn lot_without_legs_has_null_exits_and_status_none() {
+        let orders = vec![buy_with_legs("desk-1", "SPY", 2.0, 700.0, "2026-12-07T14:31:00Z", None, None)];
+        let out = positions_with_lots(&[position("SPY", 2.0)], &orders);
+        let lot = &out[0]["lots"][0];
+        assert_eq!(lot["agent"], "desk");
+        assert!(lot["take_profit"].is_null() && lot["stop"].is_null());
+        assert_eq!(lot["legs_status"], "none");
+    }
+
+    #[test]
+    fn legs_status_distinguishes_filled_and_canceled() {
+        let filled = buy_with_legs("autopilot-f", "A", 5.0, 10.0, "2026-12-07T15:00:00Z", Some(("11", "filled")), Some(("9", "canceled")));
+        let canceled = buy_with_legs("autopilot-c", "B", 5.0, 10.0, "2026-12-07T15:00:00Z", Some(("11", "canceled")), Some(("9", "canceled")));
+        assert_eq!(legs_status(&filled), "filled");
+        assert_eq!(legs_status(&canceled), "canceled");
+    }
+
+    #[test]
+    fn sells_consume_lots_first_in_first_out_and_attribute_by_prefix() {
+        let orders = vec![
+            buy_with_legs("desk-1", "A", 10.0, 100.0, "2026-12-07T14:00:00Z", None, None),
+            buy_with_legs("autopilot-1", "A", 10.0, 101.0, "2026-12-07T14:10:00Z", Some(("103", "new")), Some(("99", "held"))),
+            buy_with_legs("newsbot-1", "A", 4.0, 102.0, "2026-12-07T14:20:00Z", None, None),
+            // an untagged close of 5 shares takes the oldest lot first
+            order("c0ffee-uuid", "A", "sell", 5.0, 102.5, "2026-12-07T15:00:00Z", vec![]),
+        ];
+        let out = positions_with_lots(&[position("A", 19.0)], &orders);
+        let lots = out[0]["lots"].as_array().unwrap();
+        let shape: Vec<(&str, f64)> = lots.iter().map(|l| (l["agent"].as_str().unwrap(), l["qty"].as_f64().unwrap())).collect();
+        assert_eq!(shape, vec![("desk", 5.0), ("autopilot", 10.0), ("newsbot", 4.0)]);
+        assert_eq!(out[0]["unattributed_qty"], 0.0);
+    }
+
+    #[test]
+    fn a_sell_closes_its_own_agents_lot_before_older_ones() {
+        let orders = vec![
+            buy_with_legs("desk-1", "A", 5.0, 10.0, "2026-12-07T14:00:00Z", None, None),
+            buy_with_legs("autopilot-1", "A", 5.0, 20.0, "2026-12-07T14:01:00Z", None, None),
+            order("autopilot-flat-1", "A", "sell", 5.0, 21.0, "2026-12-07T19:50:00Z", vec![]),
+        ];
+        let out = positions_with_lots(&[position("A", 5.0)], &orders);
+        let lots = out[0]["lots"].as_array().unwrap();
+        assert_eq!(lots.len(), 1);
+        assert_eq!(lots[0]["agent"], "desk");
+    }
+
+    #[test]
+    fn a_filled_bracket_leg_closes_its_lot() {
+        let mut o = buy_with_legs("autopilot-1", "A", 10.0, 100.0, "2026-12-07T14:00:00Z", Some(("102", "filled")), Some(("98", "canceled")));
+        o["legs"][0]["filled_qty"] = json!("10");
+        o["legs"][0]["filled_avg_price"] = json!("102");
+        o["legs"][0]["filled_at"] = json!("2026-12-07T14:30:00Z");
+        let still = buy_with_legs("autopilot-2", "A", 3.0, 101.0, "2026-12-07T14:40:00Z", Some(("103", "new")), Some(("99", "held")));
+        let out = positions_with_lots(&[position("A", 3.0)], &[o, still]);
+        let lots = out[0]["lots"].as_array().unwrap();
+        assert_eq!(lots.len(), 1);
+        assert_eq!(lots[0]["order_id"], "id-autopilot-2");
+        assert_eq!(lots[0]["qty"], 3.0);
+    }
+
+    #[test]
+    fn shares_the_orders_do_not_explain_are_unattributed() {
+        let orders = vec![buy_with_legs("autopilot-1", "SOXL", 53.0, 27.31, "2026-12-07T16:06:41Z", None, None)];
+        let out = positions_with_lots(&[position("SOXL", 106.0), position("NVDA", 4.0)], &orders);
+        let soxl = out.iter().find(|p| p["symbol"] == "SOXL").unwrap();
+        assert_eq!(soxl["unattributed_qty"], 53.0);
+        let nvda = out.iter().find(|p| p["symbol"] == "NVDA").unwrap();
+        assert_eq!(nvda["lots"].as_array().unwrap().len(), 0);
+        assert_eq!(nvda["unattributed_qty"], 4.0);
+        // sorted by symbol
+        assert_eq!(out[0]["symbol"], "NVDA");
+    }
+
+    #[test]
+    fn lots_never_explain_more_than_the_broker_holds() {
+        let orders = vec![
+            buy_with_legs("desk-1", "A", 10.0, 100.0, "2026-12-07T14:00:00Z", None, None),
+            buy_with_legs("autopilot-1", "A", 10.0, 101.0, "2026-12-07T14:10:00Z", None, None),
+        ];
+        // 12 held: the oldest 8 shares must have gone through a sale the history did not show
+        let out = positions_with_lots(&[position("A", 12.0)], &orders);
+        let lots = out[0]["lots"].as_array().unwrap();
+        let shape: Vec<(&str, f64)> = lots.iter().map(|l| (l["agent"].as_str().unwrap(), l["qty"].as_f64().unwrap())).collect();
+        assert_eq!(shape, vec![("desk", 2.0), ("autopilot", 10.0)]);
+        assert_eq!(out[0]["unattributed_qty"], 0.0);
+    }
+
+    #[test]
+    fn take_profit_and_stop_come_from_the_parent_buys_own_legs() {
+        // Two brackets on one symbol, plus a stop_limit leg named by `order_type`: each lot
+        // carries the prices of its own legs, never its neighbour's.
+        let a = buy_with_legs("autopilot-a", "SOXL", 53.0, 27.31, "2026-12-07T16:06:41Z", Some(("28.13", "new")), Some(("26.90", "held")));
+        let mut b = buy_with_legs("autopilot-b", "SOXL", 53.0, 27.53, "2026-12-07T16:30:00Z", Some(("28.36", "new")), None);
+        b["legs"].as_array_mut().unwrap().push(json!({"id": "b-sl", "side": "sell", "symbol": "SOXL", "order_type": "stop_limit",
+                                                     "stop_price": "27.10", "limit_price": "27.00", "status": "held", "filled_qty": "0"}));
+        // Newest first, as Alpaca returns them.
+        let out = positions_with_lots(&[position("SOXL", 106.0)], &[b, a]);
+        let lots = out[0]["lots"].as_array().unwrap();
+        assert_eq!(lots.len(), 2);
+        assert_eq!((lots[0]["order_id"].as_str(), lots[0]["take_profit"].as_f64(), lots[0]["stop"].as_f64()), (Some("id-autopilot-a"), Some(28.13), Some(26.90)));
+        // The stop_limit leg's limit_price is not mistaken for the take-profit.
+        assert_eq!((lots[1]["order_id"].as_str(), lots[1]["take_profit"].as_f64(), lots[1]["stop"].as_f64()), (Some("id-autopilot-b"), Some(28.36), Some(27.10)));
+        assert_eq!(out[0]["unattributed_qty"], 0.0);
+    }
+
+    #[test]
+    fn lots_are_attributed_by_client_order_id_prefix() {
+        let orders = vec![
+            buy_with_legs("autopilot-1", "A", 1.0, 10.0, "2026-12-07T14:00:00Z", None, None),
+            buy_with_legs("desk-1", "A", 2.0, 10.0, "2026-12-07T14:01:00Z", None, None),
+            buy_with_legs("newsbot-1", "A", 3.0, 10.0, "2026-12-07T14:02:00Z", None, None),
+            buy_with_legs("web-0a1b-uuid", "A", 4.0, 10.0, "2026-12-07T14:03:00Z", None, None),
+        ];
+        let out = positions_with_lots(&[position("A", 10.0)], &orders);
+        let agents: Vec<(&str, f64)> = out[0]["lots"].as_array().unwrap().iter().map(|l| (l["agent"].as_str().unwrap(), l["qty"].as_f64().unwrap())).collect();
+        // The news bot is `newsbot` here (the /pnl agent key); /account's `origin` calls it `bot`.
+        assert_eq!(agents, vec![("autopilot", 1.0), ("desk", 2.0), ("newsbot", 3.0), ("other", 4.0)]);
+        assert!(agents.iter().all(|(a, _)| AGENTS.contains(a)));
+    }
+
+    #[test]
+    fn partial_fills_count_only_the_filled_shares() {
+        // A buy for 10 that filled 6 and was then canceled, and a take-profit leg that has
+        // sold 2 of 6 and is still working.
+        let mut o = buy_with_legs("autopilot-p", "A", 6.0, 50.0, "2026-12-07T14:00:00Z", Some(("52", "partially_filled")), Some(("49", "held")));
+        o["qty"] = json!("10");
+        o["status"] = json!("canceled");
+        o["legs"][0]["filled_qty"] = json!("2");
+        o["legs"][0]["filled_avg_price"] = json!("52");
+        o["legs"][0]["filled_at"] = json!("2026-12-07T14:20:00Z");
+        // A buy that is still filling.
+        let mut live = buy_with_legs("desk-p", "A", 3.0, 51.0, "2026-12-07T14:30:00Z", None, None);
+        live["qty"] = json!("5");
+        live["status"] = json!("partially_filled");
+        // A buy with nothing filled yet is not a lot.
+        let mut pending = buy_with_legs("desk-q", "A", 0.0, 0.0, "2026-12-07T14:40:00Z", None, None);
+        pending["filled_avg_price"] = Value::Null;
+        pending["filled_at"] = Value::Null;
+        pending["status"] = json!("new");
+        let out = positions_with_lots(&[position("A", 7.0)], &[pending, live, o]);
+        let lots = out[0]["lots"].as_array().unwrap();
+        let shape: Vec<(&str, f64, &str)> = lots.iter().map(|l| (l["order_id"].as_str().unwrap(), l["qty"].as_f64().unwrap(), l["legs_status"].as_str().unwrap())).collect();
+        assert_eq!(shape, vec![("id-autopilot-p", 4.0, "working"), ("id-desk-p", 3.0, "none")]);
+        assert_eq!(out[0]["unattributed_qty"], 0.0);
+    }
+
+    #[test]
+    fn a_position_with_no_matching_orders_is_all_unattributed() {
+        // No orders at all, and orders only for other symbols, give the same answer.
+        let other = vec![buy_with_legs("autopilot-1", "B", 5.0, 10.0, "2026-12-07T14:00:00Z", Some(("11", "new")), Some(("9", "held")))];
+        for orders in [vec![], other] {
+            let out = positions_with_lots(&[position("SNDK", 12.0)], &orders);
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0]["symbol"], "SNDK");
+            assert_eq!(out[0]["qty"], 12.0);
+            assert_eq!(out[0]["lots"], json!([]));
+            assert_eq!(out[0]["unattributed_qty"], 12.0);
+            assert_eq!(out[0]["avg_entry_price"], 27.42);
+            assert_eq!(out[0]["current_price"], 27.565);
+            assert_eq!(out[0]["unrealized_pl"], 15.37);
+        }
+        assert!(positions_with_lots(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn positions_rows_carry_exactly_the_spec_fields() {
+        let orders = vec![buy_with_legs("autopilot-a", "SOXL", 53.0, 27.31, "2026-12-07T16:06:41Z", Some(("28.13", "new")), Some(("26.90", "held")))];
+        let out = positions_with_lots(&[position("SOXL", 53.0)], &orders);
+        let keys = |v: &Value| { let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect(); k.sort(); k };
+        assert_eq!(keys(&out[0]), ["avg_entry_price", "current_price", "lots", "qty", "symbol", "unattributed_qty", "unrealized_pl", "unrealized_plpc"]);
+        assert_eq!(keys(&out[0]["lots"][0]), ["agent", "entry_price", "legs_status", "opened_at", "order_id", "qty", "stop", "take_profit"]);
+    }
+
+    #[test]
+    fn agent_of_order_prefixes() {
+        assert_eq!(agent_of_order("newsbot-1"), "newsbot");
+        assert_eq!(agent_of_order("autopilot-x"), "autopilot");
+        assert_eq!(agent_of_order("desk-x"), "desk");
+        assert_eq!(agent_of_order("8c1e-uuid"), "other");
     }
 
     #[test]

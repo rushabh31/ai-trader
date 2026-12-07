@@ -169,7 +169,17 @@ pub fn desk_config() -> Value {
         "newsbot": settings,
         "agents": agent_settings(),
         "engine": "rust",
+        "version": env!("CARGO_PKG_VERSION"),
+        // Lets the page correct countdowns for a wrong clock on the viewing device.
+        "server_time": Utc::now().to_rfc3339(),
     })
+}
+
+/// The version stamped on static asset URLs, so a browser fetches new files after an upgrade.
+const ASSET_VERSION_TOKEN: &str = "__ADT_VERSION__";
+
+fn stamp_version(html: &str) -> String {
+    html.replace(ASSET_VERSION_TOKEN, env!("CARGO_PKG_VERSION"))
 }
 
 // --- journal rows -> desk events --------------------------------------------------------
@@ -465,6 +475,40 @@ pub async fn account_snapshot() -> Value {
         })).collect::<Vec<_>>(),
         "clock": clock,
     })
+}
+
+/// Read-only: open positions split into the buy orders that built them, each with its bracket
+/// take-profit and stop. Only GETs the broker; never places, changes or cancels an order.
+pub async fn positions_snapshot() -> Value {
+    use std::sync::OnceLock;
+    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Value)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(None));
+    if market_feed::demo_mode_enabled() {
+        return json!({"connected": false, "message": "Demo mode has no broker positions", "positions": []});
+    }
+    if !alpaca_configured() {
+        return json!({"connected": false, "message": "Alpaca keys not configured", "positions": []});
+    }
+    let Some(mode) = alpaca::mode_or_none() else {
+        return json!({"connected": false, "message": "ALPACA_TRADING_BASE_URL is not a usable Alpaca account", "positions": []});
+    };
+    if let Some((at, v)) = &*cache.lock() {
+        if at.elapsed() < StdDuration::from_secs(3) {
+            return v.clone();
+        }
+    }
+    let (positions, orders) = match tokio::try_join!(alpaca::positions(), alpaca::orders(500, "all", None, true)) {
+        Ok(v) => v,
+        Err(e) => return json!({"connected": false, "message": format!("Alpaca unavailable: {e}"), "positions": []}),
+    };
+    let out = json!({
+        "connected": true,
+        "mode": mode,
+        "as_of": pnl::iso_z(Utc::now()),
+        "positions": pnl::positions_with_lots(&positions, &orders),
+    });
+    *cache.lock() = Some((std::time::Instant::now(), out.clone()));
+    out
 }
 
 // --- live hub --------------------------------------------------------------------------------
@@ -791,6 +835,7 @@ pub fn router(desk: AppState) -> Router {
         .route("/api/desk/events", get(get_events))
         .route("/api/desk/newsbot", get(get_newsbot))
         .route("/api/desk/account", get(|| async { Json(account_snapshot().await) }))
+        .route("/api/desk/positions", get(|| async { Json(positions_snapshot().await) }))
         .route("/api/desk/judge/:symbol", post(judge))
         .route("/api/desk/analyze/:symbol", post(analyze_symbol))
         .route("/api/desk/autopilot", get(autopilot_status).post(autopilot_start).delete(autopilot_stop))
@@ -808,7 +853,7 @@ pub fn router(desk: AppState) -> Router {
         let path = static_dir.join(name);
         get(move || async move {
             match tokio::fs::read_to_string(&path).await {
-                Ok(html) => Html(html).into_response(),
+                Ok(html) => Html(stamp_version(&html)).into_response(),
                 Err(e) => ApiError::not_found(format!("{}: {e}", path.display())).into_response(),
             }
         })
@@ -1284,6 +1329,7 @@ async fn serve_socket(d: AppState, socket: WebSocket) {
         "autopilot": d.pilot.status(),
         "portfolios": d.portfolios.names().unwrap_or_default(),
         "account": *d.hub.last_account.lock(),
+        "server_time": Utc::now().to_rfc3339(),
     }});
     let _ = tx.send(hello.to_string());
     while let Some(Ok(msg)) = source.next().await {
@@ -1350,9 +1396,29 @@ fn dirs_home() -> std::path::PathBuf {
     std::env::var_os("HOME").map(Into::into).unwrap_or_else(|| ".".into())
 }
 
+/// The desk's port: 8000 only when DESK_PORT is unset (or blank, like every other setting).
+/// A value that is not a port from 1 to 65535 is an error, never a silent fall back to 8000,
+/// which could land a test server on the live desk's port.
+fn desk_port(raw: Option<&str>) -> Result<u16, String> {
+    match raw.map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(8000),
+        Some(v) => match v.parse::<u16>() {
+            Ok(p) if p >= 1 => Ok(p),
+            _ => Err(format!("DESK_PORT={v:?} is not a port from 1 to 65535")),
+        },
+    }
+}
+
 pub async fn serve() -> i32 {
+    // Checked before anything starts, so a bad value never launches the agents.
+    let port = match desk_port(secret("DESK_PORT").as_deref()) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
+        }
+    };
     let host = env_str("DESK_HOST", "127.0.0.1");
-    let port: u16 = secret("DESK_PORT").and_then(|p| p.parse().ok()).unwrap_or(8000);
     if !["127.0.0.1", "localhost", "::1"].contains(&host.as_str()) && desk_token().is_none() {
         tracing::error!("DESK_HOST exposes the desk beyond this machine: set DESK_TOKEN first.");
         return 2;
@@ -1409,6 +1475,49 @@ pub async fn serve() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_carries_server_time_and_version() {
+        let c = desk_config();
+        let t = c["server_time"].as_str().expect("server_time");
+        chrono::DateTime::parse_from_rfc3339(t).expect("server_time is RFC 3339");
+        assert_eq!(c["version"], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn pages_stamp_the_version_on_every_static_asset() {
+        assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", env!("CARGO_PKG_VERSION")));
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
+        for page in ["desk.html", "agents.html"] {
+            let html = std::fs::read_to_string(root.join(page)).unwrap();
+            for line in html.lines().filter(|l| l.contains("/static/") && (l.contains("<script") || l.contains("rel=\"stylesheet\"") || l.contains("rel=\"icon\""))) {
+                assert!(line.contains(ASSET_VERSION_TOKEN), "{page}: asset without a version: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn desk_port_defaults_only_when_unset() {
+        assert_eq!(desk_port(None), Ok(8000));
+        assert_eq!(desk_port(Some("  ")), Ok(8000));
+        assert_eq!(desk_port(Some("8200")), Ok(8200));
+        assert_eq!(desk_port(Some(" 8201 ")), Ok(8201));
+        assert_eq!(desk_port(Some("1")), Ok(1));
+        assert_eq!(desk_port(Some("65535")), Ok(65535));
+        for bad in ["8200 true", "0", "65536", "-1", "80a", "8000.0", "abc"] {
+            let e = desk_port(Some(bad)).expect_err(bad);
+            assert!(e.contains(bad.trim()) && e.contains("DESK_PORT"), "{e}");
+        }
+    }
+
+    #[test]
+    fn account_origin_follows_the_client_order_id_prefix() {
+        assert_eq!(origin("autopilot-1f2e"), "autopilot");
+        assert_eq!(origin("desk-1f2e"), "desk");
+        assert_eq!(origin("newsbot-1f2e"), "bot");
+        assert_eq!(origin("1f2e-alpaca-leg"), "other");
+        assert_eq!(origin(""), "other");
+    }
 
     #[test]
     fn cleans_symbols() {

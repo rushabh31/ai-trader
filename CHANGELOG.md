@@ -7,6 +7,44 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- On the desk, the Orders and Positions boxes stop at a fixed height and scroll inside, with the
+  column headers pinned, instead of growing with every order. Full screen still shows every row.
+- The Agents & P&L page shows every agent and every symbol at once, instead of one symbol's booked
+  profit. A scoreboard has one cell per agent (All agents, Autopilot, News bot, You), each with an
+  Open figure tagged NOT BOOKED next to the Booked figure for the window; the two are never added.
+  Open positions are listed one row per buy order, with who bought it, entry, price now, open P&L,
+  and the bracket's stop and target. A live activity feed covers all symbols and groups the
+  autopilot's checks by cycle, with holds folded into one line. The candle chart shows whichever
+  symbol was last clicked, with target, stop and average-entry lines and a forming last candle while
+  the market is open. The page updates over the live stream and falls back to reading the server
+  every 5 seconds. It stays read-only: no order or Start/Stop controls. `?agent=` joins the other
+  view settings in the address bar. After a reload, the autopilot's holds come back only for about
+  the last two or three cycles: holds are never journaled, and the server keeps only its newest 200
+  live events.
+- The autopilot countdown can no longer sit at a stale value. A live stream that goes quiet
+  (sleep, a network change) is dropped after 60 s without any message, including the server's
+  pongs, and reconnected with backoff. The desk reads the autopilot, news bot, clock, account and
+  chart again when the tab becomes visible, the network comes back, or the page is restored from
+  the back-forward cache. A cycle that is overdue shows "Cycle running…" instead of 00m00s, and
+  the desk asks the server every 5 s (after 10 s overdue) until the cycle moves on. The countdown
+  carries the clock time ("Next cycle in 04m57s · 14:13 ET"); a market open or close that has
+  passed shows "updating…". All countdowns use the server's clock.
+- The desk opens with the chart in the first screen: one slim account row above a one-line
+  status, crew cells on one line. A background refresh keeps the user's zoom and scroll on the
+  desk chart (it only refits when the symbol or timeframe changes, or follows new bars while pinned
+  to the right edge). A server blip on a token desk no longer shows the sign-in card: only a 401 does.
+  Stale prices dim while offline with the time of the last update; legend chips are buttons;
+  confirmations the app owns (new portfolio, cancel order, start paper autopilot, stop bot) use the
+  app's own dialog, while the typed LIVE prompts stay native.
+- Nothing resets on refresh: the agents page keeps its timeframe, booked-profit window,
+  Simulate and hidden agents in the address bar (`?symbol=&tf=&days=&sim=1&hide=`), so
+  links can be shared, with local storage as the fallback. The desk also remembers the
+  activity filter, the autopilot form and a full-screen chart.
+- The pages no longer wait for Google Fonts to paint, show a connecting card (with retry)
+  until the server answers, reconnect the live stream with capped, jittered backoff,
+  pause polling in hidden tabs, and say plainly in each panel when data cannot load.
+- Static files carry `?v=<version>`, so a browser fetches new files after an upgrade;
+  `/api/desk/config` and the stream's first message carry `server_time` and `version`.
 - New layout for the desk and agents page, with a top navigation bar and full-screen charts.
 - Documentation moved into a site (`apps/docs`), published to GitHub Pages.
 - The desk and the agents page use the Ennead design system (tokens copied from
@@ -15,6 +53,10 @@ All notable changes to this project will be documented in this file.
   Fonts, with system fonts as the fallback. The connection pill now reads Streaming.
 
 ### Added
+- `GET /api/desk/positions` (read-only): open positions split into the buy orders that built them,
+  each with its agent, shares still held, entry price, take-profit and stop prices and leg status,
+  plus shares not linked to any agent order. It only reads from Alpaca. A page talking to an older
+  desk without it builds the rows from `/api/desk/account` and shows the stop as "—".
 - Animated logo and banners (`assets/`).
 - `adt order` (one paper-only market order), `adt order-status` and `adt pnl`.
 - **Rust rewrite.** The runtime is now one Rust binary, `adt`, with the same commands

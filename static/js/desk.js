@@ -47,9 +47,14 @@
     tf: store.get('adt_desk_tf', '5Min'),
     bars: [],
     barsSource: null,
+    barsFor: null,
+    barFails: 0,
+    lastClockPoll: 0,
+    lastCyclePoll: 0,
+    lastMsgAt: null,
     decisions: {},
     events: [],
-    feedFilter: 'all',
+    feedFilter: ['all', 'signal', 'order', 'system'].includes(store.get('adt_desk_feed', 'all')) ? store.get('adt_desk_feed', 'all') : 'all',
     account: null,
     side: 'BUY',
     indicators: store.get('adt_desk_ind', { sma: true, ema: true, vwap: false, levels: true }),
@@ -61,6 +66,11 @@
     autoTab: store.get('adt_desk_autotab', 'pilot'),
     ws: null,
     wsRetry: 0,
+    wsTimer: null,
+    wsEverOpen: false,
+    bootRetry: 0,
+    pfLoaded: false,
+    pilotPfWanted: store.get('adt_desk_pilot_pf', null),
     analyzing: new Set(),
     selectedRow: -1,
     conn: '',      // live stream state, as shown in #conn
@@ -93,9 +103,9 @@
     return String(Math.round(v));
   }
   const dir = (v) => (num(v) === null || num(v) === 0 ? 'flat' : num(v) > 0 ? 'up' : 'down');
-  const etTime = (d) => new Date(d).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour12: false });
+  const etTime = (d) => new Date(d).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hourCycle: 'h23' });
   function ago(iso) {
-    const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+    const s = Math.max(0, Math.round((API.now() - new Date(iso).getTime()) / 1000));
     if (s < 60) return `${s}s`;
     if (s < 3600) return `${Math.floor(s / 60)}m`;
     if (s < 86400) return `${Math.floor(s / 3600)}h`;
@@ -118,40 +128,124 @@
   }
   const chartTime = (ts) => (S.tf === '1Day' ? ts : ts + etOffset(ts));
 
+  // Run again later with capped, jittered backoff; quiet while the tab is hidden (it refreshes on return).
+  const retries = {};
+  function retryLater(key, fn) {
+    clearTimeout(retries[key]?.t);
+    const n = (retries[key]?.n || 0) + 1;
+    retries[key] = { n, t: setTimeout(() => { if (!document.hidden) fn(); }, API.backoff(n - 1, 3000, 60000)) };
+  }
+  function retryDone(key) {
+    if (retries[key]) { clearTimeout(retries[key].t); delete retries[key]; }
+  }
+  const unreachable = (what) => `${what} can't load right now. Trying again shortly.`;
+
   function toast(msg, ms = 2600) {
     const el = document.createElement('div');
     el.className = 'toast'; el.textContent = msg;
+    el.setAttribute('role', 'status');
     document.body.appendChild(el);
     setTimeout(() => el.remove(), ms);
   }
 
+  /* ═══ Dialogs: the app's own, with Tab kept inside and focus returned on close ═══ */
+  const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  let dialogOpener = null;
+  function openModal(el, first) {
+    dialogOpener = document.activeElement;
+    el.hidden = false;
+    (first || el.querySelector(FOCUSABLE))?.focus();
+  }
+  function closeModal(el) {
+    el.hidden = true;
+    const back = dialogOpener;
+    dialogOpener = null;
+    if (back && document.contains(back)) back.focus();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const modal = [...document.querySelectorAll('.modal:not([hidden])')].pop();
+    if (!modal) return;
+    const items = [...modal.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+    if (!items.length) return;
+    const [a, z] = [items[0], items[items.length - 1]];
+    if (!modal.contains(document.activeElement)) { e.preventDefault(); a.focus(); }
+    else if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+    else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+  });
+
+  // ask({title, text, fields:[{id,label,type,value,min,step}], ok}) -> {id: value} or null when cancelled.
+  // With no fields it is a plain confirm: true or null.
+  let dlgDone = null;
+  function ask({ title, text = '', fields = [], ok = 'OK', danger = false }) {
+    if (dlgDone) dlgDone(null);
+    $('dlg-title').textContent = title;
+    $('dlg-text').textContent = text;
+    $('dlg-text').hidden = !text;
+    $('dlg-fields').innerHTML = fields.map((f) => `<label>${esc(f.label)} <input name="${esc(f.id)}" type="${esc(f.type || 'text')}" value="${esc(f.value ?? '')}"${f.min !== undefined ? ` min="${esc(f.min)}"` : ''}${f.step ? ` step="${esc(f.step)}"` : ''} autocomplete="off" required></label>`).join('');
+    $('dlg-ok').textContent = ok;
+    $('dlg-ok').className = `btn ${danger ? 'btn-stop' : 'btn-go'}`;
+    return new Promise((resolve) => {
+      dlgDone = (v) => { dlgDone = null; closeModal($('dlg')); resolve(v); };
+      openModal($('dlg'), $('dlg-fields').querySelector('input') || $('dlg-ok'));
+    });
+  }
+  $('dlg-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const out = {};
+    $('dlg-fields').querySelectorAll('input').forEach((i) => { out[i.name] = i.value; });
+    dlgDone?.(Object.keys(out).length ? out : true);
+  });
+  $('dlg-cancel').addEventListener('click', () => dlgDone?.(null));
+  $('dlg').addEventListener('click', (e) => { if (e.target === $('dlg')) dlgDone?.(null); });
+
   /* ═══ Auth ═══ */
   function showLogin() {
+    $('boot').hidden = true;
     $('desk').hidden = true; $('login').hidden = false;
+    clearTimeout(S.wsTimer);
     if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; }
-    $('login-user').focus();
+    $('login-pass').focus();
   }
 
   $('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('login-error').textContent = '';
+    const go = $('login-form').querySelector('button[type=submit]');
+    go.disabled = true; go.textContent = 'Signing in…';
     try {
       await API.login($('login-user').value.trim(), $('login-pass').value);
-      start();
+      await start();
     } catch (err) {
-      $('login-error').textContent = err.message || 'Login failed';
+      $('login-error').textContent = err.status === 401
+        ? 'That token was not accepted. Check DESK_TOKEN on the machine running the desk.'
+        : (err.message || 'Sign-in failed');
+    } finally {
+      go.disabled = false; go.textContent = 'Sign in';
     }
   });
 
   $('logout').addEventListener('click', async () => { await API.logout(); showLogin(); });
 
+  // Until the server answers, the page shows a plain card instead of an empty window, and keeps trying.
+  let bootTimer = null;
   async function boot() {
+    clearTimeout(bootTimer);
     try {
-      if (await API.isLoggedIn()) start(); else showLogin();
+      if (await API.isLoggedIn()) await start(); else showLogin();
+      S.bootRetry = 0;
     } catch (err) {
-      toast(`Desk server unavailable: ${err.message}`, 6000);
+      if (S.config) { console.error(err); return; } // the desk is already up: a bug, not an outage
+      $('desk').hidden = true;
+      $('boot').hidden = false;
+      $('boot-msg').textContent = err.network
+        ? "Can't reach the desk server yet. Make sure it is running; this page tries again by itself."
+        : `The desk is not ready yet (${err.message}). This page tries again by itself.`;
+      $('boot-retry').hidden = false;
+      bootTimer = setTimeout(boot, API.backoff(S.bootRetry++, 2000, 15000));
     }
   }
+  $('boot-retry').addEventListener('click', () => { S.bootRetry = 0; boot(); });
 
   /* ═══ Boot ═══ */
   async function start() {
@@ -161,12 +255,13 @@
       $('user').textContent = me.username.toUpperCase();
     } catch (err) {
       if (err.status === 401) return showLogin();
-      toast(`Desk unavailable: ${err.message}`);
-      return;
+      throw err; // boot() shows the retry card; the sign-in form shows it as its error
     }
-    $('login').hidden = true; $('desk').hidden = false;
+    $('boot').hidden = true; $('login').hidden = true; $('desk').hidden = false;
     $('logout').hidden = !S.config.auth_required;
     $('demo-badge').hidden = !S.config.demo_mode;
+    $('foot-demo').hidden = !S.config.demo_mode;
+    $('user').title = S.config.auth_required ? 'Signed in with the desk token' : 'Local desk, no token required';
     $('live-badge').hidden = !isLive();
     document.body.classList.toggle('is-live', isLive());
     const acctLabel = isLive() ? 'ALPACA LIVE' : 'Alpaca paper';
@@ -182,6 +277,8 @@
     S.watchlist = store.get('adt_desk_watchlist', null) || S.config.watchlist.slice();
     buildTimeframes();
     syncIndicatorButtons();
+    syncFeedButtons();
+    restorePilotForm();
     initChart();
     renderWatchlist();
     setAutoTab(S.autoTab);
@@ -189,47 +286,115 @@
     loadSymbol(store.get('adt_desk_symbol', null) || S.watchlist[0] || 'SPY');
     refreshAccount();
     refreshPortfolios();
-    if (!S.config.alpaca_configured) {
-      $('tk-msg').innerHTML = '<span class="muted">Set ALPACA_API_KEY / ALPACA_SECRET_KEY to route Alpaca orders.</span>';
-    }
+    tick();
   }
 
   // The configured Alpaca account is real money (ALPACA_LIVE_TRADING + the live host).
   const isLive = () => S.config?.account_mode === 'live' && !S.config?.demo_mode;
 
   /* ═══ WebSocket ═══ */
+  const CONN_LABEL = { live: 'Streaming', connecting: 'Connecting', reconnecting: 'Reconnecting…', '': 'Offline' };
   function setConn(state) {
     const el = $('conn');
-    el.className = `conn ${state}`;
-    el.querySelector('b').textContent = { live: 'Streaming', connecting: 'Connecting', '': 'Offline' }[state] ?? 'Offline';
+    el.className = `conn ${state === 'reconnecting' ? 'connecting' : state}`;
+    el.querySelector('b').textContent = CONN_LABEL[state] ?? 'Offline';
     S.conn = state;
     if (state !== 'live') S.hello = false;
+    // Stale prices must not look live: dim them and say when they were last fresh (the time is real).
+    const stale = state !== 'live';
+    document.body.classList.toggle('is-offline', stale);
+    const when = S.lastMsgAt ? etTime(S.lastMsgAt) : '';
+    const t = el.querySelector('.conn-time');
+    t.hidden = !stale || !when;
+    t.textContent = when ? ` · last update ${when} ET` : '';
+    el.title = stale && when ? `${CONN_LABEL[state] ?? 'Offline'}: last update ${when} ET` : 'Live stream';
+    $('tk-stale').hidden = !stale;
     renderBrief();
   }
 
+  // Everything that polls or is only sent once, fetched again after the stream was away.
+  async function pollAutopilot() {
+    try { setAutopilot(await API.getAutopilot()); } catch { /* the next tick or event retries */ }
+  }
+  async function pollNewsbot() {
+    try { setNewsbot(await API.getNewsbot()); } catch { /* quiet: the stream also carries it */ }
+  }
+  function resync() {
+    loadBars(true); loadNews(true);
+    refreshAccount(); refreshPortfolios();
+    pollAutopilot(); pollNewsbot();
+    API.getDeskConfig().then((c) => {
+      if (S.config?.version && c.version && c.version !== S.config.version) toast('AI Day Trader was updated. Reload this page to use the new version.', 10000);
+    }).catch(() => { /* the stream is the better signal */ });
+  }
+
   function connect() {
+    clearTimeout(S.wsTimer);
     const token = API.getAccessToken();
     if (S.config?.auth_required && !token) return showLogin();
-    setConn('connecting');
+    setConn(S.wsEverOpen ? 'reconnecting' : 'connecting');
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${location.host}/ws/desk${token ? `?token=${encodeURIComponent(token)}` : ''}`);
     S.ws = ws;
     let opened = false;
 
-    ws.onopen = () => { opened = true; S.wsRetry = 0; setConn('live'); sendWatch(); };
-    ws.onmessage = (m) => { try { handleMessage(JSON.parse(m.data)); } catch (e) { console.error(e); } };
-    ws.onclose = async () => {
+    ws.onopen = () => {
+      opened = true; S.wsRetry = 0;
+      const again = S.wsEverOpen;
+      S.wsEverOpen = true;
+      setConn('live'); sendWatch();
+      if (again) resync(); // the hello that follows replays events and agent state
+    };
+    ws.onmessage = (m) => { S.lastMsgAt = API.now(); try { handleMessage(JSON.parse(m.data)); } catch (e) { console.error(e); } };
+    ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
-      setConn('');
+      if (ev?.code === 4401) return showLogin(); // the server's own "desk token required" close
+      setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
-        // Rejected at handshake: most likely a wrong or missing DESK_TOKEN.
-        const ok = await API.refreshAccessToken();
-        if (!ok) return showLogin();
+        // Never opened: a rejected token, or a server that is down or restarting. Only the server's own 401 means sign in;
+        // anything else keeps the desk on screen, offline, and tries again.
+        try { await API.getDeskConfig(); } catch (err) { if (err.status === 401) return showLogin(); }
+        if (S.ws !== ws) return;
       }
-      const delay = Math.min(15000, 1000 * 2 ** S.wsRetry++);
-      setTimeout(() => { if (S.ws === ws) connect(); }, delay);
+      S.wsTimer = setTimeout(() => { if (S.ws === ws) connect(); }, API.backoff(S.wsRetry++));
     };
   }
+
+  // Back in view, or the network came back: do not wait out the backoff.
+  function reconnectNow() {
+    if (!S.config || $('desk').hidden) return;
+    if (S.ws && S.ws.readyState <= 1) return;
+    S.wsRetry = 0;
+    connect();
+  }
+
+  // A socket can go half-open (sleep, a network change): onclose never fires and the page quietly stops
+  // updating. The server answers every ping with a pong, so 60 s of silence means the stream is dead.
+  const SILENT_MS = 60000;
+  function dropIfSilent(limit = SILENT_MS) {
+    const ws = S.ws;
+    if (!ws || ws.readyState !== 1 || !S.lastMsgAt || API.now() - S.lastMsgAt < limit) return false;
+    ws.onclose = null; ws.onmessage = null;
+    try { ws.close(); } catch { /* already gone */ }
+    S.ws = null;
+    setConn('reconnecting');
+    clearTimeout(S.wsTimer);
+    S.wsTimer = setTimeout(() => { if (!S.ws) connect(); }, API.backoff(S.wsRetry++));
+    return true;
+  }
+  setInterval(() => { if (!document.hidden) dropIfSilent(); }, 10000);
+
+  // Back in view / online / restored from the back-forward cache: reconnect if needed and read the state again.
+  function wake() {
+    if (!S.config || $('desk').hidden) return;
+    tick();
+    if (!dropIfSilent(30000)) reconnectNow();
+    resync();
+    refreshPortfolio();
+  }
+  window.addEventListener('online', wake);
+  window.addEventListener('pageshow', (e) => { if (e.persisted) wake(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
   setInterval(() => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: 'ping' })); }, 25000);
 
@@ -247,6 +412,7 @@
   function handleMessage(msg) {
     switch (msg.type) {
       case 'hello':
+        if (msg.data.server_time) API.syncClock(msg.data.server_time);
         S.events = msg.data.events || [];
         S.hello = true;
         S.events.slice().reverse().forEach((e) => { const d = decisionOf(e); if (d && e.symbol) S.decisions[e.symbol] = d; });
@@ -290,7 +456,7 @@
   function renderWatchlist() {
     const body = $('watch-body');
     body.innerHTML = S.watchlist.map((sym) => `
-      <tr data-sym="${esc(sym)}" class="${sym === S.symbol ? 'sel' : ''}">
+      <tr data-sym="${esc(sym)}" class="${sym === S.symbol ? 'sel' : ''}" tabindex="${sym === S.symbol ? 0 : -1}" aria-selected="${sym === S.symbol}">
         <td>${esc(sym)}</td><td class="r cell-last">—</td><td class="r cell-chg">—</td>
         <td class="r"><span class="pill cell-pct">—</span></td><td class="r cell-vol muted">—</td>
         <td class="r"><span class="x" title="Remove">✕</span></td>
@@ -318,6 +484,11 @@
     if (!row) return;
     if (e.target.classList.contains('x')) return removeWatch(row.dataset.sym);
     loadSymbol(row.dataset.sym);
+  });
+
+  $('watch-body').addEventListener('keydown', (e) => {
+    const row = e.target.closest?.('tr[data-sym]');
+    if (row && e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); loadSymbol(row.dataset.sym); }
   });
 
   $('watch-add').addEventListener('submit', (e) => {
@@ -362,8 +533,12 @@
     $('q-sym').textContent = sym;
     $('tk-sym').value = sym;
     $('news-sym').textContent = sym;
-    document.title = `${sym} · ADT Desk`;
-    $('watch-body').querySelectorAll('tr').forEach((r) => r.classList.toggle('sel', r.dataset.sym === sym));
+    document.title = `${sym} · AI Day Trader`;
+    $('watch-body').querySelectorAll('tr').forEach((r) => {
+      r.classList.toggle('sel', r.dataset.sym === sym);
+      r.tabIndex = r.dataset.sym === sym ? 0 : -1;
+      r.setAttribute('aria-selected', String(r.dataset.sym === sym));
+    });
     S.selectedRow = S.watchlist.indexOf(sym);
     renderQuoteHeader(S.quotes[sym]);
     if (S.decisions[sym]) renderSignal(S.decisions[sym]); else renderSignalEmpty();
@@ -396,6 +571,8 @@
 
   /* ═══ Chart ═══ */
   let chart, candles, volumeSeries, smaSeries, emaSeries, vwapSeries;
+  // Candles keep clear of the volume bars below them (volume uses the bottom 18%).
+  const DESK_SCALE = { scaleMargins: { top: 0.08, bottom: 0.22 } };
   let levelLines = [];
 
   function initChart() {
@@ -405,7 +582,7 @@
       autoSize: true,
       localization: { locale: 'en-US' },
       // TradingView is credited in the help screen and the README instead of the chart logo.
-      ...Theme.chartOptions({ timeScale: { rightOffset: 6 } }),
+      ...Theme.chartOptions({ timeScale: { rightOffset: 6 }, rightPriceScale: DESK_SCALE }),
     });
     candles = chart.addCandlestickSeries(Theme.candleOptions());
     volumeSeries = chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
@@ -424,7 +601,7 @@
 
   function repaintChart() {
     if (!chart) return;
-    chart.applyOptions(Theme.chartOptions({ timeScale: { rightOffset: 6 } }));
+    chart.applyOptions(Theme.chartOptions({ timeScale: { rightOffset: 6 }, rightPriceScale: DESK_SCALE }));
     candles.applyOptions(Theme.candleOptions());
     smaSeries.applyOptions({ color: Theme.color(...INDICATOR.sma) });
     emaSeries.applyOptions({ color: Theme.color(...INDICATOR.ema) });
@@ -464,38 +641,67 @@
   });
 
   let barsReq = 0;
-  async function loadBars() {
+  // `background` refreshes quietly: no "Loading" cover over a chart that is already showing.
+  async function loadBars(background = false) {
     if (!chart) return;
     const req = ++barsReq;
     const sym = S.symbol, tf = S.tf;
-    chartMessage(`Loading ${sym} ${TF_LABEL[tf]}…`);
+    if (!background) chartMessage(`Loading ${sym} ${TF_LABEL[tf]}…`);
     try {
       const res = await API.getDeskBars(sym, tf, 400);
       if (req !== barsReq) return;
+      retryDone('bars');
+      const wasShowing = S.barsFor === `${sym}|${tf}`; // a refresh of what is on screen keeps the user's view
+      const prevN = S.bars.length;
+      S.barFails = 0;
       S.bars = res.bars || [];
       S.barsSource = res.source;
       if (!S.bars.length) {
+        S.barsFor = null;
         candles.setData([]); volumeSeries.setData([]); drawStudies();
         chartMessage(`No bars for ${sym}. ${(res.errors || []).join(' · ')}`);
         return;
       }
       chartMessage('');
-      drawBars(true);
+      S.barsFor = `${sym}|${tf}`;
+      drawBars(!(background && wasShowing), prevN); // fit only for a new symbol or timeframe
     } catch (err) {
-      if (req === barsReq) chartMessage(`Chart data error: ${err.message}`);
+      if (req !== barsReq) return;
+      retryLater('bars', () => loadBars(true));
+      // Keep a chart that already shows this symbol, untouched; otherwise say why it is empty.
+      if (background && S.bars.length && S.barsFor === `${sym}|${tf}`) {
+        if (++S.barFails === 3) renderLegend();
+        return;
+      }
+      S.bars = []; S.barsFor = null;
+      candles.setData([]); volumeSeries.setData([]); drawStudies(); renderLegend();
+      chartMessage(err.network ? unreachable(`${sym} chart data`) : `No chart data for ${sym} right now (${err.message}). Trying again shortly.`);
     }
   }
-  setInterval(() => { if (S.symbol && !document.hidden) loadBars(); }, 60000);
+  setInterval(() => { if (S.symbol && !document.hidden) loadBars(true); }, 60000);
 
-  function drawBars(fit) {
+  function drawBars(fit, prevN = 0) {
+    // Remember what the user is looking at before the data is replaced.
+    const ts = chart.timeScale();
+    const keep = fit ? null : { lr: ts.getVisibleLogicalRange(), vr: ts.getVisibleRange() };
     candles.setData(S.bars.map((b) => ({ time: chartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
     volumeSeries.setData(S.bars.map((b) => ({ time: chartTime(b.time), value: b.volume, color: volumeColor(b) })));
     drawStudies();
     drawLevels();
     renderLegend();
+    const n = S.bars.length;
     if (fit) {
-      const n = S.bars.length;
-      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 5 });
+      ts.setVisibleLogicalRange({ from: Math.max(0, n - 150), to: n + 5 });
+    } else if (keep?.lr) {
+      try {
+        if (keep.lr.to >= prevN - 1) {
+          // Pinned to the newest bar: keep following it, same zoom, same gap on the right.
+          const gap = keep.lr.to - prevN, width = keep.lr.to - keep.lr.from;
+          ts.setVisibleLogicalRange({ from: n + gap - width, to: n + gap });
+        } else if (keep.vr) {
+          ts.setVisibleRange(keep.vr); // scrolled back or zoomed in: the same stretch of time stays in view
+        }
+      } catch { /* the range no longer exists in the new data: leave the chart where it is */ }
     }
   }
 
@@ -557,7 +763,7 @@
     if (!bar) { el.innerHTML = ''; return; }
     const d = bar.close >= bar.open ? 'up' : 'down';
     const src = S.barsSource ? ` · ${S.barsSource === 'demo' ? 'SIMULATED' : S.barsSource.toUpperCase()}` : '';
-    el.innerHTML = `<span>${esc(S.symbol)} · ${TF_LABEL[S.tf]}${esc(src)}</span>
+    el.innerHTML = `<span>${esc(S.symbol)} · ${TF_LABEL[S.tf]}${esc(src)}${S.barFails >= 3 ? ' · not updating' : ''}</span>
       <span>O <b>${px(bar.open)}</b></span><span>H <b>${px(bar.high)}</b></span>
       <span>L <b>${px(bar.low)}</b></span><span>C <b class="${d}">${px(bar.close)}</b></span>
       <span>V <b>${vol(bar.volume)}</b></span>
@@ -571,10 +777,10 @@
     if (!chart || !S.bars.length || !num(q.last)) return;
     const period = TF_SECONDS[S.tf];
     const last = S.bars[S.bars.length - 1];
-    const ts = q.timestamp || Math.floor(Date.now() / 1000);
+    const ts = q.timestamp || Math.floor(API.now() / 1000);
     if (ts < last.time) return;
     // Only open new bars during the session; after hours, polled quotes just refine the last bar.
-    const open = S.config.demo_mode || (S.clock ? S.clock.is_open : localMarketOpen(new Date()));
+    const open = S.config.demo_mode || (S.clock ? S.clock.is_open : localMarketOpen(new Date(API.now())));
     const start = S.tf === '1Day' || !open ? last.time : Math.floor(ts / period) * period;
     const price = +q.last;
     let bar;
@@ -667,26 +873,27 @@
       return `<div class="strat ${sig} ${name === n.primary ? 'primary' : ''}">
         <div class="strat-h"><b>${esc(name.toUpperCase())}</b><span class="${sig === 'BUY' ? 'up' : sig === 'SELL' ? 'down' : 'muted'}">${sig}</span>
           <div class="meter"><i style="width:${Math.round(Math.min(1, strength) * 100)}%"></i></div><span class="muted">${Math.round(strength * 100)}%</span></div>
-        <div class="strat-r" title="${esc(s.reason)}">${esc(s.reason || '—')}</div></div>`;
+        <div class="strat-r" title="${esc(s.reason)}">${s.reason ? Theme.rich(s.reason) : '—'}</div></div>`;
     };
     const r = n.risk, ind = n.ind;
     const title = n.rec === 'HOLD' ? 'Hold' : `${n.rec === 'BUY' ? 'Buy' : 'Sell'} ${num(n.qty) ?? 0} ${d.symbol || S.symbol}`;
     const rr = fixed(r.risk_reward_ratio, 2);
+    const noPlan = n.rec === 'HOLD' || !(num(n.qty) > 0); // a Hold or a zero size has no entry, stop or target worth showing
     $('signal-body').innerHTML = `
       <div class="sig">
         <div class="sig-call">
           <div class="sig-rec ${esc(n.rec)}">${esc(title)}</div>
           <div class="sig-meta">Confidence <b>${Math.round(n.conf * 100)}%</b> · <b class="up">${num(n.confirming) ?? 0}</b> confirming · <b class="down">${num(n.conflicting) ?? 0}</b> conflicting</div>
           <div class="meter"><i style="width:${Math.round(n.conf * 100)}%"></i></div>
-          <div class="sig-reason">${esc(n.reason)}</div>
+          <div class="sig-reason">${Theme.rich(n.reason)}</div>
           ${d.capital_source ? `<div class="sig-meta muted">Sized on ${esc(d.capital_source)} ${money(d.capital)}${num(d.held) ? ` · holds ${num(d.held)}` : ''}</div>` : ''}
         </div>
-        ${quad([['Entry', px(n.price)], ['Risk : reward', rr === '—' ? rr : `1 : ${rr}`], ['Stop', px(r.stop_loss), 'down'], ['Target', px(r.take_profit), 'up']])}
-        ${riskReward(n)}
+        ${noPlan ? '<div class="sig-meta muted">No trade planned.</div>' : quad([['Entry', px(n.price)], ['Risk : reward', rr === '—' ? rr : `1 : ${rr}`], ['Stop', px(r.stop_loss), 'down'], ['Target', px(r.take_profit), 'up']])}
+        ${noPlan ? '' : riskReward(n)}
         <div class="strats">${['technical', 'sentiment', 'dividend'].map(strat).join('')}</div>
         <div class="kv">
-          <span>Position value</span><b>${money(r.position_value)}</b>
-          <span>Risk</span><b>${money(r.total_risk)}${num(r.risk_percentage) !== null ? ` · ${(+r.risk_percentage).toFixed(1)}%` : ''}</b>
+          ${noPlan ? '' : `<span>Position value</span><b>${money(r.position_value)}</b>
+          <span>Risk</span><b>${money(r.total_risk)}${num(r.risk_percentage) !== null ? ` · ${(+r.risk_percentage).toFixed(1)}%` : ''}</b>`}
           <span>RSI</span><b>${fixed(ind.rsi, 1)}</b>
           <span>MACD</span><b>${fixed(ind.macd, 3)}</b>
           <span>SMA20</span><b>${px(ind.sma_20)}</b>
@@ -714,7 +921,7 @@
           <div class="sig-rec ${esc(n.rec)}">${esc(n.call)}</div>
           <div class="sig-meta">Probability <b>${pct(n.conf)}</b>${d.jev_ms !== undefined && d.jev_ms !== null ? ` · Jev <b>${esc(d.jev_ms)}ms</b>` : ''}${d.execution ? ` · Bot <b>${esc(d.execution.toUpperCase())}</b>` : ''}</div>
           <div class="meter"><i style="width:${Math.round(n.conf * 100)}%"></i></div>
-          <div class="sig-reason">${esc(n.reason)}</div>
+          <div class="sig-reason">${Theme.rich(n.reason)}</div>
           ${d.note ? `<div class="sig-meta muted">${esc(d.note)}</div>` : ''}
         </div>
         ${num(n.risk.stop_loss) || num(n.risk.take_profit) ? quad([['Stop', px(n.risk.stop_loss), 'down'], ['Target', px(n.risk.take_profit), 'up']]) : ''}
@@ -793,11 +1000,13 @@
   }
   const actorGlyph = (actor, size) => (actor ? Theme.glyph(actor, size) : Theme.neutralGlyph(size));
   const tagOf = (ev) => EVENT_TAG[ev.type] || String(ev.type).toUpperCase();
+  // The glyph already says who acted, so a leading BOT / AUTO / CLAUDE / MANUAL on the message is dropped.
+  const evText = (ev) => (actorOf(ev) ? String(ev.message || '').replace(/^(BOT|AUTO|CLAUDE|MANUAL)\b[:\s]+/, '') || String(ev.message || '') : String(ev.message || ''));
 
   function eventHtml(ev, fresh) {
     return `<div class="ev lv-${esc(ev.level)} ${fresh ? 'new' : ''}">${actorGlyph(actorOf(ev), 'xs')}
       <span class="ev-t">${etTime(ev.timestamp)}</span>
-      <span class="ev-m"><span class="ev-s" data-sym="${esc(ev.symbol || '')}">${esc(ev.symbol || '')}</span><span class="ev-tag">${esc(tagOf(ev))}</span>${esc(ev.message)}</span>
+      <span class="ev-m"><span class="ev-s" data-sym="${esc(ev.symbol || '')}">${esc(ev.symbol || '')}</span><span class="ev-tag">${esc(tagOf(ev))}</span>${Theme.rich(evText(ev), tagOf(ev))}</span>
     </div>`;
   }
 
@@ -821,7 +1030,7 @@
     const day = (d) => d.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
     const when = new Date(ts);
     const time = when.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
-    return `${day(when) === day(new Date()) ? '' : `${day(when)}, `}${time} ET`;
+    return `${day(when) === day(new Date(API.now())) ? '' : `${day(when)}, `}${time} ET`;
   }
   const intervalLabel = (s) => (s >= 3600 ? `${Math.round(s / 3600)} hr` : s >= 60 ? `${Math.round(s / 60)} min` : `${s}s`);
   const share = (n, max) => (num(max) > 0 ? Math.min(100, Math.max(0, ((num(n) ?? 0) / num(max)) * 100)) : 0);
@@ -831,19 +1040,20 @@
     if (!b) return null;
     const p = b.process;
     const down = !!(p?.managed && !p.running);
-    const active = !!b.last_activity && Date.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
+    const active = !!b.last_activity && API.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
     return { b, p, down, active, working: !down && (!!p?.running || active) };
   }
 
   // First match wins.
   function briefSentence() {
-    if (S.conn !== 'live') return ['The desk is offline.', 'Reconnecting to the live stream.'];
+    if (S.conn === 'reconnecting') return ['Reconnecting to the live stream.', `Showing the last data received${S.lastMsgAt ? ` at ${etTime(S.lastMsgAt)} ET` : ''}.`];
+    if (S.conn !== 'live') return ['The desk is not connected.', 'Connecting to the live stream.'];
     if (!S.hello) return ['Checking on your agents.', ''];
     const a = S.autopilot, bot = botState();
     if (a?.running && a.current_symbol) {
       return [`Autopilot is analyzing ${a.current_symbol}.`, `Cycle ${a.cycles ?? 0} · ${a.trades_today ?? 0} of ${a.limits?.max_trades_per_day ?? '—'} trades today.`];
     }
-    if (a?.running) return ['Autopilot is on watch.', a.next_cycle_at ? `Next cycle in ${countdown(a.next_cycle_at)}.` : 'Starting.'];
+    if (a?.running) return ['Autopilot is on watch.', a.next_cycle_at ? `${nextCycle(a.next_cycle_at)}.`.replace('…\.', '…') : 'Starting.'];
     if (bot?.b.paused && !bot.down) {
       return ['The news bot is paused.', bot.working ? 'It keeps judging headlines but places no orders.' : 'It places no orders while paused.'];
     }
@@ -853,16 +1063,21 @@
     return ['Your agents are idle.', 'Start the autopilot or the news bot to put them to work.'];
   }
 
-  function crewCell(tab, { state, kind, how, say, bar, lim, running }) {
+  function crewCell(tab, { state, kind, how, say, bar, lim, running, barLabel }) {
     const cell = document.querySelector(`.crewcell[data-auto="${tab}"]`);
     const part = (k) => cell.querySelector(`[data-k="${k}"]`);
     cell.classList.toggle('act', !!running);
+    cell.title = [how, say, lim].filter(Boolean).join(' · '); // the cell shows one line; the rest is here and in Automation
     cell.querySelector('.ag')?.classList.toggle('act', !!running);
     pill(part('state'), kind, esc(state));
     paint(part('how'), esc(how));
     paint(part('say'), esc(say));
     part('bar').hidden = bar === null;
-    if (bar !== null) part('bar').firstElementChild.style.width = `${bar}%`;
+    if (bar !== null) {
+      part('bar').firstElementChild.style.width = `${bar}%`;
+      part('bar').setAttribute('role', 'img');
+      part('bar').setAttribute('aria-label', barLabel || '');
+    }
     part('lim').hidden = !lim;
     paint(part('lim'), esc(lim));
   }
@@ -878,13 +1093,14 @@
       const show = a.running || a.trades_today > 0;
       crewCell('pilot', {
         running: a.running,
-        state: a.running ? 'Running' : 'Off',
-        kind: a.running ? 'mint' : '',
+        state: a.running ? `Running · ${MODE_LABEL[a.config?.mode] || a.config?.mode || 'on'}` : 'Off',
+        kind: a.running ? (a.config?.mode === 'live' ? 'warn' : 'mint') : '',
         how: `Technical + Jev sentiment + dividend, ${every}`,
         say: !a.running ? 'Not running. Set it up below.'
           : a.current_symbol ? `Analyzing ${a.current_symbol} · cycle ${a.cycles ?? 0}`
-          : a.next_cycle_at ? `Next cycle in ${countdown(a.next_cycle_at)}` : 'Starting.',
-        bar: show ? share(a.trades_today, lim.max_trades_per_day) : null,
+          : a.next_cycle_at ? nextCycle(a.next_cycle_at) : 'Starting.',
+        bar: show && a.trades_today > 0 ? share(a.trades_today, lim.max_trades_per_day) : null,
+        barLabel: `${a.trades_today ?? 0} of ${lim.max_trades_per_day ?? '—'} trades used today`,
         lim: show ? [`${a.trades_today ?? 0} of ${lim.max_trades_per_day ?? '—'} trades today`,
           num(lim.min_confidence) !== null ? `min confidence ${Math.round(lim.min_confidence * 100)}%` : '',
           num(lim.cooldown_minutes) !== null ? `cooldown ${lim.cooldown_minutes}m` : ''].filter(Boolean).join(' · ') : '',
@@ -903,7 +1119,8 @@
       state, kind,
       how: `Judges headlines with Jev${mode ? ` · ${mode}` : ''}`,
       say: `${b.signals_today ?? 0} signal${b.signals_today === 1 ? '' : 's'} today · ${b.last_activity ? `last activity ${ago(b.last_activity)} ago` : 'no activity yet'}`,
-      bar: show ? share(b.orders_today, b.max_trades_per_day) : null,
+      bar: show && b.orders_today > 0 ? share(b.orders_today, b.max_trades_per_day) : null,
+      barLabel: `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} trades used today`,
       lim: show ? `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} trades today` : '',
     });
   }
@@ -917,11 +1134,6 @@
 
     const known = S.conn === 'live' && S.hello;
     const a = S.autopilot;
-    if (!known) pill($('brief-auto'), '', 'Autopilot status unknown');
-    else if (a?.running) {
-      const mode = a.config?.mode;
-      pill($('brief-auto'), mode === 'live' ? 'warn' : 'mint', `<i class="dot live"></i>Autopilot · ${esc(MODE_LABEL[mode] || mode || 'running')}`);
-    } else pill($('brief-auto'), '', 'Autopilot off');
 
     const [line, sub] = briefSentence();
     paint($('brief-line'), esc(line));
@@ -931,7 +1143,8 @@
     $('brief-last').hidden = !ev;
     if (ev) {
       const actor = actorOf(ev);
-      paint($('brief-last'), 'Latest: ' + [actor ? `<b>${ACTOR_NAME[actor]}</b>` : '', esc(etStamp(ev.timestamp)), esc(ev.symbol || ''), esc(ev.message)].filter(Boolean).join(' · '));
+      paint($('brief-last'), 'Latest: ' + [actor ? `<b>${ACTOR_NAME[actor]}</b>` : '', esc(etStamp(ev.timestamp)), esc(ev.symbol || ''), Theme.rich(evText(ev), tagOf(ev))].filter(Boolean).join(' · '));
+      $('brief-last').title = `${etStamp(ev.timestamp)} ${ev.symbol || ''} ${ev.message}`.trim();
     }
     renderCrew(known);
   }
@@ -944,7 +1157,7 @@
     if (el.hidden) return;
     if (!ev) { paint(el, `${Theme.neutralGlyph()}<div><p>No agent activity on ${esc(S.symbol)} yet.</p></div>`); return; }
     const actor = actorOf(ev);
-    paint(el, `${actorGlyph(actor)}<div>${actor ? `<span class="who">${ACTOR_NAME[actor]}</span>` : ''}<time${actor ? '' : ' style="margin-left:0"'}>${esc(etStamp(ev.timestamp))}</time><span class="ev-tag">${esc(tagOf(ev))}</span><p>${esc(ev.message)}</p></div>`);
+    paint(el, `${actorGlyph(actor)}<div>${actor ? `<span class="who">${ACTOR_NAME[actor]}</span>` : ''}<time${actor ? '' : ' style="margin-left:0"'}>${esc(etStamp(ev.timestamp))}</time><span class="ev-tag">${esc(tagOf(ev))}</span><p>${Theme.rich(evText(ev), tagOf(ev))}</p></div>`);
   }
 
   document.querySelectorAll('.crewcell[data-auto]').forEach((cell) => cell.addEventListener('click', () => setAutoTab(cell.dataset.auto)));
@@ -955,10 +1168,14 @@
       : '<div class="empty">Waiting for agent activity… the news bot\'s and autopilot\'s signals and orders, Claude\'s decisions and guard reviews appear here as they happen.</div>';
   }
 
+  function syncFeedButtons() {
+    $('feed-filter').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.f === S.feedFilter));
+  }
   $('feed-filter').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-f]'); if (!b) return;
     S.feedFilter = b.dataset.f;
-    $('feed-filter').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    store.set('adt_desk_feed', S.feedFilter);
+    syncFeedButtons();
     renderFeed();
   });
   $('feed').addEventListener('click', (e) => {
@@ -967,27 +1184,49 @@
 
   /* ═══ News ═══ */
   let newsReq = 0;
-  async function loadNews() {
+  async function loadNews(background = false) {
     const req = ++newsReq, sym = S.symbol;
-    $('news').innerHTML = '<div class="empty">Loading…</div>';
+    if (!background || !$('news').children.length) $('news').innerHTML = '<div class="empty">Loading…</div>';
     try {
       const items = await API.getDeskNews(sym);
       if (req !== newsReq) return;
+      retryDone('news');
       $('news').innerHTML = items.length ? items.map((n) => `
         <div class="news-item">
           <a href="${esc(/^https?:\/\//i.test(n.url || '') ? n.url : '#')}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>
           <div class="news-meta"><b>${esc(n.source || '')}</b> · ${n.published_at ? ago(n.published_at) + ' ago' : ''}${n.symbols?.length ? ' · ' + esc(n.symbols.slice(0, 5).join(' ')) : ''}</div>
         </div>`).join('') : `<div class="empty">No news for ${esc(sym)} in the last 24h.</div>`;
+      $('news').dataset.sym = sym;
     } catch (err) {
-      if (req === newsReq) $('news').innerHTML = `<div class="empty">News unavailable: ${esc(err.message)}</div>`;
+      if (req !== newsReq) return;
+      retryLater('news', () => loadNews(true));
+      // Headlines already on screen for this symbol stay; otherwise say why the panel is empty.
+      if (background && $('news').querySelector('.news-item') && $('news').dataset.sym === sym) return;
+      $('news').innerHTML = `<div class="empty">${esc(err.network ? unreachable('News') : `News is unavailable right now (${err.message}). Trying again shortly.`)}</div>`;
     }
   }
-  setInterval(() => { if (S.symbol && !document.hidden) loadNews(); }, 120000);
+  setInterval(() => { if (S.symbol && !document.hidden) loadNews(true); }, 120000);
 
   /* ═══ Account / positions / orders ═══ */
   async function refreshAccount() {
-    if (!S.config?.alpaca_configured || S.config.demo_mode) { setAccount({ connected: false, message: S.config?.demo_mode ? 'Demo mode' : 'Alpaca not configured' }); return; }
-    try { setAccount(await API.getDeskAccount()); } catch { /* stream will retry */ }
+    if (!S.config?.alpaca_configured || S.config.demo_mode) {
+      const demo = S.config?.demo_mode;
+      setAccount({
+        connected: false,
+        message: demo ? 'No broker account (demo data)' : 'No broker account (Alpaca is not set up)',
+        posNote: demo ? 'No broker positions in demo mode. Pick a local portfolio above to see its positions.' : 'No broker positions: Alpaca is not set up. Pick a local portfolio above to see its positions.',
+        ordNote: demo ? 'No broker orders in demo mode.' : 'No broker orders: Alpaca is not set up.',
+      });
+      return;
+    }
+    try {
+      setAccount(await API.getDeskAccount());
+      retryDone('account');
+    } catch {
+      retryLater('account', refreshAccount);
+      // The stream also carries the account. Only fill the panels if they have nothing to show yet.
+      if (!S.account) setAccount({ connected: false, message: 'Account data is not available right now. Trying again shortly.' });
+    }
   }
   let accountTimer = null;
   function refreshAccountSoon() { clearTimeout(accountTimer); accountTimer = setTimeout(refreshAccount, 1200); }
@@ -1000,10 +1239,10 @@
     if (!snap?.connected) {
       $('t-equity').textContent = '—'; $('t-daypl').textContent = '—'; $('t-bp').textContent = '—';
       if (S.posSource === 'alpaca') {
-        $('pos-body').innerHTML = `<tr><td colspan="6" class="empty">${esc(snap?.message || '—')}</td></tr>`;
+        $('pos-body').innerHTML = `<tr><td colspan="6" class="empty">${esc(snap?.posNote || snap?.message || '—')}</td></tr>`;
         $('pos-upl').innerHTML = '';
       }
-      $('orders-body').innerHTML = `<tr><td colspan="8" class="empty">${esc(snap?.message || '—')}</td></tr>`;
+      $('orders-body').innerHTML = `<tr><td colspan="8" class="empty">${esc(snap?.ordNote || snap?.message || '—')}</td></tr>`;
       return;
     }
     const a = snap.account;
@@ -1061,6 +1300,7 @@
       + S.portfolios.map((n) => `<option value="${esc(n)}">Local portfolio · ${esc(n)}</option>`).join('');
     if ([...dest.options].some((o) => o.value === cur)) dest.value = cur;
     opts($('pilot-portfolio'));
+    if (S.pilotPfWanted && S.portfolios.includes(S.pilotPfWanted)) { $('pilot-portfolio').value = S.pilotPfWanted; S.pilotPfWanted = null; }
     if (S.autopilot?.config?.portfolio) $('pilot-portfolio').value = S.autopilot.config.portfolio;
     updateTicketMode();
   }
@@ -1068,13 +1308,23 @@
   async function refreshPortfolios() {
     try {
       const all = await API.getPortfolios();
+      retryDone('portfolios');
       setPortfolioNames(all.map((p) => p.name));
       if (S.posSource !== 'alpaca') showPortfolio(all.find((p) => p.name === S.posSource));
-    } catch { /* stream will catch up */ }
+    } catch {
+      retryLater('portfolios', refreshPortfolios); // the stream also carries the portfolio names
+      portfolioUnavailable();
+    }
+  }
+  // Only while there is nothing of this portfolio on screen yet; a view already shown stays.
+  function portfolioUnavailable() {
+    if (S.posSource === 'alpaca' || S.pfLoaded) return;
+    $('pos-body').innerHTML = `<tr><td colspan="6" class="empty">${esc(unreachable('This portfolio'))}</td></tr>`;
   }
 
   function showPortfolio(view) {
     S.pfView = view || null;
+    S.pfLoaded = true;
     if (!view) { $('pos-body').innerHTML = '<tr><td colspan="6" class="empty">—</td></tr>'; return; }
     renderPositions(view.positions || [],
       `<span title="Cash ${money(view.cash)} · realized ${money(view.realized_pl, true)} · started ${money(view.starting_cash)}">Equity ${money(view.equity)} <span class="${dir(view.total_return_pct)}">${signed(view.total_return_pct, 2, '%')}</span></span>`);
@@ -1083,7 +1333,7 @@
   async function refreshPortfolio() {
     if (S.posSource === 'alpaca') return;
     try { showPortfolio(await API.getPortfolio(S.posSource)); } catch (err) {
-      if (err.status === 404) { setPosSource('alpaca'); refreshPortfolios(); }
+      if (err.status === 404) { setPosSource('alpaca'); refreshPortfolios(); } else portfolioUnavailable();
     }
   }
   let pfTimer = null;
@@ -1097,6 +1347,7 @@
     if (src === 'alpaca') {
       if (S.account?.connected) renderPositions(S.account.positions || []); else setAccount(S.account);
     } else {
+      S.pfLoaded = false;
       $('pos-body').innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
       refreshPortfolio();
     }
@@ -1104,9 +1355,16 @@
   $('pos-src').addEventListener('change', (e) => setPosSource(e.target.value));
 
   $('pf-new').addEventListener('click', async () => {
-    const name = (prompt('New local paper portfolio name (letters, digits, space . _ -):') || '').trim();
+    const got = await ask({
+      title: 'New local paper portfolio',
+      text: 'A local portfolio records trades at the last price. It never touches the broker. Name: letters, digits, space . _ -',
+      fields: [{ id: 'name', label: 'Name' }, { id: 'cash', label: 'Starting cash', type: 'number', value: '10000', min: '1', step: 'any' }],
+      ok: 'Create portfolio',
+    });
+    if (!got) return;
+    const name = got.name.trim();
     if (!name) return;
-    const cash = parseFloat(prompt(`Starting cash for "${name}":`, '10000'));
+    const cash = parseFloat(got.cash);
     if (!(cash > 0)) return toast('Starting cash must be positive');
     try {
       await API.createPortfolio(name, cash);
@@ -1119,7 +1377,7 @@
   $('pos-body').addEventListener('click', (e) => { const r = e.target.closest('tr[data-sym]'); if (r) loadSymbol(r.dataset.sym); });
   $('orders-body').addEventListener('click', async (e) => {
     const c = e.target.closest('.cancel'); if (!c) return;
-    if (!confirm(`Cancel this ${isLive() ? 'LIVE' : 'paper'} order?`)) return;
+    if (!(await ask({ title: `Cancel this ${isLive() ? 'LIVE' : 'paper'} order?`, ok: 'Cancel order', danger: true }))) return;
     try { await API.cancelOrder(c.dataset.id); refreshAccountSoon(); } catch (err) { toast(err.message); }
   });
 
@@ -1129,23 +1387,41 @@
     const day = et.getDay(), mins = et.getHours() * 60 + et.getMinutes();
     return day > 0 && day < 6 && mins >= 570 && mins < 960;
   }
+  const isPast = (iso) => !!iso && new Date(iso).getTime() <= API.now();
+  // "14:13 ET": when, to go with a countdown, so a rollover is understandable.
+  const etHm = (iso) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }) + ' ET';
+  // Next autopilot cycle in words. Past due is "Cycle running…", never 00m00s.
+  const nextCycle = (iso) => (isPast(iso) ? 'Cycle running…' : `Next cycle in ${countdown(iso)} · ${etHm(iso)}`);
   function countdown(iso) {
-    const s = Math.max(0, Math.round((new Date(iso) - Date.now()) / 1000));
+    const s = Math.max(0, Math.round((new Date(iso) - API.now()) / 1000));
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
-    return h > 47 ? `${Math.floor(h / 24)}d` : h ? `${h}h${String(m).padStart(2, '0')}m` : `${m}m${String(s % 60).padStart(2, '0')}s`;
+    return h > 47 ? `${Math.floor(h / 24)}d` : h ? `${h}h${String(m).padStart(2, '0')}m` : `${String(m).padStart(2, '0')}m${String(s % 60).padStart(2, '0')}s`;
   }
   function tick() {
-    const now = new Date();
+    if (document.hidden) return; // nobody is looking; the visibilitychange handler calls it on return
+    const now = new Date(API.now());
     $('t-clock').textContent = etTime(now);
     const c = S.clock;
     const open = c ? c.is_open : localMarketOpen(now);
     let text = open ? 'Open' : 'Closed';
-    if (c) text += open ? ` · ${countdown(c.next_close)}` : ` · ${countdown(c.next_open)}`;
+    if (c) {
+      const edge = open ? c.next_close : c.next_open;
+      if (isPast(edge)) {
+        text += ' · updating…'; // the session just turned over: ask the server instead of showing 00m00s
+        if (now.getTime() - S.lastClockPoll > 15000) { S.lastClockPoll = now.getTime(); refreshAccount(); }
+      } else text += ` · ${countdown(edge)}`;
+    }
     $('t-mkt').innerHTML = `<span class="${open ? 'up' : 'down'}">${text}</span>`;
     $('t-mkt-label').textContent = c ? (open ? 'Market · closes in' : 'Market · opens in') : 'Market (estimated)';
     renderNewsbot();
     if (S.autopilot?.running) renderAutopilotStatus();
     renderBrief();
+    // A cycle more than 10 s overdue with the same status: read it again every 5 s until it moves on.
+    const a = S.autopilot;
+    if (a?.running && a.next_cycle_at && API.now() - new Date(a.next_cycle_at).getTime() > 10000 && now.getTime() - S.lastCyclePoll >= 5000) {
+      S.lastCyclePoll = now.getTime();
+      pollAutopilot();
+    }
   }
   setInterval(tick, 1000);
 
@@ -1168,19 +1444,32 @@
   function updateTicketMode() {
     const dest = $('tk-dest').value;
     const live = dest === 'alpaca' && isLive();
+    const noBroker = dest === 'alpaca' && !S.config.alpaca_configured; // the submit handler blocks exactly this case
     $('tk-sub').textContent = dest !== 'alpaca' ? `Local · ${dest} · at last`
+      : noBroker ? 'No broker connected'
       : live ? 'LIVE MONEY · MKT · DAY' : 'Paper · market · day';
+    $('tk-hint').hidden = !noBroker;
+    $('tk-hint').innerHTML = noBroker ? 'Set <code>ALPACA_API_KEY</code> / <code>ALPACA_SECRET_KEY</code> to route Alpaca orders.' : '';
     $('ticket').closest('.panel').classList.toggle('tk-live', live);
   }
   $('tk-dest').addEventListener('change', updateTicketMode);
   $('tk-qty').addEventListener('input', updateTicketEst);
   $('tk-sym').addEventListener('input', updateTicketEst);
 
+  // Same two setters the submit handler already uses; errors are also marked as alerts for screen readers.
+  function tkMsg() {
+    const el = $('tk-msg');
+    return {
+      set innerHTML(h) { el.innerHTML = h; el.setAttribute('role', h.includes('class="down"') ? 'alert' : 'status'); },
+      set textContent(t) { el.textContent = t; el.setAttribute('role', 'status'); },
+    };
+  }
+
   $('ticket').addEventListener('submit', async (e) => {
     e.preventDefault();
     const sym = $('tk-sym').value.trim().toUpperCase();
     const qty = parseInt($('tk-qty').value, 10);
-    const msg = $('tk-msg');
+    const msg = tkMsg();
     const dest = $('tk-dest').value || 'alpaca';
     if (dest === 'alpaca' && !S.config.alpaca_configured) { msg.innerHTML = '<span class="down">Alpaca keys not configured.</span>'; return; }
     if (!/^[A-Z][A-Z.]{0,9}$/.test(sym) || !(qty > 0)) { msg.innerHTML = '<span class="down">Enter a symbol and quantity.</span>'; return; }
@@ -1206,7 +1495,8 @@
       refreshAccountSoon();
       if (dest !== 'alpaca') { if (S.posSource !== dest) setPosSource(dest); else refreshPortfolioSoon(); }
     } catch (err) {
-      msg.innerHTML = `<span class="down">${esc(err.message)}</span>`;
+      // A dropped connection leaves the outcome unknown: say so rather than "failed".
+      msg.innerHTML = `<span class="down">${esc(err.network ? 'Lost the connection to the desk, so this order may not have been sent. Check Orders before sending it again.' : err.message)}</span>`;
     } finally {
       $('tk-submit').disabled = false;
     }
@@ -1221,6 +1511,19 @@
     $('pilot-form').hidden = !pilot; $('pilot-state').hidden = !pilot;
     $('ap-status').hidden = pilot; $('ap-state').hidden = pilot;
   }
+  // Remember what was typed into the autopilot form (never LIVE: that is chosen fresh every time).
+  function restorePilotForm() {
+    const syms = store.get('adt_desk_pilot_syms', '');
+    if (typeof syms === 'string') $('pilot-syms').value = syms;
+    const set = (id, v) => { if (typeof v === 'string' && [...$(id).options].some((o) => o.value === v)) $(id).value = v; };
+    set('pilot-interval', store.get('adt_desk_pilot_every', null));
+    set('pilot-mode', store.get('adt_desk_pilot_mode', null));
+  }
+  $('pilot-syms').addEventListener('input', () => store.set('adt_desk_pilot_syms', $('pilot-syms').value));
+  $('pilot-interval').addEventListener('change', () => store.set('adt_desk_pilot_every', $('pilot-interval').value));
+  $('pilot-mode').addEventListener('change', () => { if ($('pilot-mode').value !== 'live') store.set('adt_desk_pilot_mode', $('pilot-mode').value); });
+  $('pilot-portfolio').addEventListener('change', () => { S.pilotPfWanted = null; store.set('adt_desk_pilot_pf', $('pilot-portfolio').value); });
+
   $('auto-tabs').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-tab]'); if (b) setAutoTab(b.dataset.tab);
   });
@@ -1253,7 +1556,7 @@
       $('pilot-status').innerHTML = `Analyzes each symbol on a timer (technical + Jev sentiment + dividend) and streams every step to Activity.${limits ? `<br>${limits}` : ''}${a?.last_error ? `<br><span class="down">${esc(a.last_error)}</span>` : ''}`;
       return;
     }
-    const doing = a.current_symbol ? `analyzing <b>${esc(a.current_symbol)}</b>` : a.next_cycle_at ? `next cycle in <b>${countdown(a.next_cycle_at)}</b>` : 'starting';
+    const doing = a.current_symbol ? `analyzing <b>${esc(a.current_symbol)}</b>` : a.next_cycle_at ? (isPast(a.next_cycle_at) ? '<b>cycle running…</b>' : `next cycle in <b>${countdown(a.next_cycle_at)}</b> · ${etHm(a.next_cycle_at)}`) : 'starting';
     const auto = a.config.symbols.length === 1 && a.config.symbols[0] === 'AUTO';
     const which = auto ? `<br>AUTO: ${a.universe?.length ? esc(a.universe.join(', ')) : 'loading today\'s in-play stocks…'}` : '';
     const where = a.config.mode === 'record' ? ` → ${esc(a.config.portfolio)}` : '';
@@ -1275,7 +1578,7 @@
       const symbols = ($('pilot-syms').value.trim() ? $('pilot-syms').value.split(/[\s,]+/) : S.watchlist)
         .map((x) => x.trim().toUpperCase()).filter(Boolean);
       const mode = $('pilot-mode').value;
-      if (mode === 'paper' && !confirm(`Autopilot will SEND ALPACA PAPER ORDERS for ${symbols.length} symbols on its own. Continue?`)) return;
+      if (mode === 'paper' && !(await ask({ title: 'Start the autopilot?', text: `Autopilot will SEND ALPACA PAPER ORDERS for ${symbols.length} symbols on its own.`, ok: 'Start autopilot' }))) return;
       if (mode === 'live') {
         const lim = S.config.live_limits || {};
         const typed = prompt(`REAL MONEY: the autopilot will buy and sell ${symbols.join(', ')} on your LIVE Alpaca account `
@@ -1319,11 +1622,11 @@
     try { setNewsbot(await API.runNewsbot(run)); toast(run ? 'News bot started' : 'News bot stopped'); }
     catch (err) { toast(`News bot: ${err.message}`, 5000); }
   }
-  $('ap-status').addEventListener('click', (e) => {
+  $('ap-status').addEventListener('click', async (e) => {
     if (e.target.closest('#bot-pause')) pauseNewsbot(!S.newsbot?.paused);
     if (e.target.closest('#bot-run')) {
       const running = !!S.newsbot?.process?.running;
-      if (running && !confirm('Stop the news bot? It will not trade or journal headlines until started again.')) return;
+      if (running && !(await ask({ title: 'Stop the news bot?', text: 'It will not trade or journal headlines until started again.', ok: 'Stop bot', danger: true }))) return;
       runNewsbot(!running);
     }
   });
@@ -1331,7 +1634,7 @@
   function renderNewsbot() {
     const b = S.newsbot;
     if (!b) return;
-    const active = b.last_activity && Date.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
+    const active = b.last_activity && API.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
     $('ap-badge').hidden = !active;
     const mode = b.execution === 'live' ? 'LIVE' : ({ paper: 'Paper', off: 'Off' }[b.execution] || b.execution || '—');
     const p = b.process;
@@ -1374,7 +1677,7 @@
     if (!parts.length) return;
     const [a, b] = parts;
     const tfAlias = { '1M': '1Min', '5M': '5Min', '15M': '15Min', '1H': '1Hour', '1D': '1Day' };
-    if (a === 'HELP' || a === '?') { $('help').hidden = false; return; }
+    if (a === 'HELP' || a === '?') { openHelp(); return; }
     if (tfAlias[a]) return setTimeframe(tfAlias[a]);
     const kindOf = (w) => (['JG', 'JUDGE'].includes(w) ? 'judge' : 'analyze');
     if (['AN', 'ANALYZE', 'JG', 'JUDGE'].includes(a)) return analyze(b || S.symbol, kindOf(a));
@@ -1413,15 +1716,24 @@
     runCommand($('cmd').value);
     $('cmd').value = '';
   });
-  $('help-close').addEventListener('click', () => { $('help').hidden = true; });
-  document.querySelectorAll('[data-help-open]').forEach((b) => b.addEventListener('click', () => { $('help').hidden = false; $('help-close').focus(); }));
-  $('help').addEventListener('click', (e) => { if (e.target === $('help')) $('help').hidden = true; });
+  const openHelp = () => openModal($('help'), $('help-close'));
+  const closeHelp = () => closeModal($('help'));
+  $('help-close').addEventListener('click', closeHelp);
+  $('help-x').addEventListener('click', closeHelp);
+  document.querySelectorAll('[data-help-open]').forEach((b) => b.addEventListener('click', openHelp));
+  $('help').addEventListener('click', (e) => { if (e.target === $('help')) closeHelp(); });
 
   document.addEventListener('keydown', (e) => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
-    if (e.key === 'Escape') { $('help').hidden = true; document.activeElement?.blur(); return; }
-    if (typing || $('desk').hidden) return;
+    if (e.key === 'Escape') {
+      if (!$('dlg').hidden) { dlgDone?.(null); return; }
+      if (!$('help').hidden) { closeHelp(); return; }
+      if (!e.defaultPrevented) document.activeElement?.blur(); // theme.js already handled Esc for a full-screen chart
+      return;
+    }
+    if (typing || $('desk').hidden || document.querySelector('.modal:not([hidden])')) return;
     if (e.key === '/') { e.preventDefault(); $('cmd').focus(); return; }
+    if (e.key === '?') { e.preventDefault(); openHelp(); return; }
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.watchlist.length) {
       e.preventDefault();
       const i = S.watchlist.indexOf(S.symbol);

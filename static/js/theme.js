@@ -2,9 +2,20 @@
 (() => {
   'use strict';
   const root = document.documentElement;
-  const saved = () => { try { return localStorage.getItem('ennead-theme'); } catch { return null; } };
+  // Static assets carry ?v=<version> (see the page); the logo follows so an upgrade shows the new one.
+  const assetQuery = ((document.currentScript?.src || '').match(/[?&]v=[^&]+/) || [''])[0].replace(/^&/, '?');
+  const saved = () => {
+    try {
+      const v = localStorage.getItem('adt_theme') || localStorage.getItem('ennead-theme'); // the old key is read once
+      if (v && !localStorage.getItem('adt_theme')) localStorage.setItem('adt_theme', v);
+      return v;
+    } catch { return null; }
+  };
   // The Ennead reference opens in light.
   root.dataset.theme = saved() === 'dark' ? 'dark' : 'light';
+  // The browser's own chrome follows the page theme, whatever the system says.
+  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#090B10' : '#F5F6F8'));
+  syncChrome();
 
   // Canvas charts need concrete colours, so resolve a token through a probe element.
   let probe;
@@ -56,21 +67,31 @@
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-brand]').forEach((el) => {
       // The mark animates by itself (CSS inside the SVG) and carries no live state.
-      el.innerHTML = '<img class="logo" src="/static/img/logo.svg" alt=""><b class="wordmark">AI Day Trader</b>';
+      el.innerHTML = `<img class="logo" src="/static/img/logo.svg${assetQuery}" alt=""><b class="wordmark">AI Day Trader</b>`;
     });
     // Static glyphs in the markup (tabs, crew cells).
     document.querySelectorAll('[data-glyph]').forEach((el) => { el.outerHTML = glyph(el.dataset.glyph, el.dataset.size); });
     document.querySelectorAll('[data-theme-toggle]').forEach((button) => button.addEventListener('click', () => {
       root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('ennead-theme', root.dataset.theme); } catch { /* private window: not remembered */ }
+      try { localStorage.setItem('adt_theme', root.dataset.theme); } catch { /* private window: not remembered */ }
+      syncChrome();
       window.dispatchEvent(new Event('themechange'));
     }));
+    restoreExpanded();
   });
 
   // "Expand" opens a chart card over the whole window; the charts resize themselves (autoSize).
   // The rest of the page is inert, so Tab and Enter cannot reach the order ticket unseen. Overlays
   // outside .shell (sign-in, help) stay usable.
   let inerted = [];
+  // A full-screen chart stays full screen across a reload (this tab only).
+  const EXPANDED_KEY = `adt-expanded:${location.pathname}`;
+  function restoreExpanded() {
+    let id = null;
+    try { id = sessionStorage.getItem(EXPANDED_KEY); } catch { /* ignore */ }
+    const card = id && document.getElementById(id);
+    if (card && card.classList.contains('panel') && card.querySelector('[data-expand]')) setExpanded(card, true);
+  }
   function setExpanded(card, on) {
     inerted.forEach((el) => { el.inert = false; });
     inerted = [];
@@ -80,6 +101,9 @@
         if (sib !== el && !sib.inert) { sib.inert = true; inerted.push(sib); }
       }
     }
+    try {
+      if (on && card.id) sessionStorage.setItem(EXPANDED_KEY, card.id); else sessionStorage.removeItem(EXPANDED_KEY);
+    } catch { /* storage blocked: the chart just opens normal size after a reload */ }
     const button = card.querySelector('[data-expand]');
     button.setAttribute('aria-pressed', String(on));
     button.querySelector('span').textContent = on ? 'Close' : 'Expand';
@@ -91,8 +115,40 @@
   });
   document.addEventListener('keydown', (e) => {
     const card = e.key === 'Escape' && document.querySelector('.is-full');
-    if (card) setExpanded(card, false);
+    if (card) { e.preventDefault(); setExpanded(card, false); card.querySelector('[data-expand]').focus(); }
   });
 
-  window.Theme = { color, chartOptions, candleOptions, glyph, neutralGlyph };
+  /* ── plain wording for machine strings: reformat only, never add a figure ── */
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const usd = (v) => `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const every = (s) => (s >= 3600 ? `${Math.round(s / 3600)} hr` : s >= 60 ? `${Math.round(s / 60)} min` : `${s}s`);
+  function tidy(msg, tag = '') {
+    let m = String(msg ?? '');
+    m = m.replace(/\b(\w+): \1:/gi, '$1:');                                   // "technical: Technical:" -> "technical:"
+    m = m.replace(/\bconf (\d*\.\d+|[01])\b/g, (_, v) => `${Math.round(+v * 100)}% confidence`);
+    m = m.replace(/\((\d+)% conf\)/g, '($1% confidence)');
+    m = m.replace(/\bnext in (\d+)s\b/g, (_, n) => `next in ${every(+n)}`);
+    m = m.replace(/\bbooked (-?\d+(?:\.\d+)?)(?![\d%])/g, (_, v) => `booked ${usd(+v)}`);
+    if (tag && m.toUpperCase().startsWith(tag.toUpperCase()) && !/\w/.test(m.charAt(tag.length) || ' ')) {
+      const rest = m.slice(tag.length).replace(/^[:\s]+/, '');
+      if (rest) m = rest;                                                    // the row's tag already says it
+    }
+    return m;
+  }
+  // Escaped HTML; setup variables read as hints, not prose.
+  const rich = (msg, tag) => esc(tidy(msg, tag)).replace(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g, '<code>$&</code>');
+
+  // F opens or closes the full-screen chart; Esc closes it. Focus goes back to the button.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'f' && e.key !== 'F') return;
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+    if (document.querySelector('.modal:not([hidden])')) return;
+    const card = document.querySelector('.is-full') || document.querySelector('.panel:has([data-expand])');
+    if (!card) return;
+    e.preventDefault();
+    setExpanded(card, !card.classList.contains('is-full'));
+    card.querySelector('[data-expand]').focus();
+  });
+
+  window.Theme = { color, chartOptions, candleOptions, glyph, neutralGlyph, tidy, rich, esc, usd };
 })();

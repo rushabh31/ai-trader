@@ -43,6 +43,10 @@
 .tbl-watch th:nth-child(3),.tbl-watch td:nth-child(3){display:none}
 .tbl-watch .x{opacity:0}.tbl-watch tr:hover .x,.tbl-watch tr:focus-within .x{opacity:1}
 .p-watch .scroll{max-height:424px}
+/* the book: orders and positions scroll inside their box, header stays put */
+.p-orders>.scroll,.p-pos>.scroll{max-height:380px;scrollbar-gutter:stable}
+.p-orders>.scroll th,.p-pos>.scroll th{background:linear-gradient(rgba(var(--ink),.02),rgba(var(--ink),.02)),var(--surface);z-index:2}
+.panel.is-full>.scroll{max-height:none}
 
 /* agent signal: the call card. The JS fills #signal-body with .sig */
 .p-signal:has(.sig){border-color:var(--accent-line);background:radial-gradient(420px 200px at 100% 0%,var(--accent-soft),transparent 70%),var(--card);box-shadow:0 0 0 1px var(--accent-soft),0 24px 60px -30px var(--accent)}
@@ -166,5 +170,60 @@ html[data-theme=light] .btn-sell{background:var(--red-t);color:#fff}
  .tbl-watch th:nth-child(5),.tbl-watch td:nth-child(5){display:none}
  .tbl-watch .x{opacity:1}
  .p-watch .scroll{max-height:none}
+ .p-orders>.scroll,.p-pos>.scroll{max-height:420px}
 }
 @media (max-width:420px){.q-grid{grid-template-columns:repeat(3,1fr)}}
+
+
+/* ───────── round 2: review fixes (desk) ───────── */
+/* M3: the chart opens in the first screen. Account is one slim row; the brief is a status row. */
+.main-desk{padding-top:14px}
+.acctbar{margin-bottom:10px;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.acctbar>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:7px 14px}
+.acctbar small,.acctbar b{display:inline;font-size:13px}
+.acctbar b{font-size:16px}
+.no-acct .acct-off{grid-column:span 3}
+.main-desk>.brief{padding:12px 16px;gap:8px 20px;align-items:center;margin-bottom:12px;border-radius:16px}
+.main-desk .brief-copy{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-width:0}
+.main-desk .brief .pills{flex:none}
+.main-desk .brief h1{margin:0;font-size:19px;line-height:1.3;flex:1 1 260px;min-width:0}
+.main-desk .brief h1 em{display:inline;margin-left:.45em;font-size:inherit}
+.main-desk .brief h1 em .down{display:block;margin-top:4px;font-size:13px}
+.main-desk #brief-last{flex:1 0 100%;margin:0;max-width:none;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.main-desk .crewgrid{gap:6px}
+.main-desk .crewcell{align-items:center;gap:10px;padding:7px 12px;border-radius:12px}
+.main-desk .crewcell .ag.lg{width:28px;height:28px;border-radius:9px}.main-desk .crewcell .ag.lg svg{width:15px;height:15px}
+.main-desk .crewcell .body{display:flex;align-items:center;gap:10px;min-width:0}
+.main-desk .crewcell .who{flex:none}
+.main-desk .crewcell small,.main-desk .crewcell .hbar{display:none}
+.main-desk .crewcell .say{margin:0;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#brief-sub{font-variant-numeric:tabular-nums}
+@media (max-width:1100px){
+ .main-desk>.acctbar{grid-column:1/-1}
+ .main-desk .crewgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:760px){
+ .acctbar{grid-template-columns:1fr 1fr}.no-acct .acct-off{grid-column:1/-1}
+ .acctbar>div{padding:6px 12px}
+ .main-desk>.acctbar{order:-2;margin-bottom:0}
+ .main-desk>.brief{display:contents}
+ .main-desk .brief-copy{order:-1;grid-column:1/-1}
+ .main-desk .crewgrid{order:2;grid-column:1/-1;grid-template-columns:1fr}
+}
+/* M5: stale prices must not look live */
+body.is-offline :is(.tape,.ph-quote,.tbl-watch tbody,.tk-est){opacity:.55}
+.tk-hint{grid-column:1/-1;display:block;min-height:0;padding:8px 12px;font-size:12.5px;color:var(--sub)}
+/* N3 */
+.tbl-watch tr[data-sym]:focus-visible{outline-offset:-2px}
+
+.no-acct .acct-off{display:flex}
+.main-desk>.foot{order:9;grid-column:1/-1}
+@media (max-width:1100px){
+ .main-desk{padding-top:10px}
+ .main-desk #brief-last{display:none}
+ .main-desk>.brief{padding:10px 14px;margin-bottom:10px}
+}
+@media (max-width:760px){
+ .jump{flex-wrap:nowrap}.jump .tab{flex:none}
+ .no-acct .acctbar>div:last-child{grid-column:1/-1}
+}

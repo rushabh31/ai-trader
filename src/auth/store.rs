@@ -158,12 +158,15 @@ pub fn record_failure(auth: &Auth, id: UserId, now: DateTime<Utc>) -> Result<Opt
     Ok(until)
 }
 
-/// Successful sign-in: clear the counter and the lock, stamp `last_login_at`.
-pub fn record_success(auth: &Auth, id: UserId, now: DateTime<Utc>) -> Result<()> {
-    auth.db.connect()?.execute(
-        "UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ?1 WHERE id = ?2",
-        params![ts(now), id],
-    )?;
+/// Correct password: clear the counter and the lock; a login (not a step-up) also stamps
+/// `last_login_at`.
+pub fn record_success(auth: &Auth, id: UserId, now: DateTime<Utc>, is_login: bool) -> Result<()> {
+    let sql = if is_login {
+        "UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = ?1 WHERE id = ?2"
+    } else {
+        "UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = ?2 AND ?1 IS NOT NULL"
+    };
+    auth.db.connect()?.execute(sql, params![ts(now), id])?;
     Ok(())
 }
 
@@ -314,12 +317,12 @@ pub fn update_user(auth: &Auth, actor: Option<UserId>, target: UserId, patch: &U
         .ok_or(AuthError::NotFound)?;
     let new_role = patch.role.unwrap_or(before.role);
     let new_status = patch.status.clone().unwrap_or_else(|| before.status.clone());
+    if before.is_owner() {
+        return Err(AuthError::Conflict("the owner account cannot be disabled or demoted".into()));
+    }
     let changes = new_role != before.role || new_status != before.status;
     if !changes {
         return Ok(UserChange { after: before.clone(), before });
-    }
-    if before.is_owner() {
-        return Err(AuthError::Conflict("the owner account cannot be disabled or demoted".into()));
     }
     if before.status == "pending" {
         return Err(AuthError::Conflict("this account is not set up yet".into()));
@@ -394,10 +397,116 @@ pub fn admin_user(auth: &Auth, id: UserId, now: DateTime<Utc>) -> Result<Option<
     Ok(list_users(auth, now)?.into_iter().find(|u| u.user.id == id))
 }
 
+// --- cross-process change watch ------------------------------------------------------------
+
+/// `(role, status)` of every user.
+pub type UserSnapshot = std::collections::HashMap<UserId, (Role, String)>;
+
+pub fn snapshot(auth: &Auth) -> Result<UserSnapshot> {
+    let conn = auth.db.connect()?;
+    let mut stmt = conn.prepare("SELECT id, role, status FROM users")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let mut out = UserSnapshot::new();
+    for row in rows {
+        let (id, role, status) = row?;
+        let role = Role::parse(&role).ok_or_else(|| anyhow!("user {id} has unknown role {role:?}"))?;
+        out.insert(id, (role, status));
+    }
+    Ok(out)
+}
+
+/// The events implied by going from `old` to `new`: a user who left `active` gets
+/// `UserDisabled` and `SessionsRevoked`; a role change gets `RoleChanged`.
+pub fn diff(old: &UserSnapshot, new: &UserSnapshot) -> Vec<super::AuthEvent> {
+    use super::AuthEvent;
+    let mut ids: Vec<&UserId> = new.keys().collect();
+    ids.sort();
+    let mut out = Vec::new();
+    for id in ids {
+        let (Some((old_role, old_status)), Some((new_role, new_status))) = (old.get(id), new.get(id)) else { continue };
+        if old_status == "active" && new_status != "active" {
+            out.push(AuthEvent::UserDisabled(*id));
+            out.push(AuthEvent::SessionsRevoked(*id));
+        }
+        if old_role != new_role {
+            out.push(AuthEvent::RoleChanged(*id));
+        }
+    }
+    out
+}
+
+/// How often `spawn_user_watch` re-reads the users table.
+pub const USER_WATCH_SECS: u64 = 10;
+
+/// Re-read `users` every 10 s and emit `UserDisabled` / `SessionsRevoked` / `RoleChanged`
+/// for changes made outside this process (the `adt user` CLI). C spawns it once in
+/// `serve()`. A change made by the web admin is then emitted twice (once by the route,
+/// once here); `Tenants::evict` is idempotent, so that is harmless.
+pub fn spawn_user_watch(auth: super::AuthState) -> tokio::task::JoinHandle<()> {
+    spawn_user_watch_every(auth, std::time::Duration::from_secs(USER_WATCH_SECS))
+}
+
+/// `spawn_user_watch` with a chosen period (tests).
+pub fn spawn_user_watch_every(auth: super::AuthState, period: std::time::Duration) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut last: Option<UserSnapshot> = None;
+        let mut tick = tokio::time::interval(period);
+        loop {
+            tick.tick().await;
+            let a = auth.clone();
+            match tokio::task::spawn_blocking(move || snapshot(&a)).await {
+                Ok(Ok(now)) => {
+                    if let Some(prev) = &last {
+                        for ev in diff(prev, &now) {
+                            tracing::info!("user watch: {ev:?}");
+                            auth.emit(ev);
+                        }
+                    }
+                    last = Some(now);
+                }
+                Ok(Err(e)) => tracing::warn!("user watch failed: {e:#}"),
+                Err(e) => tracing::warn!("user watch task failed: {e}"),
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::auth::testing;
+
+    #[test]
+    fn watch_diff_finds_cli_changes() {
+        use crate::auth::AuthEvent;
+        let dir = tempfile::tempdir().unwrap();
+        let auth = testing::auth_in(dir.path());
+        let a = testing::add_user(&auth, "ann", Role::Trader).user.id;
+        let b = testing::add_user(&auth, "bob", Role::Trader).user.id;
+        let before = snapshot(&auth).unwrap();
+        assert!(diff(&before, &before).is_empty());
+        update_user(&auth, None, a, &UserPatch { status: Some("disabled".into()), ..Default::default() }).unwrap();
+        update_user(&auth, None, b, &UserPatch { role: Some(Role::Viewer), ..Default::default() }).unwrap();
+        let c = create_user(&auth, "cat", Role::Trader, "x", false).unwrap();
+        let after = snapshot(&auth).unwrap();
+        assert_eq!(diff(&before, &after), vec![AuthEvent::UserDisabled(a), AuthEvent::SessionsRevoked(a), AuthEvent::RoleChanged(b)]);
+        assert!(after.contains_key(&c.id));
+    }
+
+    #[tokio::test]
+    async fn user_watch_task_emits_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = testing::auth_in(dir.path());
+        let a = testing::add_user(&auth, "ann", Role::Trader).user.id;
+        let mut rx = auth.events.subscribe();
+        let h = spawn_user_watch_every(auth.clone(), std::time::Duration::from_millis(20));
+        // Let the first tick take the baseline.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        update_user(&auth, None, a, &UserPatch { status: Some("disabled".into()), ..Default::default() }).unwrap();
+        let ev = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+        assert_eq!(ev, crate::auth::AuthEvent::UserDisabled(a));
+        h.abort();
+    }
 
     #[test]
     fn usernames() {
@@ -486,7 +595,7 @@ mod tests {
         let c = credentials_by_id(&auth, u.user.id).unwrap().unwrap();
         assert_eq!(c.failed_logins, 5);
         assert!(c.locked_until.is_some());
-        record_success(&auth, u.user.id, t0).unwrap();
+        record_success(&auth, u.user.id, t0, true).unwrap();
         let c = credentials_by_id(&auth, u.user.id).unwrap().unwrap();
         assert_eq!((c.failed_logins, c.locked_until), (0, None));
     }

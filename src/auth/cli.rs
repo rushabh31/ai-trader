@@ -5,9 +5,11 @@
 //!
 //! The CLI acts as the host operator: it may set the owner's password (the only way to
 //! reset it, D3) but it still cannot disable or demote the owner or the last admin.
-//! A running desk is a separate process and does not receive `AuthEvent`s from here:
-//! revoked sessions and disabled users are noticed by the desk on their next request and
-//! by its 30 s socket re-check.
+//! A running desk is a separate process and does not receive `AuthEvent`s from here.
+//! Revoked sessions stop working at once (every request re-reads `auth.db`). A disabled
+//! or demoted user's running autopilot stops only when the desk sees the change: through
+//! `store::spawn_user_watch` if the desk runs it, through the web admin page, or at a desk
+//! restart. The CLI output says so.
 #![allow(dead_code)]
 
 use std::io::{BufRead, Write};
@@ -46,7 +48,7 @@ pub enum UserCmd {
         #[arg(long)]
         password_stdin: bool,
     },
-    /// Disable a user (revokes sessions, stops their autopilot)
+    /// Disable a user (revokes sessions; a running desk stops their autopilot when it notices)
     Disable { name: String },
     /// Re-enable a disabled user
     Enable { name: String },
@@ -117,6 +119,10 @@ pub fn run(args: UserArgs) -> Result<i32> {
         run_with(&auth, args.command, &mut Terminal, &mut out)
     }
 }
+
+/// What the CLI can and cannot do about a running desk's autopilot.
+const AUTOPILOT_NOTE: &str = "If the desk is running, it stops this user's autopilot when its user watcher sees the change \
+(within about 10 s); if in doubt, stop it from the admin page or restart the desk. Open positions are not closed.";
 
 fn cli_audit(auth: &Auth, user: Option<i64>, action: &str, outcome: &str, detail: serde_json::Value) {
     auth.audit(AuditEntry { user_id: user, actor_id: None, action, outcome, ip: None, session_id: None, detail });
@@ -230,6 +236,9 @@ pub fn run_with(auth: &Auth, cmd: UserCmd, src: &mut dyn PasswordSource, out: &m
                             json!({"via": "cli", "role": {"from": ch.before.role.as_str(), "to": ch.after.role.as_str()}}),
                         );
                         writeln!(out, "{} is now {}.", user.username, role.as_str())?;
+                        if !role.can_trade() {
+                            writeln!(out, "{AUTOPILOT_NOTE}")?;
+                        }
                     } else {
                         writeln!(out, "{} is already {}.", user.username, role.as_str())?;
                     }
@@ -272,7 +281,8 @@ fn set_status(auth: &Auth, name: &str, status: &str, out: &mut dyn Write) -> Res
         Ok(ch) => {
             if ch.disabled() {
                 cli_audit(auth, Some(user.id), "user_disabled", "ok", json!({"via": "cli"}));
-                writeln!(out, "{} disabled and signed out. A running desk stops their autopilot when it next sees them.", user.username)?;
+                writeln!(out, "{} disabled and signed out.", user.username)?;
+                writeln!(out, "{AUTOPILOT_NOTE}")?;
             } else if ch.enabled() {
                 cli_audit(auth, Some(user.id), "user_updated", "ok", json!({"via": "cli", "status": "active"}));
                 writeln!(out, "{} enabled.", user.username)?;

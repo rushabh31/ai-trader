@@ -153,10 +153,10 @@ pub fn login_check(auth: &Auth, username: &str, password: &str, now: DateTime<Ut
         auth.throttle.unknown_failed(&name, now);
         return Ok(Err(CheckFail::Invalid { user_id: None, reason: "unknown_user" }));
     };
-    check_known(auth, cred, password, now)
+    check_known(auth, cred, password, now, true)
 }
 
-fn check_known(auth: &Auth, cred: store::Credentials, password: &str, now: DateTime<Utc>) -> Result<CheckResult, AuthError> {
+fn check_known(auth: &Auth, cred: store::Credentials, password: &str, now: DateTime<Utc>, is_login: bool) -> Result<CheckResult, AuthError> {
     let id = cred.user.id;
     if let Some(secs) = remaining_secs(cred.locked_until, now) {
         return Ok(Err(CheckFail::Locked { retry_after_secs: secs, user_id: Some(id) }));
@@ -176,7 +176,7 @@ fn check_known(auth: &Auth, cred: store::Credentials, password: &str, now: DateT
         store::record_failure(auth, id, now)?;
         return Ok(Err(CheckFail::Invalid { user_id: Some(id), reason: "bad_password" }));
     }
-    store::record_success(auth, id, now)?;
+    store::record_success(auth, id, now, is_login)?;
     Ok(Ok(cred.user))
 }
 
@@ -193,7 +193,7 @@ pub fn verify_user_password_at(auth: &Auth, id: UserId, password: &str, now: Dat
         burn_dummy(password);
         return Err(AuthError::InvalidCredentials);
     };
-    match check_known(auth, cred, password, now)? {
+    match check_known(auth, cred, password, now, false)? {
         Ok(_) => Ok(()),
         Err(f) => Err(f.into()),
     }

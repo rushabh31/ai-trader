@@ -37,8 +37,8 @@ pub struct Throttle {
     /// At most 4 concurrent argon2 verifications (D7). Acquire with `acquire_owned`
     /// before `spawn_blocking`.
     pub hash_permits: Arc<tokio::sync::Semaphore>,
-    /// Attempt times per client address; `None` (no peer known) shares one bucket.
-    ips: Mutex<HashMap<Option<IpAddr>, VecDeque<DateTime<Utc>>>>,
+    /// Attempt times per client address.
+    ips: Mutex<HashMap<IpAddr, VecDeque<DateTime<Utc>>>>,
     /// Lockout state for usernames that do not exist, so they answer exactly like real ones.
     unknown: Mutex<HashMap<String, UnknownName>>,
 }
@@ -59,7 +59,16 @@ impl Throttle {
 
     /// `check_ip` at time `now`. A refused attempt is not recorded, so a client that keeps
     /// hammering is let in again exactly when its oldest counted attempt leaves the window.
+    ///
+    /// With no known client address (`None`: the server was not started with connect
+    /// info, or a test request) the per-IP limit is skipped and a warning is logged once;
+    /// the per-account lockout still applies.
     pub fn check_ip_at(&self, ip: Option<IpAddr>, now: DateTime<Utc>) -> Result<(), u64> {
+        let Some(ip) = ip else {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| tracing::warn!("login without a client address: the per-IP limiter is off (serve with connect info)"));
+            return Ok(());
+        };
         let window = Duration::seconds(IP_WINDOW_SECS);
         let mut map = self.ips.lock();
         if map.len() > MAX_KEYS {
@@ -133,8 +142,11 @@ mod tests {
         }
         let wait = th.check_ip_at(ip, t0 + Duration::seconds(10)).unwrap_err();
         assert_eq!(wait, 290);
-        // Another address is unaffected.
+        // Another address is unaffected; an unknown address is not limited.
         assert!(th.check_ip_at(other, t0 + Duration::seconds(10)).is_ok());
+        for _ in 0..20 {
+            assert!(th.check_ip_at(None, t0).is_ok());
+        }
         // Refused attempts are not counted: once the first attempt ages out, one more is allowed.
         assert!(th.check_ip_at(ip, t0 + Duration::seconds(300)).is_ok());
         assert!(th.check_ip_at(ip, t0 + Duration::seconds(300)).is_err());

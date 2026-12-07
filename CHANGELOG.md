@@ -31,6 +31,8 @@ All notable changes to this project will be documented in this file.
 - Docs: Signing in, Users and roles, Settings and connections, Security. A Docker setup is
   described in `deploy/README.md`.
 - `scripts/smoke-multiuser.mjs`: an end-to-end check of two users on an isolated desk.
+- Users other than the owner get no News bot tab on the desk. A page or live stream opened with a
+  temporary password goes to Settings → Password (the stream closes with code 4403).
 
 ### Removed
 - `DESK_TOKEN` and the token sign-in. If it is still set, the desk logs that it is ignored. A

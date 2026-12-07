@@ -11,10 +11,6 @@
 //! owner's journal and every `users/<dir>/journal.db` land in the temp directory; the
 //! harness asserts that before a test body runs.
 //!
-//! Tests that need another workstream's code carry `#[ignore = "needs merge: <letters>"]`.
-//! The integrator removes the attribute once those branches are merged (see the report and
-//! `harness::app`).
-//!
 //! Files: `harness` (world, requests, broker fakes), `matrix` (desk routes, user A vs user
 //! B), `sessions` (sessions, CSRF, lockout, roles, owner protections, headers),
 //! `connections` (Settings -> Connections and the ciphertext copy), `live_gates` (live

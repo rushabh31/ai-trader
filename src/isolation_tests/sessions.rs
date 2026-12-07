@@ -151,7 +151,6 @@ fn session_guard_ignores_desk_tokens_and_forged_cookies() {
 // --- route level (after merge) -----------------------------------------------------------------
 
 #[test]
-#[ignore = "needs merge: A, B, C"]
 fn every_api_route_needs_a_session_and_pages_redirect_to_login() {
     run(|w| async move {
         for (m, path) in PROTECTED {
@@ -175,7 +174,6 @@ fn every_api_route_needs_a_session_and_pages_redirect_to_login() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C, D"]
 fn login_page_is_public_and_admin_page_bounces_non_admins() {
     run(|w| async move {
         assert_eq!(w.send(Call::get("/login")).await.status, StatusCode::OK);
@@ -189,7 +187,6 @@ fn login_page_is_public_and_admin_page_bounces_non_admins() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B, C"]
 fn unsafe_requests_need_the_sessions_csrf_token_and_a_matching_origin() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -234,7 +231,6 @@ fn unsafe_requests_need_the_sessions_csrf_token_and_a_matching_origin() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn login_needs_a_matching_origin_and_json() {
     run(|w| async move {
         let d = w.add("dana", Role::Trader);
@@ -273,7 +269,6 @@ fn login_needs_a_matching_origin_and_json() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn logout_revocation_and_expiry_each_end_the_session() {
     run(|w| async move {
         let d = w.add("dana", Role::Trader);
@@ -329,7 +324,6 @@ fn logout_revocation_and_expiry_each_end_the_session() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn sessions_of_other_users_cannot_be_listed_or_revoked() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -347,7 +341,6 @@ fn sessions_of_other_users_cannot_be_listed_or_revoked() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn own_audit_log_holds_only_own_entries() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -367,7 +360,6 @@ fn own_audit_log_holds_only_own_entries() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn password_change_rotates_this_session_and_revokes_the_others() {
     run(|w| async move {
         let e = w.add("erin", Role::Trader);
@@ -398,7 +390,6 @@ fn password_change_rotates_this_session_and_revokes_the_others() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn five_failures_lock_the_account_until_the_lock_passes() {
     run(|w| async move {
         let d = w.add("dana", Role::Trader);
@@ -436,7 +427,6 @@ fn five_failures_lock_the_account_until_the_lock_passes() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn unknown_usernames_behave_like_known_ones_under_lockout() {
     run(|w| async move {
         w.set_peer("10.3.0.1");
@@ -452,7 +442,6 @@ fn unknown_usernames_behave_like_known_ones_under_lockout() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn one_address_gets_ten_attempts_per_five_minutes() {
     run(|w| async move {
         w.set_peer("10.4.0.1");
@@ -470,7 +459,6 @@ fn one_address_gets_ten_attempts_per_five_minutes() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn must_change_password_blocks_everything_but_auth_routes() {
     run(|w| async move {
         let owner = w.owner();
@@ -500,7 +488,6 @@ fn must_change_password_blocks_everything_but_auth_routes() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B, C"]
 fn viewers_read_their_own_account_and_cannot_write() {
     run(|w| async move {
         let v = w.add("vera", Role::Viewer);
@@ -542,7 +529,6 @@ fn viewers_read_their_own_account_and_cannot_write() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn admin_routes_are_admin_only() {
     run(|w| async move {
         let t = w.add("tom", Role::Trader);
@@ -571,7 +557,6 @@ fn admin_routes_are_admin_only() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn the_owner_cannot_be_disabled_demoted_or_reset_from_the_web() {
     run(|w| async move {
         let owner = w.owner();
@@ -597,7 +582,6 @@ fn the_owner_cannot_be_disabled_demoted_or_reset_from_the_web() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn the_login_cookie_is_httponly_strict_and_not_secure_on_plain_http() {
     run(|w| async move {
         let d = w.add("dana", Role::Trader);
@@ -613,7 +597,6 @@ fn the_login_cookie_is_httponly_strict_and_not_secure_on_plain_http() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn a_secure_desk_uses_the_host_prefixed_secure_cookie() {
     let cfg = AuthConfig { cookie_secure: true, public_origin: Some("https://desk.example".into()), ..AuthConfig::for_tests() };
     run_opts(Opts::default().cfg(cfg), |w| async move {
@@ -634,7 +617,6 @@ fn a_secure_desk_uses_the_host_prefixed_secure_cookie() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn responses_carry_the_security_headers() {
     run(|w| async move {
         let t = w.add("tom", Role::Trader);
@@ -660,7 +642,6 @@ fn responses_carry_the_security_headers() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn desk_tokens_grant_nothing_and_desk_auth_reports_session_mode() {
     run_opts(Opts::default().env("DESK_TOKEN", "legacy-desk-token"), |w| async move {
         for call in [
@@ -676,7 +657,6 @@ fn desk_tokens_grant_nothing_and_desk_auth_reports_session_mode() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn tokens_and_passwords_are_never_stored_or_logged_in_clear() {
     run(|w| async move {
         let d = w.add("dana", Role::Trader);
@@ -716,7 +696,6 @@ fn tokens_and_passwords_are_never_stored_or_logged_in_clear() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn a_pending_owner_means_setup_and_nothing_else() {
     run(|w| async move {
         let owner = w.owner();
@@ -730,7 +709,6 @@ fn a_pending_owner_means_setup_and_nothing_else() {
 
 /// A disabled or deleted-and-recreated user never inherits data (D4).
 #[test]
-#[ignore = "needs merge: A"]
 fn disabling_a_user_signs_them_out_and_ids_are_not_reused() {
     run(|w| async move {
         let b = w.add("bob", Role::Trader);

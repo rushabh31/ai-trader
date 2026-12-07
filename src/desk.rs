@@ -26,7 +26,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration, Utc};
@@ -39,8 +39,8 @@ use tokio::sync::mpsc;
 use tower_http::services::ServeDir;
 
 use crate::alpaca;
-use crate::auth::middleware::{client_ip, deny_viewer_writes, origin_ok, require_page_session, require_session, security_headers};
-use crate::auth::{self, AuditEntry, Auth, AuthConfig, AuthDb, AuthError, AuthEvent, AuthState, CurrentUser, Role, UserId, OWNER_ID};
+use crate::auth::middleware::{client_ip, deny_viewer_writes, require_page_admin, require_page_session, require_session, security_headers_with};
+use crate::auth::{self, AuditEntry, Auth, AuthConfig, AuthDb, AuthError, AuthEvent, AuthState, CurrentUser, UserId, OWNER_ID};
 use crate::autotrader::{self, RunConfig};
 use crate::clients::{UserData, CONNECT_ALPACA, MODEL_NOT_CONNECTED};
 use crate::config::{self, env_str, secret};
@@ -1193,22 +1193,15 @@ pub fn router(desk: AppState) -> Router {
     let desk_api = api_router(desk.clone())
         .layer(middleware::from_fn(deny_viewer_writes))
         .layer(middleware::from_fn_with_state(auth.clone(), require_session));
-    let admin_path = static_dir.join("admin.html");
     let pages = Router::<()>::new()
         .route("/", page("desk.html"))
         .route("/desk", page("desk.html"))
         .route("/agents", page("agents.html"))
         .route("/account", page("account.html"))
-        .route(
-            "/admin",
-            get(move |user: CurrentUser| async move {
-                if user.role != Role::Admin {
-                    return Redirect::to("/desk").into_response();
-                }
-                serve_page(&admin_path).await
-            }),
-        )
         .layer(middleware::from_fn_with_state(auth.clone(), require_page_session));
+    let admin = Router::<()>::new()
+        .route("/admin", page("admin.html"))
+        .layer(middleware::from_fn_with_state(auth.clone(), require_page_admin));
     let public = Router::new()
         .route("/ws/desk", get(desk_socket))
         .with_state(desk.clone())
@@ -1221,11 +1214,12 @@ pub fn router(desk: AppState) -> Router {
     Router::<()>::new()
         .merge(public)
         .merge(pages)
+        .merge(admin)
         .merge(desk_api)
         .merge(auth_routes)
         .merge(account_routes)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .layer(middleware::from_fn(security_headers))
+        .layer(middleware::from_fn_with_state(auth.clone(), security_headers_with))
 }
 
 async fn serve_page(path: &std::path::Path) -> Response {
@@ -1747,13 +1741,12 @@ async fn get_simulation(State(d): State<AppState>, user: CurrentUser, Path(symbo
 
 /// Who may open `/ws/desk` (D14): a matching Origin (required on the upgrade) and a valid
 /// session cookie. `Err` carries the close code and reason.
-pub(crate) fn socket_user(auth: &Auth, headers: &HeaderMap) -> Result<CurrentUser, (u16, &'static str)> {
-    if !origin_ok(&auth.cfg, headers, true) {
-        return Err((CLOSE_UNAUTHENTICATED, "origin not allowed"));
-    }
-    match auth.authenticate(headers) {
+pub(crate) fn socket_user(auth: &AuthState, headers: &HeaderMap) -> Result<CurrentUser, (u16, &'static str)> {
+    match crate::auth::middleware::ws_user(auth, headers) {
         Ok(u) if u.must_change_password => Err((CLOSE_PASSWORD_CHANGE, "change your password first")),
         Ok(u) => Ok(u),
+        Err(AuthError::PasswordChangeRequired) => Err((CLOSE_PASSWORD_CHANGE, "change your password first")),
+        Err(AuthError::Csrf) => Err((CLOSE_UNAUTHENTICATED, "origin not allowed")),
         Err(_) => Err((CLOSE_UNAUTHENTICATED, "sign in required")),
     }
 }
@@ -1992,6 +1985,8 @@ pub async fn serve() -> i32 {
         }
     };
     desk.start();
+    auth::session::spawn_purge_task(desk.auth.clone());
+    auth::store::spawn_user_watch(desk.auth.clone());
     tokio::spawn(desk.proc.clone().watch());
     match desk.tenants.get_by_id(OWNER_ID) {
         Ok(owner) => desk.launch_agents(&owner).await,
@@ -2044,7 +2039,7 @@ mod tests {
     use super::*;
     use crate::alpaca::Broker;
     use crate::auth::testing::{add_user, auth_in, sign_in, TestUser};
-    use crate::auth::UserRecord;
+    use crate::auth::{Role, UserRecord};
     use crate::testutil::FakeBroker;
     use axum::body::Body;
     use tower::ServiceExt;
@@ -2544,10 +2539,8 @@ mod tests {
         ok.insert("host", "127.0.0.1:8900".parse().unwrap());
         assert_eq!(socket_user(&auth, &ok).unwrap_err().0, CLOSE_UNAUTHENTICATED, "no cookie");
         ok.insert("cookie", a.cookie.parse().unwrap());
-        // With A's session layer merged this resolves to alice; with the stub it fails closed.
-        match socket_user(&auth, &ok) {
-            Ok(u) => assert_eq!(u.id, a.user.id),
-            Err((code, _)) => assert_eq!(code, CLOSE_UNAUTHENTICATED),
-        }
+        assert_eq!(socket_user(&auth, &ok).unwrap().id, a.user.id);
+        crate::auth::testing::set_must_change(&auth, a.user.id, true);
+        assert_eq!(socket_user(&auth, &ok).unwrap_err().0, CLOSE_PASSWORD_CHANGE);
     }
 }

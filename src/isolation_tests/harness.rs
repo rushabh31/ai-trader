@@ -49,17 +49,10 @@ pub const FOREIGN: &str = "https://evil.example";
 
 /// The whole app, exactly as `adt desk` serves it. THE ONE PLACE THAT NAMES THE DESK ROUTER.
 ///
-/// On branch mu-e, `desk::build(auth, vault, factory)` and `desk::router(desk)` (design 6.6)
-/// do not exist yet, so this merges only the auth and vault routers and every desk route
-/// answers 404 (those tests are ignored "needs merge: C"). After workstream C merges, the
-/// integrator replaces the body with:
-///
-/// ```ignore
-/// crate::desk::router(crate::desk::build(auth.clone(), vault.clone(), factory).expect("desk::build"))
-/// ```
+/// `desk::build(auth, vault, factory)` then `desk::router(desk)` (design 6.6); the router
+/// starts the desk loops itself because tests run inside a tokio runtime.
 pub fn app(auth: &AuthState, vault: &Arc<Vault>, factory: BrokerFactory) -> Router {
-    let _ = factory;
-    crate::auth::routes::router(auth.clone()).merge(crate::vault::routes::router(auth.clone(), vault.clone()))
+    crate::desk::router(crate::desk::build(auth.clone(), vault.clone(), factory).expect("desk::build"))
 }
 
 // --- running a test ------------------------------------------------------------------------

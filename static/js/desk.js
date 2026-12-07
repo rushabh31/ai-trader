@@ -242,7 +242,8 @@
   // quotes and trading; the news bot is the owner's alone (config.newsbot_available is false for everyone else).
   const isViewer = () => S.user?.role === 'viewer';
   const newsbotAvailable = () => S.config?.newsbot_available !== false;
-  const needsAlpaca = () => !!S.user && !S.user.is_owner && !S.config?.alpaca_configured;
+  // config.alpaca_connected: market data and trading are wired for this user (true for everyone in demo mode).
+  const needsAlpaca = () => !!S.config && S.config.alpaca_connected === false;
   const VIEW_ONLY = 'View-only access: ask an admin for the trader role to use this.';
   const CONNECT_HTML = 'Connect Alpaca in <a href="/account#connections">Settings</a> to see quotes and to trade.';
 
@@ -366,6 +367,7 @@
     ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
       if (ev?.code === API.WS_AUTH_CLOSE && await socketRefused()) return; // no session, or it was revoked
+      if (ev?.code === API.WS_PASSWORD_CLOSE && API.goChangePassword()) return; // must change the password first
       setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
         // Never opened: a lost session, or a server that is down or restarting. Only the server's own 401 means sign in

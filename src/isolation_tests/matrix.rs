@@ -17,7 +17,6 @@ fn kinds(w: &super::harness::World, id: i64, kind: &str) -> usize {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn alpaca_orders_reach_only_the_senders_broker_and_journal() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -45,7 +44,6 @@ fn alpaca_orders_reach_only_the_senders_broker_and_journal() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn portfolio_orders_fill_only_the_senders_portfolio() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -66,7 +64,6 @@ fn portfolio_orders_fill_only_the_senders_portfolio() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn cancel_goes_to_the_callers_broker_only() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -84,7 +81,6 @@ fn cancel_goes_to_the_callers_broker_only() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn events_are_per_user_and_ignore_user_id_hints() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -119,7 +115,6 @@ fn events_are_per_user_and_ignore_user_id_hints() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn account_and_positions_come_from_each_users_broker_even_back_to_back() {
     // Demo mode answers account and positions without a broker; this test needs the broker path.
     run_opts(Opts::default().env("DESK_DEMO_MODE", "false"), |w| async move {
@@ -144,7 +139,6 @@ fn account_and_positions_come_from_each_users_broker_even_back_to_back() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn pnl_and_agent_markers_are_per_user_even_back_to_back() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -170,7 +164,6 @@ fn pnl_and_agent_markers_are_per_user_even_back_to_back() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn portfolios_with_the_same_name_are_independent() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -198,7 +191,6 @@ fn portfolios_with_the_same_name_are_independent() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn autopilot_is_per_user() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -223,7 +215,6 @@ fn autopilot_is_per_user() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn news_bot_controls_are_owner_only_and_the_flag_file_is_untouched() {
     run(|w| async move {
         let b = w.add("bob", Role::Trader);
@@ -255,7 +246,6 @@ fn news_bot_controls_are_owner_only_and_the_flag_file_is_untouched() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn config_is_per_user_and_hides_server_settings_from_non_owners() {
     run(|w| async move {
         let b = w.add("bob", Role::Trader);
@@ -275,7 +265,6 @@ fn config_is_per_user_and_hides_server_settings_from_non_owners() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn admins_see_users_not_their_data() {
     run(|w| async move {
         let b = w.add("bob", Role::Trader);
@@ -303,7 +292,6 @@ fn admins_see_users_not_their_data() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn a_disabled_users_autopilot_stops_and_their_cookie_dies() {
     run(|w| async move {
         let b = w.add("bob", Role::Trader);

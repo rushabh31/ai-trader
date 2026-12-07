@@ -197,27 +197,10 @@ pub async fn system_one(state: &Value) -> Result<Value> {
     system_one_on(http::client(), &key, &base_url(), &model(), state).await
 }
 
-/// A client that never follows redirects, for a model base URL a user supplied: a redirect
-/// must not carry their key to another host. (Same policy as workstream B's
-/// `http::probe_client`; the two can be merged when both branches land.)
-fn user_endpoint_client() -> &'static reqwest::Client {
-    static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .connect_timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none())
-            .tcp_nodelay(true)
-            .user_agent(concat!("adt/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .expect("HTTP client for user model endpoints")
-    })
-}
-
 /// `system_one` with explicit credentials (a user's own `model/default` connection), on a
 /// client that does not follow redirects. `base_url` has no trailing slash.
 pub async fn system_one_with(key: &str, base_url: &str, model: &str, state: &Value) -> Result<Value> {
-    system_one_on(user_endpoint_client(), key, base_url, model, state).await
+    system_one_on(http::probe_client(), key, base_url, model, state).await
 }
 
 async fn system_one_on(client: &reqwest::Client, key: &str, base_url: &str, model: &str, state: &Value) -> Result<Value> {

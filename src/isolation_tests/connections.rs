@@ -42,7 +42,6 @@ async fn alice_connects_everything(w: &World, a: &TestUser) {
 }
 
 #[test]
-#[ignore = "needs merge: A, B"]
 fn connections_are_listed_only_to_their_owner_and_never_with_secrets() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -80,7 +79,6 @@ fn connections_are_listed_only_to_their_owner_and_never_with_secrets() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B"]
 fn another_user_cannot_verify_or_delete_your_connections() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -107,7 +105,6 @@ fn another_user_cannot_verify_or_delete_your_connections() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B"]
 fn the_owner_is_managed_by_the_environment_and_no_key_means_503() {
     run(|w| async move {
         let owner = w.owner();
@@ -134,7 +131,6 @@ fn the_owner_is_managed_by_the_environment_and_no_key_means_503() {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn a_ciphertext_copied_to_another_user_provider_or_env_fails_to_decrypt() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader).user.id;
@@ -189,7 +185,6 @@ fn a_ciphertext_copied_to_another_user_provider_or_env_fails_to_decrypt() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B, C"]
 fn only_your_own_keys_trade_for_you() {
     run_opts(Opts::default().brokers(Brokers::Probe), |w| async move {
         let a = w.add("alice", Role::Trader);

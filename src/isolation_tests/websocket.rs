@@ -82,7 +82,6 @@ async fn collect(ws: &mut Ws, window: Duration, until: Option<&str>) -> (Vec<Str
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn sockets_need_a_session_cookie_and_a_matching_origin() {
     run(|w| async move {
         let addr = w.serve().await;
@@ -100,7 +99,6 @@ fn sockets_need_a_session_cookie_and_a_matching_origin() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn hello_and_events_reach_only_their_own_user() {
     run(|w| async move {
         let addr = w.serve().await;
@@ -134,7 +132,6 @@ fn hello_and_events_reach_only_their_own_user() {
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn an_admin_revoke_closes_the_users_sockets() {
     run(|w| async move {
         let addr = w.serve().await;
@@ -154,7 +151,6 @@ fn an_admin_revoke_closes_the_users_sockets() {
 
 /// Revoking one session (no user-wide event) is caught by the 30 s re-check.
 #[test]
-#[ignore = "needs merge: A, C"]
 fn a_revoked_session_socket_closes_within_the_recheck_interval() {
     run(|w| async move {
         let addr = w.serve().await;

@@ -91,7 +91,6 @@ fn user_limits_only_tighten_and_the_verdict_uses_them() {
 // --- after merge -------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs merge: B"]
 fn an_account_is_live_when_every_condition_holds() {
     let acct = account(true, true, true, true);
     assert_eq!(acct.mode(), Some("live"));
@@ -104,7 +103,6 @@ fn an_account_is_live_when_every_condition_holds() {
 /// live needs the server switch, a verified `alpaca/live` connection, the typed `LIVE` and
 /// the password. Each of the 16 combinations runs in its own world.
 #[test]
-#[ignore = "needs merge: A, B"]
 fn switching_to_live_needs_all_four_gates() {
     for (switch, verified, confirm, password) in combos() {
         let opts = Opts::default().brokers(Brokers::Probe).env("ALPACA_LIVE_TRADING", if switch { "true" } else { "false" });
@@ -145,7 +143,6 @@ fn switching_to_live_needs_all_four_gates() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B, C"]
 fn with_the_server_switch_off_a_user_who_chose_live_is_not_live_and_orders_are_refused() {
     run_opts(Opts::default().brokers(Brokers::Probe), |w| async move {
         let u = w.add("lena", Role::Trader);
@@ -169,7 +166,6 @@ fn with_the_server_switch_off_a_user_who_chose_live_is_not_live_and_orders_are_r
 }
 
 #[test]
-#[ignore = "needs merge: A, C"]
 fn a_live_order_or_autopilot_without_confirm_live_is_refused() {
     run(|w| async move {
         let u = w.add("lena", Role::Trader);
@@ -191,7 +187,6 @@ fn a_live_order_or_autopilot_without_confirm_live_is_refused() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B"]
 fn live_limits_cannot_exceed_the_server_ceiling() {
     run(|w| async move {
         let u = w.add("lena", Role::Trader);
@@ -209,7 +204,6 @@ fn live_limits_cannot_exceed_the_server_ceiling() {
 }
 
 #[test]
-#[ignore = "needs merge: A, B, C"]
 fn an_admin_password_reset_removes_keys_signs_out_and_stops_the_autopilot() {
     run(|w| async move {
         let b = w.add("bob", Role::Trader);

@@ -143,6 +143,7 @@ const API = (() => {
     backoff,
     safeNext,
     goLogin,
+    goChangePassword,
     now: () => Date.now() + skew,
 
     /* ── session ── */
@@ -246,5 +247,7 @@ const API = (() => {
     socketUrl() { return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/desk`; },
     /** Close code the server uses for "no session" (also after a revocation). */
     WS_AUTH_CLOSE: 4401,
+    /** Close code the server uses for "change your password first". */
+    WS_PASSWORD_CLOSE: 4403,
   };
 })();

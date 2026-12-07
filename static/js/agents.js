@@ -1485,6 +1485,7 @@
     ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
       if (ev?.code === API.WS_AUTH_CLOSE && await socketRefused()) return; // no session, or it was revoked
+      if (ev?.code === API.WS_PASSWORD_CLOSE && API.goChangePassword()) return; // must change the password first
       setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
         try { await API.getDeskConfig(); } catch (err) { if (err.redirecting) return; }

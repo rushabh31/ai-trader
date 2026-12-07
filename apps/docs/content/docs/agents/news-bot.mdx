@@ -1,0 +1,47 @@
+---
+title: "News bot"
+description: "From an Alpaca headline to a bracket order, under rules in code."
+---
+
+`adt newsbot run` streams Alpaca news, asks Jev to judge each headline, applies the `NEWSBOT_*`
+rules, and, if everything passes and execution is on, sends a market-entry **bracket order** with a
+take-profit and a stop-loss. There is no approval step.
+
+## What a headline must pass
+
+1. The symbol is in the bot's universe. With `NEWSBOT_SYMBOLS=auto` that is today's in-play list:
+   your watchlist plus Alpaca's most-active stocks and top movers.
+2. The headline is fresh (`NEWSBOT_MAX_HEADLINE_AGE_SECONDS`) and not a roundup.
+3. Jev's relevance, materiality and bullish probability clear their thresholds.
+4. The trade fits the limits: dollars per trade, trades per day, per-symbol cooldown, minimum price
+   and no new entries near the close.
+
+Bearish signals are journaled as `sell` decisions so they get scored, but never shorted.
+
+## Modes
+
+| `NEWSBOT_EXECUTION` | Effect |
+|---|---|
+| `off` (default) | Journals signals. No orders. |
+| `paper` | Paper bracket orders. |
+| `live` | Real money. See [Real money](/docs/safety/live-money). |
+
+`paper` or `live` must match the configured account, or the bot refuses to start.
+
+## Commands
+
+```bash
+adt newsbot replay AAPL --hours 24   # apply the rules to recent headlines; never trades
+adt newsbot run                      # stream and act
+adt newsbot flatten                  # paper: close everything; live: only the bot's own shares
+```
+
+`run` also flattens `NEWSBOT_FLATTEN_MINUTES` before the close, using Alpaca's clock, so early-close
+days are covered.
+
+## Pausing
+
+**Pause trading** on the desk (or `BOT PAUSE`) keeps the bot judging and journaling headlines while
+it places no orders.
+
+All settings: [Configuration](/docs/getting-started/configuration).

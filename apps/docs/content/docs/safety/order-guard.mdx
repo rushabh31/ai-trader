@@ -1,0 +1,30 @@
+---
+title: "Order guard"
+description: "The hook that checks every Robinhood order before Claude Code asks you."
+---
+
+The guard is configured in `.claude/settings.json`, runs through `.claude/hooks/order_guard.sh`, and
+its logic is `adt guard` (`src/guard.rs`). It **fails closed**: if it cannot run or errors, the order
+is blocked.
+
+In `review` mode every order is blocked. In `live` mode an order passes only if all of these hold:
+
+- it is an equity order (options and crypto are off unless enabled),
+- the symbol is on `TRADER_ALLOWED_SYMBOLS` when that list is set,
+- it is sizeable from its own fields, and a buy is at most `TRADER_MAX_ORDER_USD`,
+- fewer than `TRADER_MAX_ORDERS_PER_DAY` orders passed today,
+- the same symbol and side were reviewed within `TRADER_REVIEW_WINDOW_MINUTES`.
+
+Passing the guard does not approve an order. Claude Code still asks you.
+
+## Test it by hand
+
+Use a scratch env file and journal so the test does not write to your real ones:
+
+```bash
+: > /tmp/empty.env
+echo '{"hook_event_name":"PreToolUse","tool_name":"mcp__robinhood-trading__place_equity_order","tool_input":{"symbol":"AAPL","side":"buy","quantity":1,"type":"limit","limit_price":100}}' \
+  | ADT_ENV_FILE=/tmp/empty.env TRADER_JOURNAL_PATH=/tmp/guard.db bash .claude/hooks/order_guard.sh
+```
+
+In the default review mode you should see a deny.

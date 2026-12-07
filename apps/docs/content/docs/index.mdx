@@ -1,0 +1,51 @@
+---
+title: "What it is"
+description: "A Rust trading desk where agents read the news and the chart, and limits in code decide."
+---
+
+AI Day Trader is an intraday trading assistant that runs on your own machine. It is one Rust binary,
+`adt`, with a web desk, two automatic agents on Alpaca, and a guarded path for Claude Code to work
+with Robinhood.
+
+![The desk in demo mode](/screenshots/desk-light.png)
+
+<Callout type="warn" title="Educational software">
+Trading involves risk of loss. Paper trading is the default, and nothing here is investment advice.
+</Callout>
+
+## The two paths to a trade
+
+| Path | Broker | How an order happens |
+|---|---|---|
+| Automatic | Alpaca (paper by default) | The news bot or the autopilot decides under limits in code and sends the order. No approval step. |
+| Assisted | Robinhood, through Claude Code | Claude analyzes and proposes. An order guard checks every order, then Claude Code asks you. |
+
+Robinhood is reachable only through Claude's MCP tools, so it cannot be automated from compiled
+code. Fully automatic trading is the Alpaca path.
+
+## Who acts
+
+- <Agent name="newsbot">News bot</Agent> trades Alpaca's news stream, with each headline judged by
+  TypeSafe's Jev model.
+- <Agent name="autopilot">Autopilot</Agent> analyzes symbols on a timer using technicals, news
+  sentiment and dividends.
+- <Agent name="claude">Claude Code</Agent> analyzes, reviews and scores through the day-trader
+  playbook.
+- <Agent name="you">You</Agent> watch, pause, stop and trade from the desk.
+
+## What else is in the box
+
+- A **trade journal** (SQLite) that records every decision, including passes, and scores it against
+  the day's close.
+- An **order guard** hook that fails closed.
+- **Local paper portfolios** to compare approaches without a broker.
+- An **Agents & P&L** page that shows what each agent did on the candles and the profit it booked.
+
+## Start here
+
+<Cards>
+  <Card title="Quickstart" href="/docs/getting-started/quickstart">Run the desk with no keys in a few minutes.</Card>
+  <Card title="Safety" href="/docs/safety">Defaults, the order guard and real-money gates.</Card>
+  <Card title="The desk" href="/docs/desk">What is on screen and how to drive it.</Card>
+  <Card title="Operations" href="/docs/operations">Paper automation, services and troubleshooting.</Card>
+</Cards>

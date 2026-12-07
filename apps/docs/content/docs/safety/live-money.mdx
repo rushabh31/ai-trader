@@ -1,0 +1,45 @@
+---
+title: "Real money"
+description: "Opt-in on three levels. The project never switches it on for you."
+---
+
+<Callout type="error" title="Read this first">
+Live trading has been unit-tested but has not been exercised against a real Alpaca account. The news
+bot places orders with no approval step.
+</Callout>
+
+## 1. The account: host and flag, both required
+
+```ini
+ALPACA_TRADING_BASE_URL=https://api.alpaca.markets
+ALPACA_LIVE_TRADING=true
+ALPACA_API_KEY=...        # your LIVE keys
+ALPACA_SECRET_KEY=...
+```
+
+Either one alone refuses every order.
+
+## 2. Each agent opts in
+
+- **News bot:** `NEWSBOT_EXECUTION=live`.
+- **Autopilot:** choose the live mode on the desk and type `LIVE`.
+- **Desk ticket:** type `LIVE` for every order.
+
+## 3. Hard limits on every live buy
+
+| Variable | Default |
+|---|---|
+| `ALPACA_LIVE_MAX_ORDER_USD` | `500` |
+| `ALPACA_LIVE_MAX_ORDERS_PER_DAY` | `3` |
+| `ALPACA_LIVE_MAX_DAILY_LOSS_USD` | `200` |
+
+They are checked in `src/alpaca.rs` at the moment of sending. Sells are never blocked, so you can
+always get out.
+
+## Your own holdings
+
+On a live account the news bot and the autopilot only sell and flatten shares they bought that day,
+tracked by order id. "Close every position" is paper only.
+
+Before you consider it: build a paper record, tune with `adt newsbot replay`, and start with small
+limits.

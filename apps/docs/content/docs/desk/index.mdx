@@ -1,0 +1,48 @@
+---
+title: "The desk"
+description: "What is on screen at /desk and how to drive it."
+---
+
+```bash
+adt desk          # then open http://127.0.0.1:8000/desk
+```
+
+![The desk in demo mode](/screenshots/desk-light.png)
+
+The top bar holds the page links, the command line, and the account and connection badges.
+
+## What is on the page
+
+| Area | What it shows |
+|---|---|
+| **Briefing** | One sentence about what is happening now, the latest call, and each agent's state. |
+| **Chart** | Candles with SMA20, EMA9, VWAP and the bot's entry, stop and target levels. |
+| **Analyze** | The multi-strategy view for the loaded symbol, with size, stop, target and risk. |
+| **Judge** | Jev's judgment of recent headlines under the news bot's rules. |
+| **Activity** | Every headline judged, autopilot step, order, Claude decision and guard review. |
+| **Positions and orders** | The Alpaca account or a local portfolio. |
+| **Watchlist, ticket, automation, news** | Quotes, a manual market order, the autopilot and news bot controls, and headlines. |
+
+## Full-screen chart
+
+**Expand** opens the candle chart over the whole window; Close or Esc returns. While it is open the
+rest of the page cannot be reached, so a stray key cannot touch the order ticket, and Analyze and
+Judge are hidden because their results appear behind the chart. On a live account the full-screen
+view keeps the **LIVE MONEY** warning.
+
+![The desk in dark theme](/screenshots/desk-dark.png)
+
+![A candle chart expanded to full screen](/screenshots/chart-light.png)
+
+## Appearance
+
+Light is the default, with a dark toggle. Violet is the paper accent. Amber appears only on a live,
+real-money account.
+
+## Reaching it from another machine
+
+The desk binds to `127.0.0.1`. See [Operations](/docs/operations) before exposing it: it requires
+`DESK_TOKEN`, and the desk can submit orders.
+
+Charts are drawn with [TradingView](https://www.tradingview.com/) Lightweight Charts™ (Apache 2.0,
+bundled).

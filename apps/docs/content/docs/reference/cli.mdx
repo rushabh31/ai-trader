@@ -1,0 +1,24 @@
+---
+title: "Command line"
+description: "Every adt command."
+---
+
+| Command | Purpose |
+|---|---|
+| `adt status` | Mode, limits and credential status. Never prints secrets |
+| `adt desk` | The live desk; starts the agents. Serves `/desk` and `/agents` |
+| `adt desk service` | Print a systemd user unit for running the desk |
+| `adt scan [--all]` | Today's candidates, ranked with Jev |
+| `adt news SYMBOL [--json] [--sample]` | Jev judgments of recent headlines |
+| `adt analysis SYMBOL [--capital C] [--held N]` | Technical, sentiment and dividend analysis with sizing and risk |
+| `adt sizing --symbol S --side buy --price P --equity E` | Check or size a trade |
+| `adt newsbot run` / `replay SYMBOL [--hours H]` / `flatten` | The news bot |
+| `adt autopilot run` / `score` / `review` / `check` / `cron` | Claude's scheduled runs |
+| `adt journal decide` / `list` / `events` / `pending` / `outcome` / `summary` | The journal |
+| `adt portfolios list` / `create NAME [--cash C]` / `show NAME` / `delete NAME` | Local paper portfolios |
+| `adt order SYMBOL --side buy\|sell [--qty N]` | One market order on the Alpaca **paper** account; refuses a live account |
+| `adt order-status ID` | One order's fill with cash and equity (read only) |
+| `adt pnl [--days N]` | Booked profit from Alpaca fills (read only; local portfolio fills not included) |
+| `adt guard` | The order-guard hook: reads one event on stdin |
+
+Add `--help` to any command for its options.

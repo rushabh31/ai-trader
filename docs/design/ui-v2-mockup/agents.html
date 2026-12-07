@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ennead AI · Agents &amp; P&amp;L (UI v2 mockup, sample data)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../../static/css/ennead-tokens.css">
+  <link rel="stylesheet" href="ui-v2.css">
+</head>
+<body>
+  <!-- mock-only bar: not part of the build -->
+  <div class="mockbar">
+    <b>SAMPLE DATA</b><span>Design mockup. Every price, trade, profit and timestamp on this page is illustrative.</span><span class="sep"></span>
+    <a data-set="state=active">With trades</a><a data-set="state=idle">No trades yet</a>
+    <a data-set="sim=">Sim off</a><a data-set="sim=1">Sim on</a>
+    <a data-set="theme=light">Light</a><a data-set="theme=dark">Dark</a>
+    <a data-set="live=">Paper look</a><a data-set="live=1">Live look</a>
+    <a href="desk.html">Desk page</a>
+  </div>
+
+  <a class="skip" href="#main">Skip to the agents page</a>
+
+  <div id="page" class="shell desk">
+    <aside class="rail">
+      <a class="brand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+      <nav aria-label="Main navigation">
+        <a class="navlink" href="desk.html" title="Desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
+        <a class="navlink" href="agents.html" title="Agents &amp; P&amp;L" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
+      </nav>
+    </aside>
+
+    <div class="work">
+      <div class="livestrip"><b>LIVE</b> This Alpaca account trades real money.</div>
+
+      <header class="topbar">
+        <a class="mbrand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+        <div class="crumb"><span class="ws">Ennead workspace</span> <span>/</span> <b>Agents &amp; P&amp;L</b></div>
+        <form id="sym-form" class="cmd">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4"/></svg>
+          <input id="sym" list="sym-list" autocomplete="off" spellcheck="false" maxlength="10" value="SPY" aria-label="Symbol to chart">
+          <datalist id="sym-list"></datalist>
+          <button class="btn btn-go" type="submit">Go</button>
+        </form>
+        <div class="top-right">
+          <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
+          <span id="demo-badge" class="badge badge-demo" title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
+          <span class="conn live" id="conn" title="Refreshes every 5 seconds"><i></i><b>Synced</b></span>
+          <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+        </div>
+      </header>
+
+      <main class="main" id="main" tabindex="-1">
+
+        <div class="pagehead">
+          <div>
+            <h1>Agents &amp; P&amp;L</h1>
+            <p>What each agent did on the candles, and the profit it actually booked.</p>
+          </div>
+          <div class="actions">
+            <span class="ph-sub">Booked-profit window</span>
+            <div class="seg" id="days-seg" title="Booked-profit window">
+              <button data-d="1" class="on">1D</button><button data-d="3">3D</button><button data-d="5">5D</button><button data-d="10">10D</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ Brief: the booked figure as a sentence ═══ -->
+        <section class="brief" id="kpis" aria-label="Booked profit">
+          <div class="brief-copy">
+            <div class="pills">
+              <span class="pill mint">Realized only</span>
+              <span class="pill">All symbols</span>
+              <span class="pill" id="brief-window">Last 1 day</span>
+            </div>
+            <h2 class="say">
+              <span class="lead" id="brief-lead" data-s="active">Your agents booked</span>
+              <span class="lead" id="brief-lead" data-s="idle">Nothing booked yet</span>
+              <span class="v big up" id="k-final" data-s="active">+$118.15</span>
+              <span class="v big flat" id="k-final" data-s="idle">$0.00</span>
+            </h2>
+            <p id="k-final-sub" data-s="active">3 closed trades · realized only · since Dec 6, 10:10 AM ET</p>
+            <p id="k-final-sub" data-s="idle">0 closed trades · realized only · since Dec 6, 10:10 AM ET</p>
+            <p id="brief-note" data-s="active" style="margin-top:10px"><b>Autopilot</b> booked the most: +$114.00 from 2 trades (1 win, 1 loss). Nothing is still open.</p>
+            <p id="brief-note" data-s="idle" style="margin-top:10px">Booked profit stays at $0.00 until an agent closes a position.</p>
+          </div>
+
+          <div class="crewgrid" aria-label="Booked by agent">
+            <h2>Who booked it</h2>
+            <div class="agentgrid">
+              <div id="k-agents" class="kpi-agents">
+                <div class="kpi kpi-agent" data-s="active"><span class="ag lg" data-g="autopilot"></span><span class="k">Autopilot</span><span class="v up">+$114.00</span><span class="hbar" role="img" aria-label="1 win, 1 loss"><i class="w" style="flex:1"></i><i class="l" style="flex:1"></i></span><span class="s">2 trades · 1 win · 1 loss</span></div>
+                <div class="kpi kpi-agent" data-s="active"><span class="ag lg" data-g="desk"></span><span class="k">You</span><span class="v up">+$4.15</span><span class="hbar" role="img" aria-label="1 win, 0 losses"><i class="w" style="flex:1"></i></span><span class="s">1 trade · 1 win · 0 losses</span></div>
+                <div class="kpi kpi-agent" data-s="idle"><span class="ag lg" data-g="other" style="--c:var(--dim)"></span><span class="k">Agents</span><span class="v flat">$0.00</span><span class="s">No closed trades yet</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ═══ From signal to booked profit, plus what is not booked ═══ -->
+        <div class="flow">
+          <section class="card pipecard" id="pipe" aria-label="How the agents' output became profit">
+            <div class="pipe">
+              <div class="step"><b id="p-sig" data-s="active">2</b><b id="p-sig" data-s="idle">0</b><span>Signals</span><small>calls the agents made</small></div>
+              <div class="step"><b id="p-ord" data-s="active">0</b><b id="p-ord" data-s="idle">0</b><span>Orders</span><small>sent to the broker</small></div>
+              <div class="step"><b id="p-fill" data-s="active">6</b><b id="p-fill" data-s="idle">0</b><span>Fills</span><small>shares bought or sold</small></div>
+              <div class="step"><b id="p-closed" data-s="active">3</b><b id="p-closed" data-s="idle">0</b><span>Closed</span><small>trades opened and sold</small></div>
+              <div class="step step-end"><b id="p-booked" class="up" data-s="active">+$118.15</b><b id="p-booked" class="flat" data-s="idle">$0.00</b><span>Booked</span><small>realized profit</small></div>
+              <div class="pipe-note" id="pipe-note">SPY only · the headline figure above covers every symbol</div>
+            </div>
+          </section>
+          <div class="kpi">
+            <span class="k">Unrealized <i class="tag">NOT BOOKED</i></span>
+            <span class="v flat" id="k-unreal">$0.00</span>
+            <span class="s" id="k-unreal-sub">no open positions</span>
+          </div>
+          <div class="kpi kpi-sim" id="k-sim-box" data-s="sim">
+            <span class="k">Simulated <i class="tag tag-sim">NOT REAL</i></span>
+            <span class="v up" id="k-sim">+$46.20</span>
+            <span class="s" id="k-sim-sub">SPY · 1 trades · 1W 0L · replay of 78 bars</span>
+          </div>
+        </div>
+
+        <div class="ag-grid">
+          <!-- both charts live in one card so they always share one width and one time axis -->
+          <section class="panel charts p-candles">
+            <div class="ph">
+              <h2>Agent output on <span id="c-sym">SPY</span></h2>
+              <span class="ph-sub" id="c-sub">5Min · 78 bars · demo</span>
+              <span class="grow"></span>
+              <div class="seg" id="tf-seg" title="Candle timeframe">
+                <button data-tf="1Min">1M</button><button data-tf="5Min" class="on">5M</button><button data-tf="15Min">15M</button><button data-tf="1Hour">1H</button><button data-tf="1Day">1D</button>
+              </div>
+              <label class="sim-toggle" title="Replay the autopilot's technical strategy over the charted bars. Not real trades.">
+                <input type="checkbox" id="sim" role="switch"> Simulate
+              </label>
+            </div>
+            <div class="sect">
+              <div class="legend" id="legend">
+                <span class="chip" data-a="autopilot" style="--agent:var(--agent-technical)" title="Show or hide Autopilot" data-s="active"><i></i>Autopilot</span>
+                <span class="chip" data-a="newsbot" style="--agent:var(--agent-news)" title="Show or hide News bot" data-s="active"><i></i>News bot</span>
+                <span class="chip" data-a="desk" style="--agent:var(--agent-you)" title="Show or hide You" data-s="active"><i></i>You</span>
+                <span class="chip dash" data-a="simulation" style="--agent:var(--dim)" data-s="sim"><i></i>Simulation</span>
+                <span class="muted small" data-s="idle">No agent output on this symbol in range</span>
+              </div>
+              <span class="grow"></span><span class="ph-sub hide-sm" data-s="active">Select an agent to hide it</span>
+            </div>
+            <div class="chart-wrap">
+              <div id="price-chart" class="chart"></div>
+              <div class="chart-msg" id="price-msg" hidden></div>
+            </div>
+            <div class="caption" id="hover" data-s="active">
+              <span class="ag" data-g="autopilot"></span>
+              <div><span class="hv"><span class="who">Autopilot</span><time>09:21:12 ET</time>FILL SELL 4 @ 508.00 in default · booked -16.00</span></div>
+            </div>
+            <div class="caption" id="hover" data-s="idle">
+              <span class="ag" data-g="other" style="--c:var(--dim)"></span>
+              <div><p style="margin:0">Hover a marker to read what the agent did there.</p></div>
+            </div>
+
+            <div class="sect" style="padding-top:18px">
+              <h3>Cumulative booked profit</h3>
+              <span class="ph-sub" id="pnl-sub">all symbols · realized only · demo mode: no broker account</span>
+              <span class="grow"></span>
+              <div class="legend" id="pnl-legend">
+                <span class="chip" style="--agent:var(--strong)"><i></i>Total</span>
+                <span class="chip" style="--agent:var(--agent-technical)" data-s="active"><i></i>Autopilot</span>
+                <span class="chip" style="--agent:var(--agent-you)" data-s="active"><i></i>You</span>
+                <span class="chip dash" style="--agent:var(--dim)" data-s="sim"><i></i>SIMULATED SPY</span>
+              </div>
+            </div>
+            <div class="chart-wrap">
+              <div id="pnl-chart" class="chart"></div>
+              <div class="chart-msg" id="pnl-msg" data-s="idle">No closed trades in this window yet. Booked profit stays at $0.00 until an agent closes a position.</div>
+            </div>
+            <div class="pnl-read" id="pnl-hover"><span class="hv" data-s="active"><b>Total</b> <span class="up">+$118.15</span></span><span class="hv" data-s="active"><b>Autopilot</b> <span class="up">+$114.00</span></span><span class="hv" data-s="active"><b>You</b> <span class="up">+$4.15</span></span></div>
+          </section>
+
+          <section class="panel p-feed">
+            <div class="ph"><h2>What the agents did</h2><span class="ph-sub" id="feed-sub">SPY · newest first</span></div>
+            <div class="scroll" id="feed">
+              <div class="empty" data-s="idle">No agent output for this symbol in the charted range.</div>
+              <div class="feed-row sell" data-s="active"><span class="ag" data-g="autopilot"></span><div><span class="a">Autopilot</span><span class="t">09:21:12</span><span class="m"><em>fill</em><b>FILL SELL 4 @ 508.00 in default · booked -16.00</b></span></div></div>
+              <div class="feed-row buy" data-s="active"><span class="ag" data-g="autopilot"></span><div><span class="a">Autopilot</span><span class="t">08:51:12</span><span class="m"><em>decision</em><b>AUTOPILOT BUY 70% · MACD cross</b></span></div></div>
+              <div class="feed-row buy" data-s="active"><span class="ag" data-g="autopilot"></span><div><span class="a">Autopilot</span><span class="t">08:31:12</span><span class="m"><em>fill</em><b>FILL BUY 4 @ 512.00 in default</b></span></div></div>
+              <div class="feed-row sell" data-s="active"><span class="ag" data-g="desk"></span><div><span class="a">You</span><span class="t">08:01:12</span><span class="m"><em>fill</em><b>FILL SELL 5 @ 509.83 in default · booked +4.15</b></span></div></div>
+              <div class="feed-row buy" data-s="active"><span class="ag" data-g="desk"></span><div><span class="a">You</span><span class="t">06:41:12</span><span class="m"><em>fill</em><b>FILL BUY 5 @ 509.00 in default</b></span></div></div>
+              <div class="feed-row sell" data-s="active"><span class="ag" data-g="autopilot"></span><div><span class="a">Autopilot</span><span class="t">06:01:12</span><span class="m"><em>fill</em><b>FILL SELL 10 @ 513.00 in default · booked +130.00</b></span></div></div>
+              <div class="feed-row buy" data-s="active"><span class="ag" data-g="newsbot"></span><div><span class="a">News bot</span><span class="t">05:41:12</span><span class="m"><em>decision</em><b>NEWSBOT BUY 70% · guidance raised</b></span></div></div>
+              <div class="feed-row buy" data-s="active"><span class="ag" data-g="autopilot"></span><div><span class="a">Autopilot</span><span class="t">05:01:12</span><span class="m"><em>fill</em><b>FILL BUY 10 @ 500.00 in default</b></span></div></div>
+            </div>
+          </section>
+
+          <section class="panel p-trades">
+            <div class="ph"><h2>Closed trades</h2><span class="ph-sub" id="trades-sub"></span></div>
+            <div class="scroll">
+              <table class="tbl tbl-stack tbl-trades">
+                <thead><tr><th>Closed</th><th>Agent</th><th>Symbol</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Exit</th><th class="r">P&amp;L</th></tr></thead>
+                <tbody id="trades-body">
+                  <tr data-s="idle"><td colspan="7" class="empty">No closed trades in this window.</td></tr>
+                  <tr data-s="active"><td>12/07, 09:21</td><td><span class="agentcell"><span class="ag xs" data-g="autopilot"></span>Autopilot</span></td><td>SPY</td><td class="r">4</td><td class="r">512.00</td><td class="r">508.00</td><td class="r down">-$16.00</td></tr>
+                  <tr data-s="active"><td>12/07, 08:01</td><td><span class="agentcell"><span class="ag xs" data-g="desk"></span>You</span></td><td>SPY</td><td class="r">5</td><td class="r">509.00</td><td class="r">509.83</td><td class="r up">+$4.15</td></tr>
+                  <tr data-s="active"><td>12/07, 06:01</td><td><span class="agentcell"><span class="ag xs" data-g="autopilot"></span>Autopilot</span></td><td>SPY</td><td class="r">10</td><td class="r">500.00</td><td class="r">513.00</td><td class="r up">+$130.00</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <footer class="foot">
+          Booked = realized profit from closed trades (Alpaca fills matched first-in-first-out, plus local portfolio fills). Open positions are shown separately and never added.
+          The simulation replays the autopilot's technical strategy on the charted bars; it is not a record of orders.
+          Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts&trade; (Apache 2.0).
+        </footer>
+      </main>
+
+      <nav class="bottomnav" aria-label="Quick navigation">
+        <a href="desk.html"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg>Desk</a>
+        <a href="agents.html" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg>Agents &amp; P&amp;L</a>
+      </nav>
+    </div>
+  </div>
+
+  <script src="../../../static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
+  <script src="mock.js"></script>
+</body>
+</html>

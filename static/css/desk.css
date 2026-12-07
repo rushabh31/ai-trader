@@ -1,0 +1,170 @@
+/* /desk only. Shared rules are in ennead-base.css. */
+
+/* ───────── 4 desk ───────── */
+.tape{overflow-x:auto;scrollbar-width:none;height:36px;padding:0 clamp(16px,2.6vw,36px);white-space:nowrap;font-size:12.5px;color:var(--sub);border-bottom:1px solid var(--line);-webkit-mask-image:linear-gradient(90deg,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(90deg,transparent,#000 48px,#000 calc(100% - 48px),transparent)}
+.tape-track{display:inline-flex;gap:26px;padding:8px 0 0}
+.tape::-webkit-scrollbar{display:none}
+.tape-item{cursor:pointer;transition:color .15s}.tape-item:hover{color:var(--text)}.tape-item b{color:var(--strong);font-weight:600;margin-right:6px}
+
+.acct-off{display:none}
+.no-acct .acct-on{display:none}.no-acct .acct-off{display:block}.no-acct .acct-off{grid-column:span 3}
+
+.deskgrid{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:16px;align-items:start}
+.deskcol{display:grid;gap:16px;min-width:0}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+.pair .p-feed{display:flex;flex-direction:column}
+.pair #feed{flex:1 1 0;min-height:320px;max-height:none}
+.book{display:grid;gap:16px}
+
+/* quote + chart */
+.runhead{display:flex;flex-wrap:wrap;align-items:center;gap:14px 22px;padding:18px 20px 14px}
+.runhead .inst{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:0}
+.q-sym{font-size:26px;font-weight:600;line-height:1;letter-spacing:-.02em;color:var(--strong)}
+.q-last{font-size:26px;font-weight:500;line-height:1;letter-spacing:-.03em;padding:2px 6px;margin:-2px -6px;border-radius:8px}
+.q-chg{font-size:12.5px;font-weight:500}
+.q-grid{display:flex;flex-wrap:wrap;gap:8px 26px;width:100%}
+.q-grid span{display:flex;flex-direction:column;gap:2px;font-size:10.5px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.q-grid b{font-size:14px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--text);white-space:nowrap}
+.ph-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 20px 14px;border-bottom:1px solid var(--line)}
+.flash-up{animation:flashup .7s ease-out}.flash-down{animation:flashdn .7s ease-out}
+#chart{height:clamp(420px,58vh,640px)}
+.p-chart.is-full>.chart-wrap{flex:1 0 320px}
+/* their results land in a panel behind the expanded chart */
+.p-chart.is-full :is(#analyze-btn,#judge-btn){display:none}
+.p-chart.is-full #chart{position:absolute;inset:0;height:auto}
+.p-chart .caption{margin:0 14px 14px}
+
+/* watchlist */
+.tbl-watch td{padding-top:9px;padding-bottom:9px}
+.tbl-watch tr[data-sym]{cursor:pointer}
+.tbl-watch td:first-child{font-weight:600;color:var(--strong)}
+.tbl-watch tr.sel td{background:var(--accent-soft)}
+.tbl-watch tr.sel td:first-child{box-shadow:inset 3px 0 var(--accent)}
+.tbl-watch th:nth-child(3),.tbl-watch td:nth-child(3){display:none}
+.tbl-watch .x{opacity:0}.tbl-watch tr:hover .x,.tbl-watch tr:focus-within .x{opacity:1}
+.p-watch .scroll{max-height:424px}
+
+/* agent signal: the call card. The JS fills #signal-body with .sig */
+.p-signal:has(.sig){border-color:var(--accent-line);background:radial-gradient(420px 200px at 100% 0%,var(--accent-soft),transparent 70%),var(--card);box-shadow:0 0 0 1px var(--accent-soft),0 24px 60px -30px var(--accent)}
+html[data-theme=light] .p-signal:has(.sig){box-shadow:0 0 0 3px var(--accent-soft),var(--shadow)}
+.sig{display:grid;gap:14px}
+.sig-rec{font-size:22px;font-weight:600;line-height:1.25;letter-spacing:-.02em;color:var(--strong)}
+.sig-rec.BUY{color:var(--green-t)}.sig-rec.SELL{color:var(--red-t)}
+.sig-meta{font-size:12.5px;color:var(--sub);margin-top:4px}.sig-meta b{color:var(--text);font-weight:600}
+.sig-reason{font-size:13.5px;line-height:1.5;color:var(--text2);margin-top:8px;overflow-wrap:anywhere}
+.meter{height:6px;border-radius:6px;background:rgba(var(--ink),.07);overflow:hidden;margin:8px 0 2px}
+.meter i{display:block;height:100%;border-radius:6px;background:var(--accent)}
+.strats{display:grid;gap:6px}
+.strat{padding:9px 11px;border-radius:12px;background:var(--well);border:1px solid var(--line)}
+.strat.primary{border-color:var(--accent-line)}
+.strat-h{display:grid;grid-template-columns:minmax(0,auto) auto minmax(40px,1fr) auto;gap:8px;align-items:center;font-size:11.5px}
+.strat-h b{font-size:10.5px;font-weight:600;letter-spacing:.1em;color:var(--sub)}
+.strat-h>span:first-of-type{font-weight:700}
+.strat-h .meter{margin:0}
+.strat.BUY .meter i{background:var(--green)}.strat.SELL .meter i{background:var(--red)}.strat.HOLD .meter i{background:rgba(var(--ink),.3)}
+.strat-r{font-size:12.5px;line-height:1.45;color:var(--text2);margin-top:4px;overflow-wrap:anywhere}
+.strat-r.muted{color:var(--dim);font-size:12px}
+.rr{display:flex;height:10px;border-radius:10px;overflow:hidden;gap:2px}
+.rr i{display:block;height:100%}.rr .risk{background:var(--red)}.rr .reward{background:var(--green)}
+.rrcap{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);margin-top:5px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 14px;font-size:13px}
+.kv>span{color:var(--dim);font-size:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+.kv>b{font-weight:500;text-align:right;padding:7px 0;border-bottom:1px solid var(--line);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv>span:nth-last-child(2),.kv>b:last-child{border-bottom:0}
+.analyzing{display:flex;align-items:center;justify-content:center;gap:10px;padding:26px 0;color:var(--sub);font-size:13.5px}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--accent);animation:spin .8s linear infinite}
+
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.6s ease-in-out infinite}
+
+/* news */
+.news-item{padding:12px 18px;border-bottom:1px solid var(--line)}
+.news-item:last-child{border-bottom:0}
+.news-item a,.news-title{display:block;font-size:13.5px;font-weight:500;line-height:1.45;color:var(--text);text-decoration:none}
+.news-item a:hover{color:var(--accent-h)}
+.news-meta{font-size:12px;color:var(--dim);margin-top:3px}.news-meta b{color:var(--sub);font-weight:600}
+#news{max-height:420px;padding:0}
+
+/* ticket */
+.ticket,.auto{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ticket .wide,.auto .wide,.side-toggle,.tk-est,.tk-msg,#tk-submit{grid-column:1/-1}
+.side-toggle{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border-radius:12px;background:var(--well);border:1px solid var(--line)}
+.side-toggle button{min-height:38px;border-radius:9px;font-size:13px;font-weight:600;color:var(--sub)}
+.side-toggle button.on.buy{background:var(--green-bg);color:var(--green-t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 45%,transparent)}
+.side-toggle button.on.sell{background:var(--red-bg);color:var(--red-t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 45%,transparent)}
+.tk-est{display:flex;justify-content:space-between;align-items:baseline;padding:10px 12px;border-radius:12px;background:var(--well);border:1px solid var(--line);font-size:12px;color:var(--dim)}
+.tk-est b{font-size:15px;font-weight:500;color:var(--text)}
+#tk-submit{min-height:46px;font-size:14.5px;border-radius:12px}
+.btn-buy{background:var(--green);border-color:transparent;color:#06140E}
+.btn-sell{background:var(--red);border-color:transparent;color:#1B0606}
+html[data-theme=light] .btn-buy{background:var(--green-t);color:#fff}
+html[data-theme=light] .btn-sell{background:var(--red-t);color:#fff}
+.btn-buy:hover,.btn-sell:hover{filter:brightness(1.07)}
+.tk-msg{font-size:12.5px;min-height:18px;overflow-wrap:anywhere}
+.tk-live{border-color:rgba(245,181,68,.55);box-shadow:0 0 0 3px var(--amber-bg),var(--shadow)}
+.tk-live #tk-sub{color:var(--amber-t);font-weight:700}
+
+/* automation */
+.p-auto .sect{padding:14px 18px 0}
+.ap-status{font-size:12.5px;line-height:1.55;color:var(--sub);padding:10px 12px;border-radius:12px;background:var(--well);border:1px solid var(--line)}
+.ap-status b{color:var(--text);font-weight:600}
+#ap-status{display:grid;grid-template-columns:1fr;gap:12px}
+.bot-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.state{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:rgba(var(--ink),.07);color:var(--text2)}
+.state:has(.up){background:var(--green-bg)}.state:has(.down){background:var(--red-bg)}
+.state:has(.info){background:var(--blue-bg)}.state .info{color:var(--blue-t)}
+
+
+/* a "working now" badge is a claim about right now: not while the stream is down */
+.shell:has(#conn:not(.live)) .badge-ap{display:none}
+
+/* brief: crew cell lines, and a long autopilot error stays readable under the hero sentence */
+.crewcell .say{display:block}
+.crewcell .hbar i{background:rgba(var(--ink),.45)}
+.crewcell small.crew-lim{margin-top:6px}
+.brief h1 em .down{display:block;margin-top:8px;color:var(--red-t);font-size:14px;font-weight:500;letter-spacing:0;line-height:1.45}
+
+/* ───────── responsive ───────── */
+.jump{display:none;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
+@media (min-width:1600px){.book{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){
+ .deskgrid,.deskcol{display:contents}
+ .main-desk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+ .main-desk>.brief,.main-desk .p-chart,.main-desk .book,.main-desk>.jump{grid-column:1/-1;margin-bottom:0}
+ .main-desk .pair{display:contents}
+ .pair #feed{flex:none;min-height:0;max-height:460px}
+ .main-desk .p-chart{order:1}.main-desk .p-signal{order:2}.main-desk .p-ticket{order:3}.main-desk .p-watch{order:4}.main-desk .p-feed{order:5}.main-desk .book{order:6}.main-desk .p-auto{order:7}.main-desk .p-news{order:8}
+}
+@media (max-width:760px){
+ .main-desk{grid-template-columns:minmax(0,1fr)}
+ .quad4{grid-template-columns:1fr 1fr}.brief>.quad b{font-size:15px;white-space:normal;overflow-wrap:anywhere}.no-acct .acct-off{grid-column:auto}
+ /* the tape becomes the symbol switcher: swipeable chips, no marquee */
+ .tape{height:auto;overflow-x:auto;-webkit-mask-image:none;mask-image:none;border-bottom:0;padding:10px 14px 0;scrollbar-width:none}
+ .tape-track{padding:0;gap:6px}
+ .tape-item{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);background:var(--card)}
+ .jump{display:flex}
+ .runhead{padding:16px 16px 12px;gap:12px}.q-sym,.q-last{font-size:22px}
+ .q-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px}
+ .ph-tools{padding:0 16px 12px}
+ #chart{height:330px}
+ .ev{grid-template-columns:auto minmax(0,1fr)}.ev .ev-t{display:none}
+ .ev>.ev-s{display:none}
+ /* positions: SYM | U P&L / qty avg last | % */
+ .tbl-pos td:nth-child(1){grid-area:1/1;font-size:14.5px;font-weight:600;color:var(--strong)}
+ .tbl-pos td:nth-child(5){grid-area:1/2;font-size:14.5px;font-weight:500;text-align:right}
+ .tbl-pos td:nth-child(6){grid-area:2/2;text-align:right}
+ .tbl-pos tr{grid-template-columns:auto auto auto minmax(0,1fr) auto}
+ .tbl-pos td:nth-child(1){grid-column:1/5}.tbl-pos td:nth-child(5),.tbl-pos td:nth-child(6){grid-column:5}
+ .tbl-pos td:nth-child(2){grid-area:2/1}.tbl-pos td:nth-child(3){grid-area:2/2}.tbl-pos td:nth-child(4){grid-area:2/3}
+ .tbl-pos td:nth-child(2)::before{content:"Qty"}.tbl-pos td:nth-child(3)::before{content:"Avg"}.tbl-pos td:nth-child(4)::before{content:"Last"}
+ /* orders: SYM SIDE | STATUS x / time qty filled price */
+ .tbl-orders tr{grid-template-columns:auto auto auto auto minmax(0,1fr) auto auto}
+ .tbl-orders td:nth-child(2){grid-area:1/1/2/3;font-size:14.5px;font-weight:600;color:var(--strong)}
+ .tbl-orders td:nth-child(3){grid-area:1/3/2/6;font-size:14.5px}
+ .tbl-orders td:nth-child(7){grid-area:1/6}.tbl-orders td:nth-child(8){grid-area:1/7}
+ .tbl-orders td:nth-child(1){grid-area:2/1}.tbl-orders td:nth-child(4){grid-area:2/2}.tbl-orders td:nth-child(5){grid-area:2/3}.tbl-orders td:nth-child(6){grid-area:2/4/3/8}
+ .tbl-orders td:nth-child(4)::before{content:"Qty"}.tbl-orders td:nth-child(5)::before{content:"Filled"}.tbl-orders td:nth-child(6)::before{content:"Price"}
+ .tbl-watch th:nth-child(5),.tbl-watch td:nth-child(5){display:none}
+ .tbl-watch .x{opacity:1}
+ .p-watch .scroll{max-height:none}
+}
+@media (max-width:420px){.q-grid{grid-template-columns:repeat(3,1fr)}}

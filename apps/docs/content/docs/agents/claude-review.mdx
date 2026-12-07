@@ -1,0 +1,18 @@
+---
+title: "Claude's scheduled runs"
+description: "Unattended Claude Code runs that score decisions and review the day, without order tools."
+---
+
+`adt autopilot` starts Claude Code unattended (`claude -p`, with `--permission-mode dontAsk`) on a
+short tool allowlist that never includes order placement. It is a different thing from the desk
+autopilot.
+
+| Command | What it does |
+|---|---|
+| `adt autopilot score` | Fills in each pending decision's outcome from the day's close. |
+| `adt autopilot review` | Writes `data/runs/<time>-review/report.md`: hit rate, return, latency and proposed `NEWSBOT_*` changes. |
+| `adt autopilot run` | Has Claude analyze the scan shortlist in review mode. |
+| `adt autopilot check` | Shows the setup and the MCP server names Claude Code sees. |
+| `adt autopilot cron` | Prints crontab lines with your real paths. |
+
+The review never edits `.env`. You apply the changes you agree with.

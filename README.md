@@ -1,125 +1,127 @@
-# ai-trader
+<div align="center">
 
-**A paper-first AI trading desk you run yourself.** Multi-role LLM research on a checkpointed
-LangGraph workflow, a fenced order service with a double-entry journal and reconciliation, a chart
-stream that computes shared analysis once, per-trade LLM cost estimates, and a web dashboard. One
-`docker compose up` starts it with a built-in market simulator, and Alpaca paper trading is one
-config switch away.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
+  <img src="assets/banner-light.svg" alt="AI Day Trader: agents read the news and the chart, limits in code decide, paper trading by default" width="1000">
+</picture>
 
-> **Paper trading only.** Live trading, IBKR and Robinhood are disabled stubs behind a hard
-> `live_trading_enabled: false` flag. Nothing here is investment advice, and no number it shows is
-> a claim about future returns.
+### A Rust trading desk where agents read the market and limits in code decide.
 
-## Highlights
+**[Website](https://rushabh.info/ai-trader/)** · **[Docs](https://rushabh.info/ai-trader/docs/)** · **[Contributing](CONTRIBUTING.md)**
 
-- **Models advise, code decides.** Five research roles (technical, catalyst and quant analysts, an
-  independent reviewer and a portfolio manager) can only veto or shrink a proposal. Prices, sizes
-  and limits come from deterministic code, and a risk service signs every order authorization.
-- **You approve every entry.** Proposals wait on the dashboard; approval re-checks quotes, the entry
-  window and every limit before anything is sent.
-- **Crash-safe.** Research resumes from Postgres checkpoints without repeating paid model calls.
-  The order service is a single fenced writer, a lost broker response stays `unknown` until
-  reconciliation, and nothing resubmits blindly.
-- **Any model, or none.** Claude (default `claude-opus-5-5`), OpenAI, OpenRouter and Ollama
-  adapters, each qualified per role before use. The deterministic `rules` route runs the whole desk
-  with no key.
-- **Know the cost.** `harness cost-estimate` and the dashboard give approximate tokens and dollars
-  per trade for every route, and measured cost from model receipts once a route runs.
-- **Built to deploy in pieces.** Seven services from one image, each its own container; row-level
-  security per tenant and account.
+<p>
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-one_binary-B7410E?logo=rust&logoColor=white">
+  <img alt="Alpaca" src="https://img.shields.io/badge/Alpaca-paper_%26_live-FFCD00">
+  <img alt="Claude Code" src="https://img.shields.io/badge/Claude_Code-order_guard-5B45E0">
+  <img alt="Paper by default" src="https://img.shields.io/badge/trading-paper_by_default-17A672">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-5B45E0"></a>
+</p>
 
-## Quick start
+</div>
 
-```sh
-git clone https://github.com/rushabh31/ai-trader && cd ai-trader
-cp alpaca-keys.example.txt alpaca-keys.txt     # leave empty for the simulator
-docker compose up -d --build
-cat secrets/migrate/harness_api_token           # sign in with this at http://localhost:3070
+---
+
+> **Educational software.** Trading involves risk of loss. You are responsible for every order placed
+> from your account.
+
+## What it is
+
+One Rust binary, `adt`, that runs on your own machine:
+
+- **A news bot** that judges each Alpaca headline with TypeSafe's Jev model and, if rules in code
+  pass, places a bracket order with no approval step.
+- **An autopilot** that combines technicals, news sentiment and dividends on a timer.
+- **An order guard** for Claude Code that checks every Robinhood order and fails closed.
+- **A live desk** to watch, pause and stop the agents, and to trade yourself.
+- **Agents & P&L**: what each agent did on the candles, and the profit it actually booked.
+- **A trade journal** that records every decision and scores it against the close.
+
+Out of the box **nothing places an order**: Robinhood is review-only, the news bot is off, the
+autopilot only reports, and Alpaca points at the paper account.
+
+## See it
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/agents-dark.png">
+  <img src="apps/docs/public/screenshots/agents-light.png" alt="Agents and P&L: booked profit, who booked it, and the candle chart" width="1000">
+</picture>
+
+<sub>Demo mode with sample trades. The figures are not real results.</sub>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/desk-dark.png">
+  <img src="apps/docs/public/screenshots/desk-light.png" alt="The desk: what the agents are doing, the candle chart and the watchlist" width="1000">
+</picture>
+
+<sub>The desk in demo mode, with simulated quotes.</sub>
+
+</div>
+
+## Quickstart
+
+You need a recent [Rust toolchain](https://rustup.rs) and a C compiler.
+
+```bash
+git clone https://github.com/rushabh31/ai-trader.git
+cd ai-trader
+cargo build --release
+export PATH="$PWD/target/release:$PATH"
+
+# Demo: simulated market, no keys. /dev/null stands in for .env, so nothing of yours is read.
+ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
 
-Or with the npm CLI, which wraps Docker Compose:
+Open http://127.0.0.1:8000/desk. To connect a paper account, copy `.env.example` to `.env` and follow
+the [quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/).
 
-```sh
-npx github:rushabh31/ai-trader init my-desk && cd my-desk
-npx github:rushabh31/ai-trader up
+## How it fits together
+
 ```
+you ──► Claude Code ──► Robinhood MCP tools (quotes, account, orders)
+             │               ▲
+             │               └── order guard hook ─► adt guard   (before every order; fails closed)
+             └──► adt scan / news / sizing / journal
 
-Then **Today → Run a research scan**, look at the candidates under **Research**, and approve a
-proposal during the morning entry window. Full walkthrough: [docs/quickstart.md](docs/quickstart.md).
+Alpaca news ──► adt newsbot ──► Jev ──► rules in code ──► bracket order (paper by default)
+timer ───────► autopilot ─────► technicals + sentiment + dividend ──► caps ──► order or signal
 
-## Dashboard
-
-Served by the API at `/`. One static page, no build step, strict Content-Security-Policy.
-
-| Tab | Shows |
-|---|---|
-| Today | Equity, cash, exposure, proposals waiting for approval, alerts, desk health, scan / arm / kill switch |
-| Research | Runs, ranked candidates and a daily chart with SMAs, prior high, entry limit and invalidation |
-| Book | Positions, exit plans and orders with fills and venue confirmation |
-| LLM costs | Approximate cost and tokens per trade for each route, per-role detail, measured spend |
-| Settings | Theme, refresh, your roles and accounts, mandate limits |
-
-## Services
-
-| Service | Command | Notes |
-|---|---|---|
-| api | `harness api` | REST API and the dashboard (host port 3070) |
-| gateway | `harness gateway` | WebSocket stream (host port 3071); stateless |
-| research-worker | `harness worker research` | Runs queued research; the only service with a model key |
-| order-service | `harness worker orders` | Exactly one fenced writer; the only service that sends orders |
-| exits | `harness worker exits` | Protective exits and end-of-day marks; no model |
-| projector | `harness worker projector` | Private chart overlays from the event outbox |
-| scheduler | `harness worker scheduler` | One scan per paper account per session after the close |
-
-Three one-shot steps run first: `init` (generates the desk's own secrets), `db-roles` (creates the
-database roles) and `migrate` (schema, fixtures, bootstrap). See
-[docs/architecture.md](docs/architecture.md).
-
-## LLM cost per trade
-
-Each researched candidate goes through five model roles, and a trade costs one candidate's research
-times the candidates researched per proposed trade (3 by default). With Claude Opus 5.5 at medium
-effort ($4 / $20 per million tokens), the estimate is about **$0.65 / $2.19 / $10.62 per trade**
-(low / typical / high), or about 97K / 341K / 1.75M tokens. The `rules` route costs nothing, and
-`max_usd_per_run` (default $2.00) stops a run once it has spent that much. Estimates, not a bill:
-[docs/llm-costs.md](docs/llm-costs.md).
-
-## Alpaca paper
-
-Fill in `alpaca-keys.txt` with **paper** keys for an account nothing else trades on, start with
-`HARNESS_CONFIG=/app/config/harness.alpaca.yaml`, load bars with `harness ingest-alpaca`, then
-`harness arm ac_alpaca`. Details: [docs/alpaca.md](docs/alpaca.md).
+browser ─────► adt desk ──────► /desk and /agents: everything above, live
+```
 
 ## Documentation
 
-| | |
+| Page | Contents |
 |---|---|
-| [Quick start](docs/quickstart.md) | [Architecture](docs/architecture.md) |
-| [Deployment (home server, NAS, tunnels)](docs/deployment.md) | [Configuration](docs/configuration.md) |
-| [Alpaca paper trading](docs/alpaca.md) | [Dashboard](docs/dashboard.md) |
-| [HTTP API and stream](docs/api.md) | [LLM cost per trade](docs/llm-costs.md) |
-| [Security model](docs/security.md) | [Development and tests](docs/development.md) |
+| [Quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/) | Build, demo mode, paper keys |
+| [Configuration](https://rushabh.info/ai-trader/docs/getting-started/configuration/) | Every setting and its default |
+| [Agents](https://rushabh.info/ai-trader/docs/agents/) | News bot, autopilot, Claude's scheduled runs |
+| [Desk](https://rushabh.info/ai-trader/docs/desk/) | The screens, commands and booked-profit rules |
+| [Safety](https://rushabh.info/ai-trader/docs/safety/) | Defaults, order guard, real money |
+| [Operations](https://rushabh.info/ai-trader/docs/operations/) | Paper automation, services, troubleshooting |
+| [Reference](https://rushabh.info/ai-trader/docs/reference/cli/) | Commands, API, architecture |
 
-Where this build differs from the original design: [SPEC-GAPS.md](SPEC-GAPS.md).
+The sources are in [apps/docs/content/docs](apps/docs/content/docs).
 
-## Load test
+## Development
 
-`scripts/loadtest_gateway.py` runs a market-open reconnect storm, a hot symbol and a private-event
-canary. On a 4-vCPU build machine with one Python gateway process and synthetic quotes:
+```bash
+cargo test                                   # 55 tests
+cd apps/docs && pnpm install && pnpm dev     # the docs site
+```
 
-| Sockets | Connected | Connect p99 | Quote p99 | Private p99 | Cross-account leaks | Charts computed |
-|---|---|---|---|---|---|---|
-| 2,000 | 2,000 | 2.4 s | 214 ms | 322 ms | 0 | 15 for 6,000 subscriptions |
-| 5,000 | 5,000 | 11.8 s | 546 ms | 540 ms | 0 | 15 |
+The previous Python version is in the git history before the Rust rewrite.
 
-At 5,000 sockets the gateway slowed quotes from every 0.5 s to every 2 s to keep private traffic
-moving, as designed. This is a single-host benchmark.
+## Credits
 
-## Contributing and security
+Based on [Ap6pack/ai-day-trader-agent](https://github.com/Ap6pack/ai-day-trader-agent), rewritten in
+Rust. MIT licensed; [LICENSE](LICENSE) keeps the original copyright notice. The interface follows the
+[Ennead](https://github.com/rushabh31/ennead.ai) design system. Charts are drawn with
+[TradingView](https://www.tradingview.com/) Lightweight Charts™ (Apache 2.0).
 
-Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities
-privately as described in [SECURITY.md](SECURITY.md).
+## Disclaimer
 
-## License
-
-[MIT](LICENSE). The embedded Manrope and DM Sans fonts are under the SIL Open Font License 1.1.
+Educational software, not investment advice. Live trading has never been exercised against a real
+account.

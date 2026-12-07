@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ennead AI · Desk (UI v2 mockup, sample data)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../../static/css/ennead-tokens.css">
+  <link rel="stylesheet" href="ui-v2.css">
+</head>
+<body>
+  <!-- mock-only bar: not part of the build -->
+  <div class="mockbar">
+    <b>SAMPLE DATA</b><span>Design mockup. Every price, symbol, headline and figure on this page is illustrative.</span><span class="sep"></span>
+    <a data-set="state=active">Active</a><a data-set="state=idle">Idle demo</a>
+    <a data-set="theme=light">Light</a><a data-set="theme=dark">Dark</a>
+    <a data-set="live=">Paper look</a><a data-set="live=1">Live look</a>
+    <a href="agents.html">Agents page</a>
+  </div>
+
+  <a class="skip" href="#main">Skip to the desk</a>
+
+  <div id="desk" class="shell desk">
+    <aside class="rail">
+      <a class="brand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+      <nav aria-label="Main navigation">
+        <a class="navlink" href="desk.html" title="Desk" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
+        <a class="navlink" href="agents.html" title="Agents &amp; P&amp;L"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
+      </nav>
+      <div class="railfoot">
+        <button type="button" class="navlink" data-help-open title="Commands"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5 M12 18h7"/></svg><span class="navlabel">Commands</span><kbd>HELP</kbd></button>
+      </div>
+    </aside>
+
+    <div class="work">
+      <div class="livestrip"><b>LIVE</b> This Alpaca account trades real money.</div>
+
+      <header class="topbar">
+        <a class="mbrand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+        <div class="crumb"><span class="ws">Ennead workspace</span> <span>/</span> <b>Desk</b></div>
+        <form id="cmd-form" class="cmd">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4"/></svg>
+          <input id="cmd" autocomplete="off" spellcheck="false" aria-label="Ticker or command" placeholder="Ticker or command: AAPL, AAPL AN, BUY 10, HELP">
+          <kbd class="hide-sm">/</kbd>
+          <button class="btn btn-go" type="submit">Go</button>
+        </form>
+        <div class="top-right">
+          <span id="auto-badge" class="badge badge-ap hide-sm" data-s="active" title="The desk autopilot is running">Autopilot</span>
+          <span id="ap-badge" class="badge badge-ap hide-sm" data-s="active" title="The news bot journaled activity in the last 10 minutes">News bot</span>
+          <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
+          <span id="demo-badge" class="badge badge-demo" data-s="idle" title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
+          <span class="conn live" id="conn" title="Live stream"><i></i><b>Streaming</b></span>
+          <span class="tchip hide-sm"><b id="t-clock">10:10:58</b> ET</span>
+          <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+          <span id="user" class="muted small hide-sm">LOCAL</span>
+          <button id="logout" class="iconbtn" aria-label="Sign out" title="Sign out"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M10 16l4-4-4-4 M14 12H4"/></svg></button>
+        </div>
+      </header>
+
+      <div class="tape" id="tape" aria-label="Watchlist tape"><div class="tape-track" id="tape-track">
+        <span class="tape-item" data-sym="SPY"><b>SPY</b>580.57 <span class="up">▲ +1.63%</span></span>
+        <span class="tape-item" data-sym="QQQ"><b>QQQ</b>480.33 <span class="down">▼ -0.45%</span></span>
+        <span class="tape-item" data-sym="AAPL"><b>AAPL</b>225.63 <span class="down">▼ -0.77%</span></span>
+        <span class="tape-item" data-sym="MSFT"><b>MSFT</b>436.72 <span class="up">▲ +1.32%</span></span>
+        <span class="tape-item" data-sym="NVDA"><b>NVDA</b>120.39 <span class="down">▼ -1.31%</span></span>
+        <span class="tape-item" data-sym="TSLA"><b>TSLA</b>250.93 <span class="down">▼ -0.81%</span></span>
+        <span class="tape-item" data-sym="AMZN"><b>AMZN</b>185.22 <span class="down">▼ -0.49%</span></span>
+        <span class="tape-item" data-sym="META"><b>META</b>563.83 <span class="down">▼ -0.07%</span></span>
+      </div></div>
+
+      <main class="main main-desk" id="main" tabindex="-1">
+
+        <!-- ═══ Brief: one plain sentence about what is happening ═══ -->
+        <section class="brief" aria-label="Briefing">
+          <div class="brief-copy">
+            <div class="pills">
+              <span class="pill teal" id="brief-acct" data-s="active">Paper account</span>
+              <span class="pill vio" id="brief-acct" data-s="idle">Demo data · no broker account</span>
+              <span class="pill mint" id="brief-auto" data-s="active"><i class="dot live"></i>Autopilot · Alpaca paper orders</span>
+              <span class="pill" id="brief-auto" data-s="idle">Autopilot off</span>
+            </div>
+            <h1 data-s="active"><span id="brief-line">Autopilot is analyzing NVDA.</span><em id="brief-sub">Cycle 12 · 1 of 5 trades today.</em></h1>
+            <h1 data-s="idle"><span id="brief-line">Your agents are idle.</span><em id="brief-sub">Start the autopilot or the news bot to put them to work.</em></h1>
+            <p id="brief-last" data-s="active">Latest: <b>Autopilot</b> · 08:51 ET · SPY · AUTO BUY @ 510 conf 0.70 · MACD cross</p>
+            <p id="brief-last" data-s="idle">Latest: <b>Autopilot</b> · 08:51 ET · SPY · AUTO BUY @ 510 conf 0.70 · MACD cross</p>
+            <div class="actions">
+              <a class="btn primary" href="agents.html">See what they booked</a>
+              <a class="btn" href="#automation">Autopilot &amp; news bot</a>
+              <a class="btn" href="#trade">Order ticket</a>
+            </div>
+          </div>
+
+          <div class="crewgrid" aria-label="Agents">
+            <!-- active -->
+            <a class="crewcell act a-autopilot" href="#automation" data-auto="pilot" data-s="active" style="text-decoration:none">
+              <span class="ag lg act" data-g="autopilot"></span>
+              <span class="body">
+                <span class="who"><b>Autopilot</b><span class="pill mint">Running</span></span>
+                <small>Technical + Jev sentiment + dividend, every 5 min</small>
+                <span class="say" style="display:block">Analyzing NVDA · cycle 12</span>
+                <span class="hbar"><i style="width:20%;background:rgba(var(--ink),.45)"></i></span>
+                <small style="margin-top:6px">1 of 5 trades today · min confidence 60% · cooldown 30m</small>
+              </span>
+            </a>
+            <a class="crewcell a-newsbot" href="#automation" data-auto="bot" data-s="active" style="text-decoration:none">
+              <span class="ag lg" data-g="newsbot"></span>
+              <span class="body">
+                <span class="who"><b>News bot</b><span class="pill bad">Paused</span></span>
+                <small>Judges headlines with Jev · Alpaca paper orders</small>
+                <span class="say" style="display:block">3 signals today · last activity 4m ago</span>
+                <span class="hbar"><i style="width:0%"></i></span>
+                <small style="margin-top:6px">0 of 5 trades today</small>
+              </span>
+            </a>
+            <!-- idle demo -->
+            <a class="crewcell a-autopilot" href="#automation" data-auto="pilot" data-s="idle" style="text-decoration:none">
+              <span class="ag lg" data-g="autopilot"></span>
+              <span class="body">
+                <span class="who"><b>Autopilot</b><span class="pill">Off</span></span>
+                <small>Technical + Jev sentiment + dividend, on a timer</small>
+                <span class="say" style="display:block">Not running. Set it up below.</span>
+              </span>
+            </a>
+            <a class="crewcell a-newsbot" href="#automation" data-auto="bot" data-s="idle" style="text-decoration:none">
+              <span class="ag lg" data-g="newsbot"></span>
+              <span class="body">
+                <span class="who"><b>News bot</b><span class="pill">Not run by the desk</span></span>
+                <small>Judges headlines with Jev · signals only</small>
+                <span class="say" style="display:block">0 signals today · no activity yet</span>
+              </span>
+            </a>
+          </div>
+          <div class="quad quad4" id="acct-strip">
+            <div class="acct-on"><small>Equity</small><b id="t-equity">$25,884.60</b></div>
+            <div class="acct-on"><small>Day P&amp;L</small><b id="t-daypl"><span class="up">+$118.15 (+0.46%)</span></b></div>
+            <div class="acct-on"><small>Buying power</small><b id="t-bp">$51,402.11</b></div>
+            <div class="acct-off"><small>Account</small><b id="acct-note">Demo mode</b></div>
+            <div><small id="t-mkt-label">Market · closes in</small><b id="t-mkt"><span class="up">Open · 5h49m</span></b></div>
+          </div>
+        </section>
+
+        <!-- phone only: jump pills -->
+        <nav class="jump tabs" aria-label="Jump to">
+          <a class="tab" href="#chart-card">Chart</a><a class="tab" href="#signal">Signal</a><a class="tab" href="#trade">Ticket</a><a class="tab" href="#watch">Watchlist</a><a class="tab" href="#activity">Activity</a><a class="tab" href="#positions">Positions</a><a class="tab" href="#automation">Agents</a><a class="tab" href="#news-card">News</a>
+        </nav>
+
+        <div class="deskgrid">
+          <!-- ═══ main column ═══ -->
+          <div class="deskcol">
+
+            <section class="panel p-chart" id="chart-card">
+              <div class="runhead ph-quote">
+                <div class="inst">
+                  <div class="q-sym" id="q-sym">SPY</div>
+                  <div class="q-last up" id="q-last">580.57</div>
+                  <div class="q-chg" id="q-chg"><span class="up">+9.30 (+1.63%)</span></div>
+                </div>
+                <div class="q-grid">
+                  <span>Bid <b id="q-bid">580.51 ×1.4K</b></span><span>Ask <b id="q-ask">580.63 ×1.5K</b></span>
+                  <span>Open <b id="q-open">570.65</b></span><span>High <b id="q-high">581.02</b></span>
+                  <span>Low <b id="q-low">570.65</b></span><span>Volume <b id="q-vol">7.39M</b></span>
+                </div>
+              </div>
+              <div class="ph-tools">
+                <div class="seg" id="tf-seg" title="Chart timeframe">
+                  <button data-tf="1Min">1M</button><button data-tf="5Min" class="on">5M</button><button data-tf="15Min">15M</button><button data-tf="1Hour">1H</button><button data-tf="1Day">1D</button>
+                </div>
+                <div class="tabs" id="ind-seg">
+                  <button data-ind="sma" class="on">SMA20</button>
+                  <button data-ind="ema" class="on">EMA9</button>
+                  <button data-ind="vwap">VWAP</button>
+                  <button data-ind="levels" class="on" title="Bot entry / stop / target levels">Levels</button>
+                </div>
+                <span class="grow"></span>
+                <button class="btn btn-amber" id="analyze-btn" title="Technical (RSI, MACD, moving averages) + Jev sentiment + dividend, with size, stop/target and risk">Analyze</button>
+                <button class="btn" id="judge-btn" title="Jev judges this symbol's recent headlines with the news bot's rules">Judge</button>
+              </div>
+              <div class="chart-wrap">
+                <div id="chart"></div>
+                <div class="chart-legend" id="chart-legend"><span>SPY · 5M · SIMULATED</span><span>O <b>580.36</b></span><span>H <b>581.72</b></span><span>L <b>578.71</b></span><span>C <b class="up">580.57</b></span><span>V <b>176.8K</b></span></div>
+                <div class="chart-msg" id="chart-msg" hidden></div>
+              </div>
+              <div class="caption" id="chart-caption" data-s="active">
+                <span class="ag" data-g="autopilot"></span>
+                <div><span class="who">Autopilot</span><time>08:51 ET</time><span class="ev-tag">CALL</span>
+                  <p>AUTO BUY @ 510 conf 0.70 · MACD cross</p></div>
+              </div>
+              <div class="caption" id="chart-caption" data-s="idle">
+                <span class="ag" data-g="autopilot"></span>
+                <div><span class="who">Autopilot</span><time>08:51 ET</time><span class="ev-tag">CALL</span>
+                  <p>AUTO BUY @ 510 conf 0.70 · MACD cross</p></div>
+              </div>
+            </section>
+
+            <div class="pair">
+              <section class="panel p-signal" id="signal">
+                <div class="ph"><h2>Agent signal</h2><span class="grow"></span><span class="ph-sub" id="sig-time" data-s="active">Autopilot @ 08:51:12 ET</span></div>
+                <div class="pb" id="signal-body">
+                  <div class="empty" data-s="idle">No call on this symbol yet. Press Analyze (<kbd>SYM AN</kbd>) for technical + sentiment + dividend with size, stop/target and risk, or Judge (<kbd>SYM JG</kbd>) for the news bot's headline call.</div>
+                  <div class="sig" data-s="active">
+                    <div class="sig-call">
+                      <div class="sig-rec BUY">Buy 12 SPY</div>
+                      <div class="sig-meta">Confidence <b>70%</b> · <b class="up">2</b> confirming · <b class="down">0</b> conflicting</div>
+                      <div class="meter"><i style="width:70%"></i></div>
+                      <div class="sig-reason">MACD crossed above its signal line with RSI at 54; price is above the 20-bar average.</div>
+                      <div class="sig-meta muted">Sized on Alpaca $25,884.60</div>
+                    </div>
+                    <div class="quad" style="margin:0">
+                      <div><small>Entry</small><b>580.57</b></div>
+                      <div><small>Risk : reward</small><b>1 : 1.75</b></div>
+                      <div><small>Stop</small><b class="down">578.17</b></div>
+                      <div><small>Target</small><b class="up">584.77</b></div>
+                    </div>
+                    <div>
+                      <div class="rr" role="img" aria-label="Risk $28.80 against reward $50.40"><i class="risk" style="flex:28.8"></i><i class="reward" style="flex:50.4"></i></div>
+                      <div class="rrcap"><span>Risk $28.80</span><span>Reward $50.40</span></div>
+                    </div>
+                    <div class="strats">
+                      <div class="strat BUY primary"><div class="strat-h"><b>TECHNICAL</b><span class="up">BUY</span><div class="meter"><i style="width:72%"></i></div><span class="muted">72%</span></div><div class="strat-r">MACD bullish cross, RSI 54</div></div>
+                      <div class="strat BUY"><div class="strat-h"><b>SENTIMENT</b><span class="up">BUY</span><div class="meter"><i style="width:61%"></i></div><span class="muted">61%</span></div><div class="strat-r">Jev reads recent headlines as mildly positive</div></div>
+                      <div class="strat HOLD"><div class="strat-h"><b>DIVIDEND</b><span class="muted">HOLD</span><div class="meter"><i style="width:20%"></i></div><span class="muted">20%</span></div><div class="strat-r">No ex-dividend date inside the window</div></div>
+                    </div>
+                    <div class="kv">
+                      <span>Position value</span><b>$6,966.84</b>
+                      <span>Risk</span><b>$28.80 · 0.1%</b>
+                      <span>RSI</span><b>54.2</b>
+                      <span>MACD</span><b>0.412</b>
+                      <span>SMA20</span><b>578.90</b>
+                      <span>EMA20</span><b>579.14</b>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel p-feed" id="activity">
+                <div class="ph"><h2>Agent activity</h2><span class="live-dot" title="Live"></span><span class="grow"></span>
+                  <div class="seg seg-sm" id="feed-filter">
+                    <button data-f="all" class="on">All</button>
+                    <button data-f="signal">Signals</button>
+                    <button data-f="order">Orders</button>
+                    <button data-f="system">System</button>
+                  </div>
+                </div>
+                <div class="pb scroll" id="feed">
+                  <div class="ev lv-info" data-s="active"><span class="ag xs" data-g="other" style="--c:var(--dim)"></span><span class="ev-t">10:10:41</span><span class="ev-m"><span class="ev-s" data-sym="NVDA">NVDA</span><span class="ev-tag">SCAN</span>Analyzing NVDA</span></div>
+                  <div class="ev lv-info" data-s="active"><span class="ag xs" data-g="other"></span><span class="ev-t">09:58:03</span><span class="ev-m"><span class="ev-s" data-sym="MSFT">MSFT</span><span class="ev-tag">ORDER</span>Order submitted · buy 4 MSFT · paper</span></div>
+                  <div class="ev lv-warning" data-s="active"><span class="ag xs" data-g="newsbot"></span><span class="ev-t">09:41:27</span><span class="ev-m"><span class="ev-s" data-sym="TSLA">TSLA</span><span class="ev-tag">PASS</span>Headline below the materiality threshold</span></div>
+                  <div class="ev lv-info"><span class="ag xs" data-g="autopilot"></span><span class="ev-t">08:51:12</span><span class="ev-m"><span class="ev-s" data-sym="SPY">SPY</span><span class="ev-tag">CALL</span>AUTO BUY @ 510 conf 0.70 · MACD cross</span></div>
+                  <div class="ev lv-info"><span class="ag xs" data-g="claude"></span><span class="ev-t">07:31:12</span><span class="ev-m"><span class="ev-s" data-sym="SPY">SPY</span><span class="ev-tag">CALL</span>CLAUDE PASS @ 510 conf 0.70 · Range too tight; waiting</span></div>
+                  <div class="ev lv-info"><span class="ag xs" data-g="newsbot"></span><span class="ev-t">05:41:12</span><span class="ev-m"><span class="ev-s" data-sym="SPY">SPY</span><span class="ev-tag">CALL</span>BOT BUY @ 510 conf 0.70 · guidance raised</span></div>
+                </div>
+              </section>
+            </div>
+
+            <div class="book">
+              <section class="panel p-pos" id="positions">
+                <div class="ph"><h2>Positions</h2>
+                  <select id="pos-src" class="ph-select" title="Alpaca account or a local portfolio"><option value="alpaca">Alpaca paper</option><option>default</option></select>
+                  <button class="btn btn-ghost btn-xs" id="pf-new" type="button" title="Create a local paper portfolio">+ Portfolio</button>
+                  <span class="grow"></span><span class="ph-sub" id="pos-upl" data-s="active">Unrealized <span class="up">+$31.90</span></span></div>
+                <div class="scroll">
+                  <table class="tbl tbl-stack tbl-pos">
+                    <thead><tr><th>Symbol</th><th class="r">Qty</th><th class="r">Avg</th><th class="r">Last</th><th class="r">Unrealized</th><th class="r">%</th></tr></thead>
+                    <tbody id="pos-body">
+                      <tr data-s="idle"><td colspan="6" class="empty">Demo mode</td></tr>
+                      <tr data-s="active"><td>MSFT</td><td class="r">4</td><td class="r">431.20</td><td class="r">436.72</td><td class="r up">+$22.08</td><td class="r up">+1.28%</td></tr>
+                      <tr data-s="active"><td>SPY</td><td class="r">10</td><td class="r">579.59</td><td class="r">580.57</td><td class="r up">+$9.82</td><td class="r up">+0.17%</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="panel p-orders" id="orders">
+                <div class="ph"><h2>Orders</h2><span class="ph-sub" id="blotter-sub">Alpaca paper</span></div>
+                <div class="scroll">
+                  <table class="tbl tbl-stack tbl-orders">
+                    <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th class="r">Qty</th><th class="r">Filled</th><th class="r">Price</th><th>Status</th><th></th></tr></thead>
+                    <tbody id="orders-body">
+                      <tr data-s="idle"><td colspan="8" class="empty">Demo mode</td></tr>
+                      <tr data-s="active"><td class="muted">10:02:44</td><td>NVDA</td><td class="side-buy">BUY</td><td class="r">8</td><td class="r">0</td><td class="r">120.10</td><td><span class="st st-new">NEW</span></td><td class="r"><span class="cancel" data-id="x" title="Cancel">✕</span></td></tr>
+                      <tr data-s="active"><td class="muted">09:58:03</td><td>MSFT</td><td class="side-buy">BUY</td><td class="r">4</td><td class="r">4</td><td class="r">431.20</td><td><span class="st st-filled">FILLED</span></td><td class="r"></td></tr>
+                      <tr data-s="active"><td class="muted">09:35:10</td><td>SPY</td><td class="side-sell">SELL</td><td class="r">5</td><td class="r">5</td><td class="r">509.83</td><td><span class="st st-filled">FILLED</span></td><td class="r"></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ═══ side column ═══ -->
+          <div class="deskcol">
+
+            <section class="panel p-watch" id="watch">
+              <div class="ph"><h2>Watchlist</h2><span class="ph-sub" id="watch-count">8 symbols</span><span class="grow"></span>
+                <form id="watch-add" class="ph-form"><input id="watch-input" placeholder="+ Add symbol" maxlength="10" spellcheck="false" aria-label="Add a symbol to the watchlist"></form>
+              </div>
+              <div class="scroll">
+                <table class="tbl tbl-watch">
+                  <thead><tr><th>Symbol</th><th class="r">Last</th><th class="r">Chg</th><th class="r">% Chg</th><th class="r">Vol</th><th></th></tr></thead>
+                  <tbody id="watch-body">
+                    <tr data-sym="SPY" class="sel"><td>SPY</td><td class="r cell-last up">580.57</td><td class="r cell-chg up">+9.30</td><td class="r"><span class="pill cell-pct up">+1.63%</span></td><td class="r cell-vol muted">7.39M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="QQQ"><td>QQQ</td><td class="r cell-last down">480.33</td><td class="r cell-chg down">-2.19</td><td class="r"><span class="pill cell-pct down">-0.45%</span></td><td class="r cell-vol muted">23.70M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="AAPL"><td>AAPL</td><td class="r cell-last down">225.63</td><td class="r cell-chg down">-1.76</td><td class="r"><span class="pill cell-pct down">-0.77%</span></td><td class="r cell-vol muted">9.42M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="MSFT"><td>MSFT</td><td class="r cell-last up">436.72</td><td class="r cell-chg up">+5.71</td><td class="r"><span class="pill cell-pct up">+1.32%</span></td><td class="r cell-vol muted">26.36M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="NVDA"><td>NVDA</td><td class="r cell-last down">120.39</td><td class="r cell-chg down">-1.60</td><td class="r"><span class="pill cell-pct down">-1.31%</span></td><td class="r cell-vol muted">10.94M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="TSLA"><td>TSLA</td><td class="r cell-last down">250.93</td><td class="r cell-chg down">-2.05</td><td class="r"><span class="pill cell-pct down">-0.81%</span></td><td class="r cell-vol muted">4.33M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="AMZN"><td>AMZN</td><td class="r cell-last down">185.22</td><td class="r cell-chg down">-0.91</td><td class="r"><span class="pill cell-pct down">-0.49%</span></td><td class="r cell-vol muted">28.90M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                    <tr data-sym="META"><td>META</td><td class="r cell-last down">563.83</td><td class="r cell-chg down">-0.40</td><td class="r"><span class="pill cell-pct down">-0.07%</span></td><td class="r cell-vol muted">17.15M</td><td class="r"><span class="x" title="Remove">✕</span></td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel p-ticket" id="trade">
+              <div class="ph"><h2>Order ticket</h2><span class="grow"></span><span class="pill" id="tk-sub">Paper · market · day</span></div>
+              <form class="pb ticket" id="ticket">
+                <div class="side-toggle">
+                  <button type="button" data-side="BUY" class="on buy">Buy</button>
+                  <button type="button" data-side="SELL" class="sell">Sell</button>
+                </div>
+                <label>Symbol <input id="tk-sym" maxlength="10" spellcheck="false" required value="SPY"></label>
+                <label>Quantity <input id="tk-qty" type="number" min="1" step="1" value="10" required></label>
+                <label class="wide">Route to <select id="tk-dest"><option value="alpaca">Alpaca paper account</option></select></label>
+                <div class="tk-est"><span>Estimated cost</span><b id="tk-est">$5,805.70 @ 580.57</b></div>
+                <button class="btn btn-buy" id="tk-submit" type="submit">Send buy</button>
+                <div class="tk-msg" id="tk-msg"></div>
+              </form>
+            </section>
+
+            <section class="panel p-auto" id="automation">
+              <div class="ph"><h2>Automation</h2><span class="grow"></span>
+                <span class="state" id="pilot-state" data-s="idle">Off</span>
+                <span class="state" id="pilot-state" data-s="active"><span class="up">Running · paper</span></span>
+                <span class="state" id="ap-state" hidden>—</span>
+              </div>
+              <div class="sect">
+                <div class="tabs" id="auto-tabs">
+                  <button data-tab="pilot" class="on"><span class="ag xs" data-g="autopilot"></span>Autopilot</button>
+                  <button data-tab="bot"><span class="ag xs" data-g="newsbot"></span>News bot</button>
+                </div>
+              </div>
+              <form class="pb auto" id="pilot-form">
+                <label class="wide">Symbols <input id="pilot-syms" spellcheck="false" placeholder="AUTO = today's in-play stocks, or NVDA,TSLA"></label>
+                <label>Every
+                  <select id="pilot-interval"><option value="300" selected>5 min</option></select>
+                </label>
+                <label>Portfolio <select id="pilot-portfolio"><option value="default">default</option></select></label>
+                <label class="wide">Mode
+                  <select id="pilot-mode">
+                    <option value="signals">Signals only: analyze, don't trade</option>
+                    <option value="record">Record trades in the local portfolio</option>
+                    <option value="paper">Send Alpaca paper orders</option>
+                  </select>
+                </label>
+                <div class="ap-status wide" id="pilot-status" data-s="idle">Analyzes each symbol on a timer (technical + Jev sentiment + dividend) and streams every step to Activity.<br>Min confidence <b>60%</b> · <b>0/5</b> trades today · cooldown 30m</div>
+                <div class="ap-status wide" id="pilot-status" data-s="active">Cycle <b>12</b> · analyzing <b>NVDA</b> · <b>Alpaca paper orders</b><br>Min confidence <b>60%</b> · <b>1/5</b> trades today · cooldown 30m</div>
+                <button class="btn btn-amber wide" id="pilot-toggle" type="submit" data-s="idle">Start autopilot</button>
+                <button class="btn btn-stop wide" id="pilot-toggle" type="submit" data-s="active">Stop autopilot</button>
+              </form>
+              <div class="pb auto" id="ap-status" hidden></div>
+            </section>
+
+            <section class="panel p-news" id="news-card">
+              <div class="ph"><h2>News</h2><span class="ph-sub" id="news-sym">SPY</span></div>
+              <div class="scroll" id="news">
+                <div class="empty" data-s="idle">No news for SPY in the last 24h.</div>
+                <div class="news-item" data-s="active"><a href="#">Sample headline: index funds open higher as rate expectations ease</a><div class="news-meta"><b>Sample wire</b> · 12m ago · SPY QQQ</div></div>
+                <div class="news-item" data-s="active"><a href="#">Sample headline: large-cap technology leads the morning session</a><div class="news-meta"><b>Sample wire</b> · 41m ago · SPY MSFT</div></div>
+                <div class="news-item" data-s="active"><a href="#">Sample headline: volume runs above the 20-day average into the open</a><div class="news-meta"><b>Sample wire</b> · 1h ago · SPY</div></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <nav class="bottomnav" aria-label="Quick navigation">
+        <a href="desk.html" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg>Desk</a>
+        <a href="agents.html"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg>Agents &amp; P&amp;L</a>
+        <a href="#trade"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v13 M4 14l3 3 3-3 M17 20V7 M14 10l3-3 3 3"/></svg>Ticket</a>
+      </nav>
+    </div>
+  </div>
+
+  <script src="../../../static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
+  <script src="mock.js"></script>
+</body>
+</html>

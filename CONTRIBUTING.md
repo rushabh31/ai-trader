@@ -1,23 +1,36 @@
-# Contributing
+# Contributing to AI Day Trader Agent
 
-Thanks for helping. A few ground rules keep the desk safe:
+Thank you for your interest in contributing!
 
-- **Paper first.** Changes must not enable live trading, add a way to arm a live account, or let a
-  model set prices, sizes or limits.
-- **No secrets in code, tests or logs.** Read keys from `*_FILE` paths or the environment.
-- **Tests with every change.** `python -m pytest` must pass against a disposable database (see
-  [docs/development.md](docs/development.md)). Money paths (risk, dispatcher, journal,
-  reconciliation) need a test for the failure case, not just the happy path.
-- **Keep services independent.** A new feature belongs to one service; shared code goes in
-  `harness.common` or `harness.contracts`.
+## How to Contribute
 
-## Workflow
+- Fork the repository and create your branch from `main`.
+- Make your changes with clear, descriptive commit messages.
+- Ensure your code is clean and follows Rust best practices (`cargo fmt`, `cargo clippy`, `cargo test`).
+- Submit a pull request with a clear description of your changes.
 
-1. Open an issue first for anything larger than a fix, so we can agree on the shape.
-2. Branch from `main`, keep commits focused, and describe the before and after in the pull request.
-3. Update the docs in `docs/` when behaviour or configuration changes.
+## Code Style
 
-## Style
+- Format with `cargo fmt`.
+- Add doc comments where helpful.
+- Keep code modular and readable.
 
-Python 3.11+, type hints, small functions, plain names. The dashboard is one dependency-free HTML
-file; keep it that way unless there is a strong reason.
+## Issues
+
+- If you find a bug or have a feature request, open an issue on GitHub.
+- Please provide as much detail as possible, including steps to reproduce or a clear description of the feature.
+
+## Pull Requests
+
+- Test your code before submitting.
+- Reference related issues in your pull request description, if applicable.
+- Be open to feedback and code review.
+
+## Community
+
+- Be respectful and constructive in all interactions.
+- All contributions are welcome, from code to documentation to suggestions.
+
+---
+
+By contributing, you agree that your contributions will be licensed under the MIT License.

@@ -87,9 +87,32 @@ pub fn load_env() {
     }
 }
 
-/// A trimmed, non-empty environment value.
+/// A trimmed, non-empty environment value. When `NAME` is unset or empty, falls back to
+/// the trimmed contents of the file named by `NAME_FILE` (Docker secrets, for example
+/// `ADT_MASTER_KEY_FILE=/run/secrets/adt_master_key`). A non-empty `NAME` always wins.
 pub fn secret(name: &str) -> Option<String> {
-    std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    secret_with(name, |k| std::env::var(k).ok(), |p| std::fs::read_to_string(p).ok())
+}
+
+/// `secret` over injected lookups, so the fallback is testable without touching process env.
+fn secret_with(
+    name: &str,
+    var: impl Fn(&str) -> Option<String>,
+    read_file: impl Fn(&Path) -> Option<String>,
+) -> Option<String> {
+    let clean = |v: String| Some(v.trim().to_string()).filter(|v| !v.is_empty());
+    if let Some(v) = var(name).and_then(clean) {
+        return Some(v);
+    }
+    let file = var(&format!("{name}_FILE")).and_then(clean)?;
+    match read_file(Path::new(&file)) {
+        Some(text) => clean(text),
+        None => {
+            // The path only, never the contents.
+            tracing::warn!("{name}_FILE points at {file:?}, which cannot be read");
+            None
+        }
+    }
 }
 
 pub fn env_str(name: &str, default: &str) -> String {
@@ -235,6 +258,40 @@ mod tests {
         assert_eq!(v["D"], "val");
         assert_eq!(v["E"], "");
         assert!(!v.contains_key("noequals"));
+    }
+
+    #[test]
+    fn secret_falls_back_to_name_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let key_file = dir.path().join("adt_master_key");
+        std::fs::write(&key_file, "  from-file-value\n").unwrap();
+        let file_str = key_file.to_string_lossy().to_string();
+        let read = |p: &Path| std::fs::read_to_string(p).ok();
+
+        // Only NAME_FILE set: the trimmed file contents.
+        let env: HashMap<String, String> = [("ADT_TEST_SECRET_FILE".to_string(), file_str.clone())].into();
+        assert_eq!(secret_with("ADT_TEST_SECRET", |k| env.get(k).cloned(), read).as_deref(), Some("from-file-value"));
+
+        // A non-empty NAME wins over the file.
+        let mut env2 = env.clone();
+        env2.insert("ADT_TEST_SECRET".into(), " direct ".into());
+        assert_eq!(secret_with("ADT_TEST_SECRET", |k| env2.get(k).cloned(), read).as_deref(), Some("direct"));
+
+        // An empty NAME still falls back.
+        let mut env3 = env.clone();
+        env3.insert("ADT_TEST_SECRET".into(), "   ".into());
+        assert_eq!(secret_with("ADT_TEST_SECRET", |k| env3.get(k).cloned(), read).as_deref(), Some("from-file-value"));
+
+        // Missing file, empty file, or neither set: None.
+        let missing: HashMap<String, String> =
+            [("ADT_TEST_SECRET_FILE".to_string(), dir.path().join("nope").to_string_lossy().to_string())].into();
+        assert_eq!(secret_with("ADT_TEST_SECRET", |k| missing.get(k).cloned(), read), None);
+        let empty_file = dir.path().join("empty");
+        std::fs::write(&empty_file, "\n").unwrap();
+        let empty: HashMap<String, String> =
+            [("ADT_TEST_SECRET_FILE".to_string(), empty_file.to_string_lossy().to_string())].into();
+        assert_eq!(secret_with("ADT_TEST_SECRET", |k| empty.get(k).cloned(), read), None);
+        assert_eq!(secret_with("ADT_TEST_SECRET", |_| None, read), None);
     }
 
     #[test]

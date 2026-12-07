@@ -81,6 +81,18 @@ pub fn alpaca(method: Method, url: &str) -> RequestBuilder {
         .header("APCA-API-SECRET-KEY", alpaca_secret().unwrap_or_default())
 }
 
+/// A request with an explicit user's Alpaca key headers (per-user trading and data calls).
+/// Takes the keys by reference, not `Option`: a non-owner account without keys must never
+/// fall back to the env keys, so "no keys" is handled by the caller refusing the call.
+/// The env account keeps using `alpaca()`.
+#[allow(dead_code)] // Phase 0 contract, used by workstream B
+pub fn alpaca_with(keys: &crate::alpaca::AlpacaKeys, method: Method, url: &str) -> RequestBuilder {
+    client()
+        .request(method, url)
+        .header("APCA-API-KEY-ID", keys.key_id.as_str())
+        .header("APCA-API-SECRET-KEY", keys.secret.as_str())
+}
+
 pub fn status_of(err: &anyhow::Error) -> Option<u16> {
     err.downcast_ref::<HttpError>().map(|e| e.status)
 }

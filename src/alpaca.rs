@@ -58,10 +58,16 @@ pub fn live_opt_in() -> bool {
     secret("ALPACA_LIVE_TRADING").map(|v| v.to_lowercase() == "true").unwrap_or(false)
 }
 
-/// "paper" or "live" (real money). Errors for anything else.
+/// "paper" or "live" (real money) for the env account. Errors for anything else.
 pub fn account_mode() -> Result<&'static str, AccountError> {
-    let base = trading_base_url();
-    let parsed = url::Url::parse(&base).ok();
+    resolve_mode(&trading_base_url(), live_opt_in())
+}
+
+/// The body of the old `account_mode()`, unchanged, with the base URL and the live opt-in
+/// passed in so a per-user account resolves through exactly the same gate.
+pub fn resolve_mode(base_url: &str, live_opt_in: bool) -> Result<&'static str, AccountError> {
+    let base = base_url;
+    let parsed = url::Url::parse(base).ok();
     let (scheme, host, port) = parsed
         .as_ref()
         .map(|u| (u.scheme().to_string(), u.host_str().unwrap_or("").to_string(), u.port()))
@@ -70,7 +76,7 @@ pub fn account_mode() -> Result<&'static str, AccountError> {
         return Ok("paper");
     }
     if scheme == "https" && host == LIVE_HOST && port.is_none() {
-        if live_opt_in() {
+        if live_opt_in {
             return Ok("live");
         }
         return Err(AccountError(format!(
@@ -132,6 +138,31 @@ impl LiveLimits {
             max_daily_loss_usd: env_f64("ALPACA_LIVE_MAX_DAILY_LOSS_USD", 200.0),
         }
     }
+
+    /// The env values are ceilings; a user may only tighten them. Minimum per field;
+    /// `None` (or a non-finite / negative value) keeps the server value.
+    pub fn tightened(&self, user: &UserLiveLimits) -> LiveLimits {
+        let min_f = |server: f64, u: Option<f64>| match u {
+            Some(v) if v.is_finite() && v >= 0.0 => server.min(v),
+            _ => server,
+        };
+        LiveLimits {
+            max_order_usd: min_f(self.max_order_usd, user.max_order_usd),
+            max_orders_per_day: match user.max_orders_per_day {
+                Some(v) if v >= 0 => self.max_orders_per_day.min(v),
+                _ => self.max_orders_per_day,
+            },
+            max_daily_loss_usd: min_f(self.max_daily_loss_usd, user.max_daily_loss_usd),
+        }
+    }
+}
+
+/// A user's own live limits (`trading_settings`); `None` = use the server ceiling.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct UserLiveLimits {
+    pub max_order_usd: Option<f64>,
+    pub max_orders_per_day: Option<i64>,
+    pub max_daily_loss_usd: Option<f64>,
 }
 
 pub fn market_day_start(now: DateTime<Utc>) -> String {
@@ -452,6 +483,42 @@ pub trait Broker: Send + Sync {
     async fn owned_qty(&self, prefix: &str, symbol: &str) -> Result<f64>;
     fn require_mode(&self, expected: &str, who: &str) -> Result<()>;
     fn max_live_qty(&self, price: f64) -> i64;
+
+    // --- multi-user additions (design 6.3). Defaults fail closed so every implementor
+    // compiles unchanged; real brokers override them.
+
+    /// Credentials are present.
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    fn configured(&self) -> bool {
+        false
+    }
+    /// "paper" | "live" | None (unusable account: fails closed).
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    fn mode(&self) -> Option<&'static str> {
+        None
+    }
+    /// The effective live limits for this account (server ceilings, tightened per user).
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    fn live_limits(&self) -> LiveLimits {
+        LiveLimits::from_env()
+    }
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    async fn orders(&self, _limit: i64, _status: &str, _after: Option<&str>, _nested: bool) -> Result<Vec<Value>> {
+        bail!("this broker does not list orders")
+    }
+    /// Every closed order since `since` (the paging loop now in desk::fetch_alpaca_fills).
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    async fn closed_orders_since(&self, _since: DateTime<Utc>) -> Result<Vec<Value>> {
+        bail!("this broker does not list closed orders")
+    }
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    async fn get_order(&self, _id: &str) -> Result<Value> {
+        bail!("this broker does not look up orders")
+    }
+    #[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+    async fn cancel_order(&self, _id: &str) -> Result<()> {
+        bail!("this broker does not cancel orders")
+    }
 }
 
 pub struct Alpaca;
@@ -490,6 +557,226 @@ impl Broker for Alpaca {
     }
     fn max_live_qty(&self, price: f64) -> i64 {
         max_live_qty(price, &LiveLimits::from_env())
+    }
+    fn configured(&self) -> bool {
+        http::alpaca_configured()
+    }
+    fn mode(&self) -> Option<&'static str> {
+        mode_or_none()
+    }
+    fn live_limits(&self) -> LiveLimits {
+        LiveLimits::from_env()
+    }
+    async fn orders(&self, limit: i64, status: &str, after: Option<&str>, nested: bool) -> Result<Vec<Value>> {
+        orders(limit, status, after, nested).await
+    }
+    // closed_orders_since: workstream B moves the paging loop from desk::fetch_alpaca_fills here.
+    async fn get_order(&self, id: &str) -> Result<Value> {
+        get_order(id).await
+    }
+    async fn cancel_order(&self, id: &str) -> Result<()> {
+        cancel_order(id).await
+    }
+}
+
+// --- per-user accounts (design 6.3, Amendment 2) ----------------------------------------
+//
+// Owner: workstream B. Phase 0 lands the types and signatures. The env account is real
+// (it delegates to `Alpaca`); a per-user account is unconfigured and refuses everything
+// until B implements it.
+
+/// Which Alpaca host a per-user account trades on. The host comes only from this enum,
+/// never from user input (D18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlpacaEnv {
+    Paper,
+    Live,
+}
+
+#[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+impl AlpacaEnv {
+    pub fn base_url(self) -> &'static str {
+        match self {
+            AlpacaEnv::Paper => DEFAULT_TRADING_URL,
+            AlpacaEnv::Live => LIVE_TRADING_URL,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AlpacaEnv::Paper => "paper",
+            AlpacaEnv::Live => "live",
+        }
+    }
+    pub fn parse(s: &str) -> Option<AlpacaEnv> {
+        match s {
+            "paper" => Some(AlpacaEnv::Paper),
+            "live" => Some(AlpacaEnv::Live),
+            _ => None,
+        }
+    }
+}
+
+/// One user's Alpaca key pair. Both halves are zeroized on drop; `Debug` prints nothing secret.
+#[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+#[derive(Clone)]
+pub struct AlpacaKeys {
+    pub key_id: zeroize::Zeroizing<String>,
+    pub secret: zeroize::Zeroizing<String>,
+}
+
+impl std::fmt::Debug for AlpacaKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AlpacaKeys(<redacted>)")
+    }
+}
+
+enum AccountKind {
+    /// Today's behaviour exactly: env keys, ALPACA_TRADING_BASE_URL, ALPACA_LIVE_TRADING.
+    Env,
+    User {
+        keys: Option<AlpacaKeys>,
+        env: AlpacaEnv,
+        /// The resolved live opt-in: server switch AND a verified live connection.
+        live_opt_in: bool,
+        limits: LiveLimits,
+    },
+}
+
+/// One Alpaca account: credentials, a fixed host, the live opt-in and the limits. Implements Broker.
+pub struct AlpacaAccount {
+    kind: AccountKind,
+}
+
+impl std::fmt::Debug for AlpacaAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.kind {
+            AccountKind::Env => f.write_str("AlpacaAccount(env)"),
+            AccountKind::User { keys, env, live_opt_in, .. } => f
+                .debug_struct("AlpacaAccount")
+                .field("env", env)
+                .field("configured", &keys.is_some())
+                .field("live_opt_in", live_opt_in)
+                .finish(),
+        }
+    }
+}
+
+#[allow(dead_code)] // Phase 0 contract, used by workstreams B and C
+impl AlpacaAccount {
+    /// Today's behaviour exactly; used by the owner, the CLI and the news bot.
+    pub fn from_env() -> Self {
+        AlpacaAccount { kind: AccountKind::Env }
+    }
+
+    /// A non-owner's account. Live only when ALL hold: the server switch
+    /// (`alpaca::live_opt_in()`), `env == Live` (the user chose live), and
+    /// `live_verified` (a verified `alpaca/live` connection supplied `keys`).
+    /// Limits are `LiveLimits::from_env().tightened(&limits)`.
+    pub fn for_user(keys: Option<AlpacaKeys>, env: AlpacaEnv, live_verified: bool, limits: UserLiveLimits) -> Self {
+        Self::with_parts(keys, env, live_verified, live_opt_in(), &LiveLimits::from_env(), &limits)
+    }
+
+    /// `for_user` with the server switch and ceilings injected (tests; no env read).
+    pub fn with_parts(
+        keys: Option<AlpacaKeys>,
+        env: AlpacaEnv,
+        live_verified: bool,
+        server_live_switch: bool,
+        server_limits: &LiveLimits,
+        user_limits: &UserLiveLimits,
+    ) -> Self {
+        let live_opt_in = server_live_switch && live_verified && env == AlpacaEnv::Live && keys.is_some();
+        AlpacaAccount {
+            kind: AccountKind::User { keys, env, live_opt_in, limits: server_limits.tightened(user_limits) },
+        }
+    }
+
+    pub fn is_env(&self) -> bool {
+        matches!(self.kind, AccountKind::Env)
+    }
+
+    /// GET /v2/account on this account's host; used before saving keys.
+    pub async fn verify(&self) -> Result<()> {
+        match &self.kind {
+            AccountKind::Env => account().await.map(|_| ()),
+            AccountKind::User { .. } => Err(not_yet()),
+        }
+    }
+}
+
+fn not_yet() -> anyhow::Error {
+    AccountError("per-user Alpaca accounts are not implemented yet (workstream B)".into()).into()
+}
+
+#[async_trait]
+impl Broker for AlpacaAccount {
+    async fn market_clock(&self) -> Result<Value> {
+        if self.is_env() { Alpaca.market_clock().await } else { Err(not_yet()) }
+    }
+    async fn latest_price(&self, symbol: &str) -> Result<f64> {
+        if self.is_env() { Alpaca.latest_price(symbol).await } else { Err(not_yet()) }
+    }
+    async fn submit_order(&self, payload: &Value) -> Result<Value> {
+        if self.is_env() { Alpaca.submit_order(payload).await } else { Err(not_yet()) }
+    }
+    async fn close_all_positions(&self) -> Result<Vec<Value>> {
+        if self.is_env() { Alpaca.close_all_positions().await } else { Err(not_yet()) }
+    }
+    async fn flatten_owned(&self, prefix: &str) -> Result<Vec<Value>> {
+        if self.is_env() { Alpaca.flatten_owned(prefix).await } else { Err(not_yet()) }
+    }
+    async fn account(&self) -> Result<Value> {
+        if self.is_env() { Alpaca.account().await } else { Err(not_yet()) }
+    }
+    async fn positions(&self) -> Result<Vec<Value>> {
+        if self.is_env() { Alpaca.positions().await } else { Err(not_yet()) }
+    }
+    async fn owned_positions(&self, prefix: &str) -> Result<BTreeMap<String, Owned>> {
+        if self.is_env() { Alpaca.owned_positions(prefix).await } else { Err(not_yet()) }
+    }
+    async fn owned_qty(&self, prefix: &str, symbol: &str) -> Result<f64> {
+        if self.is_env() { Alpaca.owned_qty(prefix, symbol).await } else { Err(not_yet()) }
+    }
+    fn require_mode(&self, expected: &str, who: &str) -> Result<()> {
+        if self.is_env() { Alpaca.require_mode(expected, who) } else { Err(not_yet()) }
+    }
+    fn max_live_qty(&self, price: f64) -> i64 {
+        match &self.kind {
+            AccountKind::Env => Alpaca.max_live_qty(price),
+            AccountKind::User { limits, .. } => max_live_qty(price, limits),
+        }
+    }
+    fn configured(&self) -> bool {
+        match &self.kind {
+            AccountKind::Env => Alpaca.configured(),
+            // Stub: an unimplemented per-user account is never usable.
+            AccountKind::User { .. } => false,
+        }
+    }
+    fn mode(&self) -> Option<&'static str> {
+        match &self.kind {
+            AccountKind::Env => Alpaca.mode(),
+            AccountKind::User { .. } => None,
+        }
+    }
+    fn live_limits(&self) -> LiveLimits {
+        match &self.kind {
+            AccountKind::Env => LiveLimits::from_env(),
+            AccountKind::User { limits, .. } => limits.clone(),
+        }
+    }
+    async fn orders(&self, limit: i64, status: &str, after: Option<&str>, nested: bool) -> Result<Vec<Value>> {
+        if self.is_env() { Alpaca.orders(limit, status, after, nested).await } else { Err(not_yet()) }
+    }
+    async fn closed_orders_since(&self, since: DateTime<Utc>) -> Result<Vec<Value>> {
+        if self.is_env() { Alpaca.closed_orders_since(since).await } else { Err(not_yet()) }
+    }
+    async fn get_order(&self, id: &str) -> Result<Value> {
+        if self.is_env() { Alpaca.get_order(id).await } else { Err(not_yet()) }
+    }
+    async fn cancel_order(&self, id: &str) -> Result<()> {
+        if self.is_env() { Alpaca.cancel_order(id).await } else { Err(not_yet()) }
     }
 }
 
@@ -534,6 +821,28 @@ pub(crate) mod tests {
             require_mode("paper", "NEWSBOT_EXECUTION=paper").unwrap_err().to_string()
         });
         assert!(msg.contains("set to trade PAPER but the Alpaca account is LIVE"), "{msg}");
+    }
+
+    #[test]
+    fn tightened_never_exceeds_the_server_ceiling() {
+        let server = LiveLimits { max_order_usd: 500.0, max_orders_per_day: 3, max_daily_loss_usd: 200.0 };
+        let t = server.tightened(&UserLiveLimits::default());
+        assert_eq!((t.max_order_usd, t.max_orders_per_day, t.max_daily_loss_usd), (500.0, 3, 200.0));
+        let t = server.tightened(&UserLiveLimits { max_order_usd: Some(100.0), max_orders_per_day: Some(9), max_daily_loss_usd: Some(f64::NAN) });
+        assert_eq!((t.max_order_usd, t.max_orders_per_day, t.max_daily_loss_usd), (100.0, 3, 200.0));
+    }
+
+    #[test]
+    fn per_user_account_stub_fails_closed() {
+        let server = LiveLimits { max_order_usd: 500.0, max_orders_per_day: 3, max_daily_loss_usd: 200.0 };
+        let keys = || Some(AlpacaKeys { key_id: "PKTESTKEYID".to_string().into(), secret: "s3cr3t-value".to_string().into() });
+        let a = AlpacaAccount::with_parts(keys(), AlpacaEnv::Live, true, true, &server, &UserLiveLimits::default());
+        assert_eq!(a.mode(), None);
+        assert!(!a.configured());
+        let dbg = format!("{a:?} {:?}", keys().unwrap());
+        assert!(!dbg.contains("s3cr3t") && !dbg.contains("PKTESTKEYID"), "{dbg}");
+        assert_eq!(resolve_mode(AlpacaEnv::Paper.base_url(), false).ok(), Some("paper"));
+        assert!(resolve_mode(AlpacaEnv::Live.base_url(), false).is_err());
     }
 
     #[test]

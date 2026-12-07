@@ -822,3 +822,143 @@ The owner's words: "user can select and add APIs in setting after they login to 
 - Section 6 contract: `vault` exposes `save(user_id, Provider, Env, fields) -> ConnectionInfo`, `load(user_id, Provider, Env) -> Option<Secret>`, `list(user_id) -> Vec<ConnectionInfo>`, `delete(...)`, `verify(...)`. `AlpacaAccount::for_user` reads `alpaca/paper` or `alpaca/live` through it. A new `ModelClient::for_user` and `NewsApiClient::for_user` read `model/default` and `newsapi/default`, with the `ADT_SHARE_SERVER_KEYS` fallback.
 - Workstream B owns the generalised vault and the provider verify functions. C owns the per-user data and model clients in the runtime. D builds Settings → Connections (one card per provider from the served field spec; secret inputs are write-only, `autocomplete="off"`, cleared after save) and the step-up dialog for live. E adds isolation tests: user A cannot list, verify, use or delete user B's connections, and a ciphertext copied to another user, provider or env fails to decrypt.
 - Section 13: per-user market data, model and news keys are now in scope. Still out of scope: per-user Claude CLI and Robinhood autopilot runs (`adt autopilot run`) and the order guard hook, which stay owner-only host features.
+
+---
+
+## Phase 0 contract notes
+
+Decisions made while landing the contract commit. They are binding for every workstream, the same as the amendments. The code is the reference; this list says where a signature differs from, or adds to, the text above.
+
+**Crates (pinned in `Cargo.lock`).** `argon2 0.5.3` (feature `std`), `chacha20poly1305 0.10.1`, `sha2 0.10.9`, `base64 0.22.1`, `zeroize 1.9.2`, `cookie 0.18.3`, `rpassword 7.5.5`, `rusqlite_migration 1.3.1` (the line that pairs with `rusqlite 0.32.1`; 2.x needs 0.33+), `rusqlite` gains the `backup` feature. Dev: `tower 0.5.3` (`util`), `http-body-util 0.1.5`. One `rusqlite`, one `axum`, `rand_core 0.6` shared with `rand 0.8`. The `rand 0.10` entry in the lock predates Phase 0 (a target-specific transitive dependency). Until A and B use them, `cargo build` warns that `argon2`, `chacha20poly1305`, `cookie` and `rpassword` are unused.
+
+**File ownership additions.**
+- `src/clients.rs` (new, owned by C): `ModelClient` and `NewsApiClient`, the per-user model and NewsAPI clients that Amendment 2 assigns to C. C may also add explicit-key variants next to the existing functions in `jev.rs` and `news_sources.rs`. These must be additive; nothing existing changes.
+- `src/vault/verify.rs` (new, owned by B): `check(provider, env, &Secret)` and `scrub`.
+- `src/auth/{password,ratelimit,testing}.rs` exist as A-owned stubs, alongside the files in the brief.
+- Phase 0 made additive edits to B's files, so C and E can compile against the contract now: `alpaca.rs`, `http.rs`, `testutil.rs`. B owns those files from here.
+- `desk.rs` is untouched. C's 6.6 signatures (`build(auth, vault, factory)`, `api_router`, `router`) land with C. C keeps `desk::serve() -> i32`, `desk::print_service()` and `desk::alpaca_fills(since)`, because the frozen `main.rs` calls them.
+
+**`src/main.rs` (frozen).**
+- New modules: `auth`, `clients`, `db`, `tenants`, `vault`, plus `#[cfg(test)] isolation_tests`.
+- `Cmd::User` calls `auth::cli::run`, `Cmd::Auth` calls `vault::cli::run` and `Cmd::Db` calls `db::cli::run`. Each returns `Result<i32>`, used as the exit code.
+- `Cmd::Health` calls `db::cli::health().await` (async, F owns it).
+- CLI stubs print "not implemented" and exit 2 (`health`: 1), so a Docker `migrate` step cannot pass silently.
+
+**`src/auth/mod.rs` (frozen).**
+- No `live_enabled` anywhere: not in `CurrentUser`, `UserRecord` or the `User` JSON. `AuthEvent::LiveGrantChanged` is removed.
+- `User` JSON is `auth::UserView`, produced by `CurrentUser::view()` or `UserRecord::view()`: `{"id","username","role","is_owner","must_change_password"}`.
+- `AuthError` gains `Unavailable(String)`, which answers 503 with code `unavailable` (no master key). `Internal` uses code `server_error`.
+- `AuthError` implements `From<anyhow::Error>` and `From<rusqlite::Error>` (both become `Internal`), plus `Display` and `Error`.
+- Every error response carries `Cache-Control: no-store`. A 429 carries `Retry-After`.
+- Every `impl Auth` method delegates to a function in an A-owned file:
+
+  | Method | Delegates to |
+  |---|---|
+  | `authenticate`, `session_alive` | `session::authenticate`, `session::session_alive` |
+  | `user`, `has_active_admin`, `setup_required`, `journal_path` | `store::*` |
+  | `verify_password` | `password::verify_user_password` |
+  | `audit` | `audit::write` |
+
+- A's private state sits in two A-owned types held by `Auth`: `ratelimit::Throttle` (the per-IP limiter and the 4-permit `hash_permits: Arc<Semaphore>`) and `session::SessionCache`. A may change what they contain but must keep `Throttle::new(&AuthConfig)` and `SessionCache::new(&AuthConfig)`.
+- `Auth::emit(event)` sends on `events` and ignores "no receivers".
+- `AuthConfig::cookie_name()` returns the cookie name. The constants are `COOKIE_NAME` (`adt_session`) and `COOKIE_NAME_SECURE` (`__Host-adt_session`).
+- `AuthDb::open_with(path, auto_migrate)` is public. `AuthDb::open(path)` is `open_with(path, auto_migrate_from_env())`, which reads `ADT_DB_AUTO_MIGRATE`: `false`, `0` and `no` turn auto-migrate off.
+- `open_with` behaves as follows:
+  - It creates the parent directory, sets `auth.db` to 0600 and refuses a database newer than the binary.
+  - With migrations pending and auto-migrate off, it returns an error.
+  - Otherwise, when the version is above 0, it snapshots `auth.db.bak-v<old>` with the SQLite backup API, then migrates.
+- `connect()` sets `foreign_keys=ON`, `busy_timeout=5000` and `journal_mode=WAL`.
+- Timestamps: `auth::ts(DateTime)` and `auth::now_ts()` produce `%Y-%m-%dT%H:%M:%S%.3fZ` UTC, the same as the schema's `strftime`. Every TEXT time column uses this format.
+- `Role` has `as_str`, `parse` and `can_trade`. `UserRecord` has `is_owner`, `is_active` and `view`.
+
+**Session token format (A may not change it without telling E).**
+- The cookie value is `session::new_token()`: 32 OS-random bytes as unpadded base64url.
+- `sessions.token_hash` is `session::hash_token(cookie_value)`, the SHA-256 of the cookie string's UTF-8 bytes.
+- CSRF tokens use the same generator.
+- `auth::testing` writes rows in this format directly. Its `auth_in` claims the owner by setting user 1 to `active`. Its `password_hash` stays NULL until A's version replaces it.
+
+**Schema (`migrations/auth/0001_initial.*.sql`, frozen).**
+- Amendment 2 is applied: `users` has no `live_enabled`, and `credentials` replaces `alpaca_credentials`.
+- `credentials` has every column Amendment 2 lists, plus `created_at` and `key_version INTEGER NOT NULL DEFAULT 1` (for `rotate`).
+- `extra_json` is `NOT NULL DEFAULT '{}'`.
+- There is no CHECK on `credentials.provider` or `credentials.env`, so a new provider needs no schema change.
+- `trading_settings` and `audit_log` are as in section 4.
+- The down script drops everything except SQLite's internal `sqlite_sequence`.
+
+**Section 6.5 as amended.** An admin password reset deletes every provider's credentials and changes no trading settings. A runs one statement, `DELETE FROM credentials WHERE user_id = ?`, then emits `SessionsRevoked` and `CredentialsChanged`.
+
+**`src/db/mod.rs` (frozen).**
+- Contract as in Amendment 1, plus three helpers:
+  - `latest()`
+  - `MigrationStatus::{pending, ahead}`
+  - `snapshot_to(conn, dest)`, an online backup set to 0600 that F's `backup.rs` reuses
+- `migrate` refuses a database newer than the binary.
+- A new migration is a new pair of files plus one `M::up(..).down(..)` line, and `latest()` is bumped. A test asserts that the count matches.
+
+**`config::secret`.** A non-empty `NAME` wins. Otherwise `secret` returns the trimmed contents of the file named by `NAME_FILE`. An unreadable file logs a warning with the path only. Because every `env_*` helper goes through `secret`, the fallback applies to every setting.
+
+**`alpaca.rs` (B).**
+- `resolve_mode(base_url, live_opt_in)` holds the old `account_mode` body verbatim. `account_mode()` wraps it.
+- `AlpacaKeys` holds both `key_id` and `secret` as `Zeroizing<String>`, so the key id is zeroized too. Its `Debug` is redacted.
+- `AlpacaEnv` has `base_url`, `as_str` and `parse`.
+- `UserLiveLimits` derives `Default` and `serde`.
+- `LiveLimits::tightened` is real: the minimum per field. A `None`, negative or non-finite user value keeps the server value.
+- `AlpacaAccount::for_user(keys, env, live_verified, limits)` is the Amendment 2 form. It has no grant parameter. The account is live only when all of these hold:
+  - the server switch `live_opt_in()` is on
+  - `env == Live`
+  - `live_verified`
+  - keys are present
+- `AlpacaAccount::with_parts(keys, env, live_verified, server_live_switch, &server_limits, &user_limits)` is the same constructor without reading env, for the truth-table tests.
+- The Phase 0 stub of the per-user account is unconfigured: `mode()` returns `None` and every call returns `AccountError`. `from_env()` delegates to `Alpaca`.
+- The `Broker` trait gains `configured`, `mode`, `live_limits`, `orders`, `closed_orders_since`, `get_order` and `cancel_order`. Each has a fail-closed default (`false`, `None`, `Err`) so every implementor still compiles.
+  - `Alpaca` overrides all of them except `closed_orders_since`; B moves the desk paging loop there.
+  - `FakeBroker` implements them all and adds `pub cancelled: Mutex<Vec<String>>`.
+- `http::alpaca_with(keys: &AlpacaKeys, method, url)` takes the keys by reference, not `Option`. "No keys" must never mean "use the env keys" for a non-owner.
+
+**`vault` (B).**
+- `Provider` is `alpaca | model | newsapi`. `Env` is `paper | live | default`. Both serialize in lowercase.
+- Each provider has `as_str`, `parse`, `envs`, `supports`, `fields`, `hint_field` and `label`.
+- `provider_specs()` is the card list in display order. `ProviderSpec` serializes as `{"provider","env","label","fields":[{"name","label","secret","required"}]}`.
+- Field names:
+
+  | Provider and env | Fields | `key_hint` comes from |
+  |---|---|---|
+  | `alpaca/paper`, `alpaca/live` | `key_id`, `secret` (both secret) | `key_id` |
+  | `model/default` | `api_key` (secret), `base_url` and `model` (optional, not secret) | `api_key` |
+  | `newsapi/default` | `api_key` | `api_key` |
+
+- Values:
+  - `Fields` is `BTreeMap<String, String>`, the PUT body.
+  - `ConnectionInfo` is `{provider, env, key_hint, extra, verified_at, updated_at}`.
+  - `Secret` (the `load` result) holds every field as `Zeroizing`. It offers `get(name)` and `alpaca_keys()`, and its `Debug` prints field names only.
+- `Vault` methods:
+  - `save(user, provider, env, &Fields, verified) -> ConnectionInfo`
+  - `load(...) -> Option<Secret>`, where a row that fails to decrypt is an `Err`, not `None`
+  - `list(user)`
+  - `delete(...)` and `delete_all(user)`
+  - `async verify(user, provider, env) -> ConnectionInfo`
+  - `active_env`, `set_active_env`, `user_limits`, `set_user_limits`
+  - `broker_for(&UserRecord)` and `rotate(&MasterKey)`
+- The provider check runs before `save`, in the route, through `verify::check`. Demo mode skips it and saves with `verified = false`.
+- `MasterKey` is real: `from_env` (honours `_FILE`), `from_base64` and `generate_base64`.
+- Phase 0 stubs store nothing: `load` returns `None` and `list` returns empty. `broker_for` gives the owner the env account and everyone else an unconfigured paper account.
+
+**`clients.rs` (C).**
+- `ModelClient::for_user(&Vault, &UserRecord, share_server_keys: bool)` and the matching `NewsApiClient::for_user` return `Result<Option<Self>>`. Pass `clients::share_server_keys()`, which reads `ADT_SHARE_SERVER_KEYS`; tests pass a literal.
+- Selection: the owner gets the env keys. Others get their own connection; failing that, the env keys when sharing is on (`KeySource::SharedServer`); failing that, `None`.
+- A client built from env keys delegates to `jev::system_one` or `news_sources::get_newsapi_articles`. Calls with a user's own key are stubs until C adds explicit-key variants.
+
+**`tenants.rs` (C).**
+- `Tenants::new(auth, vault, factory) -> Arc<Tenants>`.
+- `UserRuntime` also has `model: Option<Arc<ModelClient>>` and `newsapi: Option<Arc<NewsApiClient>>`.
+- `get` refuses until C implements it. `evict` and `shutdown` stop the autopilot and drop the runtime. `real_broker_factory` is real.
+
+**CLI surfaces (fixed variants; owners may add flags).**
+
+| Command | Subcommands | Notes |
+|---|---|---|
+| `adt user` | `add <name> [--role] [--password-stdin]`, `list`, `passwd`, `disable`, `enable`, `role <name> <role>`, `sessions <name> [--revoke]` | No `grant-live` or `revoke-live`. |
+| `adt auth` | `keygen`, `rotate-key` | |
+| `adt db` | `migrate`, `status`, `check`, `downgrade --to <n>`, `backup --out <dir>` | |
+
+`db::backup::backup_all(data_dir, out, keep) -> BackupReport` and `keep_from_env()` are F's stubs.

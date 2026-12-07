@@ -4,12 +4,19 @@
 //!   adt status | scan | news | sizing | analysis | journal | portfolios
 //!   adt newsbot run|replay|flatten      adt autopilot run|score|review|check|cron
 //!   adt desk [serve|service]            adt guard   (PreToolUse hook; reads the hook JSON on stdin)
+//!   adt user ... | auth ... | db ... | health   (multi-user: accounts, master key, auth.db, Docker health)
+//!
+//! Multi-user build: this file is frozen after Phase 0. Each subcommand dispatches to a
+//! module owned by one workstream (see docs/design/multi-user-auth.md, section 8).
 
 mod alpaca;
 mod analysis;
+mod auth;
 mod autotrader;
 mod claude_run;
+mod clients;
 mod config;
+mod db;
 mod desk;
 mod dividends;
 mod guard;
@@ -26,8 +33,12 @@ mod sizing;
 mod status;
 mod supervisor;
 mod technicals;
+mod tenants;
 mod timeutil;
 mod util;
+mod vault;
+#[cfg(test)]
+mod isolation_tests;
 #[cfg(test)]
 mod testutil;
 
@@ -140,6 +151,14 @@ enum Cmd {
     },
     /// Order guard hook: reads one PreToolUse event on stdin
     Guard,
+    /// Desk accounts: add, list, passwd, disable, enable, role, sessions
+    User(auth::cli::UserArgs),
+    /// Connection encryption key: keygen, rotate-key
+    Auth(vault::cli::AuthArgs),
+    /// auth.db migrations and backups: migrate, status, check, downgrade, backup
+    Db(db::cli::DbArgs),
+    /// Exit 0 when the desk on DESK_PORT answers /healthz (Docker HEALTHCHECK)
+    Health,
 }
 
 #[derive(Subcommand)]
@@ -511,6 +530,10 @@ async fn dispatch(cmd: Cmd) -> Result<i32> {
             }
             return Ok(desk::serve().await);
         }
+        Cmd::User(args) => return auth::cli::run(args),
+        Cmd::Auth(args) => return vault::cli::run(args),
+        Cmd::Db(args) => return db::cli::run(args),
+        Cmd::Health => return db::cli::health().await,
         Cmd::Guard => unreachable!("handled before the runtime starts"),
     }
     Ok(0)

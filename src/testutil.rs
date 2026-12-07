@@ -20,6 +20,8 @@ pub struct FakeBroker {
     pub flatten_calls: Mutex<usize>,
     pub held: Mutex<BTreeMap<String, f64>>,
     pub mode: &'static str,
+    /// Order ids passed to `cancel_order`.
+    pub cancelled: Mutex<Vec<String>>,
 }
 
 impl FakeBroker {
@@ -33,6 +35,7 @@ impl FakeBroker {
             flatten_calls: Mutex::new(0),
             held: Mutex::new(BTreeMap::new()),
             mode: "paper",
+            cancelled: Mutex::new(vec![]),
         }
     }
 }
@@ -78,5 +81,29 @@ impl Broker for FakeBroker {
     }
     fn max_live_qty(&self, price: f64) -> i64 {
         (500.0 / price).floor() as i64
+    }
+    fn configured(&self) -> bool {
+        true
+    }
+    fn mode(&self) -> Option<&'static str> {
+        Some(self.mode)
+    }
+    async fn orders(&self, limit: i64, _status: &str, _after: Option<&str>, _nested: bool) -> Result<Vec<Value>> {
+        let o = self.orders.lock();
+        Ok(o.iter().rev().take(limit.max(0) as usize).cloned().collect())
+    }
+    async fn closed_orders_since(&self, _since: DateTime<Utc>) -> Result<Vec<Value>> {
+        Ok(vec![])
+    }
+    async fn get_order(&self, id: &str) -> Result<Value> {
+        let n: usize = id.strip_prefix("order-").and_then(|n| n.parse().ok()).unwrap_or(0);
+        match self.orders.lock().get(n.wrapping_sub(1)) {
+            Some(p) => Ok(json!({"id": id, "status": "accepted", "symbol": p["symbol"], "side": p["side"], "qty": p["qty"]})),
+            None => anyhow::bail!("no order {id}"),
+        }
+    }
+    async fn cancel_order(&self, id: &str) -> Result<()> {
+        self.cancelled.lock().push(id.to_string());
+        Ok(())
     }
 }

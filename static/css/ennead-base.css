@@ -250,7 +250,7 @@ a.crewcell{text-decoration:none;color:inherit}
  .cmd{order:9;flex:1 1 100%;max-width:none;margin:0}
 }
 @media (max-width:1260px) and (min-width:761px){
- .topnav [data-help-open] .navlabel,.topbar .badge-ap,#user{display:none}
+ .topnav [data-help-open] .navlabel,.topbar .badge-ap,.um-name{display:none}
  .topnav{margin-left:0}
 }
 @media (max-width:900px) and (min-width:761px){
@@ -296,7 +296,7 @@ a.crewcell{text-decoration:none;color:inherit}
  .bottomnav [aria-current]{color:var(--strong);background:var(--accent-soft)}
  .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
 }
-@media (max-width:480px){.topbar:has(#logout:not([hidden])) .mbrand .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
+@media (max-width:480px){.topbar:has(.usermenu:not([hidden])) .mbrand .wordmark{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 /* expanded chart: the card covers the window; theme.js makes everything behind it inert */
 .btn-expand{display:inline-flex;align-items:center;gap:7px}
 body:has(.is-full){overflow:hidden}

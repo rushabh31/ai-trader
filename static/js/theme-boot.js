@@ -1,0 +1,25 @@
+/* Loaded synchronously in <head> on every page, before the stylesheets paint.
+   Applies the saved theme before the first paint (no flash), matches the browser chrome to it,
+   and switches the web-font stylesheet on once it has loaded. This file replaces the inline
+   script and the inline onload handler the pages used to carry, so the CSP can forbid both. */
+(function () {
+  'use strict';
+  var t = 'light';
+  try { if ((localStorage.getItem('adt_theme') || localStorage.getItem('ennead-theme')) === 'dark') t = 'dark'; } catch (e) { /* storage blocked */ }
+  document.documentElement.dataset.theme = t;
+  var m = document.querySelectorAll('meta[name=theme-color]');
+  for (var i = 0; i < m.length; i++) m[i].setAttribute('content', t === 'dark' ? '#090B10' : '#F5F6F8');
+
+  // Fonts load as media="print" so they never block the first paint; flip them to "all" when ready.
+  function enableFonts() {
+    var links = document.querySelectorAll('link[data-font]');
+    for (var j = 0; j < links.length; j++) {
+      var l = links[j];
+      if (l.media === 'all') continue;
+      if (l.sheet) { l.media = 'all'; continue; }
+      l.addEventListener('load', function () { this.media = 'all'; }, { once: true });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enableFonts);
+  else enableFonts();
+})();

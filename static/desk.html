@@ -7,25 +7,17 @@
   <meta name="description" content="AI Day Trader desk: live quotes and candles, what the news bot and autopilot are doing, and a manual order ticket for your Alpaca account.">
   <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
-  <script>
-    /* Apply the saved theme before the first paint (no flash) and match the browser chrome to it. */
-    (function () {
-      var t = 'light';
-      try { if ((localStorage.getItem('adt_theme') || localStorage.getItem('ennead-theme')) === 'dark') t = 'dark'; } catch (e) {}
-      document.documentElement.dataset.theme = t;
-      var m = document.querySelectorAll('meta[name=theme-color]');
-      for (var i = 0; i < m.length; i++) m[i].setAttribute('content', t === 'dark' ? '#090B10' : '#F5F6F8');
-    })();
-  </script>
+  <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <!-- Fonts load without blocking the first paint; the system stack in --font shows until they arrive. -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" media="print">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/ennead-tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/desk.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/auth.css?v=__ADT_VERSION__">
 </head>
 <body>
   <!-- Shown until the page has its first answer from the server; turns into a retry card if it never comes. -->
@@ -37,18 +29,6 @@
     </div>
   </div>
 
-
-  <!-- ═══ Login ═══ -->
-  <div id="login" class="login" hidden>
-    <form id="login-form" class="login-card">
-      <div class="brand brand-lg" data-brand></div>
-      <p class="muted">This desk requires its access token (DESK_TOKEN)</p>
-      <input id="login-user" type="hidden" value="desk">
-      <label>Access token <input id="login-pass" type="password" autocomplete="current-password" required></label>
-      <button class="btn btn-go" type="submit">Sign in</button>
-      <div id="login-error" class="err" role="alert"></div>
-    </form>
-  </div>
 
   <!-- ═══ Desk ═══ -->
   <div id="desk" class="shell" hidden>
@@ -77,8 +57,7 @@
           <span class="conn" id="conn" title="Live stream" role="status"><i></i><b>Offline</b><span class="conn-time" hidden></span></span>
           <span class="tchip hide-sm"><b id="t-clock">--:--:--</b> ET</span>
           <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
-          <span id="user" class="muted small hide-sm"></span>
-          <button type="button" id="logout" class="iconbtn" aria-label="Sign out" title="Sign out"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M10 16l4-4-4-4 M14 12H4"/></svg></button>
+          <div class="usermenu" data-user-menu hidden></div>
         </div>
       </header>
 
@@ -94,6 +73,9 @@
           <div class="acct-off"><small>Account</small><b id="acct-note">—</b></div>
           <div><small id="t-mkt-label">Market</small><b id="t-mkt">—</b></div>
         </div>
+
+        <!-- Signed-in user without an Alpaca connection (never the owner, whose keys come from the server). -->
+        <div class="notice connect-note" id="connect-alpaca" role="status" hidden></div>
 
         <!-- ═══ Brief: one plain sentence about what is happening (written by renderBrief) ═══ -->
         <section class="brief" aria-label="Briefing">
@@ -348,6 +330,7 @@
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/nav.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/desk.js?v=__ADT_VERSION__"></script>
 </body>
 </html>

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Day Trader · Settings</title>
+  <meta name="description" content="AI Day Trader settings: password, connections to Alpaca and model providers, paper or live account, and signed-in sessions.">
+  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap"></noscript>
+  <link rel="stylesheet" href="/static/css/ennead-tokens.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/auth.css?v=__ADT_VERSION__">
+</head>
+<body>
+  <div id="boot" class="gate" role="status">
+    <div class="login-card">
+      <div class="brand brand-lg" data-brand></div>
+      <p class="muted" id="boot-msg">Loading your settings…</p>
+      <button class="btn btn-go" id="boot-retry" type="button" hidden>Try again</button>
+    </div>
+  </div>
+
+  <div id="page" class="shell" hidden>
+    <a class="skip" href="#main">Skip to settings</a>
+    <div class="work">
+      <header class="topbar plain">
+        <a class="mbrand" href="/desk" aria-label="AI Day Trader home" data-brand></a>
+        <nav class="topnav" aria-label="Main navigation">
+          <a class="navlink" href="/desk" title="Desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
+          <a class="navlink" href="/agents" title="Agents &amp; P&amp;L"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
+        </nav>
+        <div class="top-right">
+          <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+          <div class="usermenu" data-user-menu hidden></div>
+        </div>
+      </header>
+
+      <main class="main main-narrow" id="main" tabindex="-1">
+        <div class="pagehead">
+          <div>
+            <h1>Settings</h1>
+            <p id="who">Your password, the accounts you trade with, and where you are signed in.</p>
+          </div>
+        </div>
+
+        <nav class="subnav tabs" id="subnav" aria-label="Settings sections">
+          <a class="tab" href="#password">Password</a>
+          <a class="tab" href="#connections" data-full>Connections</a>
+          <a class="tab" href="#trading" data-full>Trading account</a>
+          <a class="tab" href="#sessions" data-full>Sessions</a>
+          <a class="tab" href="#activity" data-full>Activity</a>
+        </nav>
+
+        <div class="stack">
+          <!-- ═══ Password ═══ -->
+          <section class="panel" id="password" aria-labelledby="pw-h">
+            <div class="ph"><h2 id="pw-h">Password</h2><span class="grow"></span><span class="ph-sub">12 to 128 characters, not containing your username</span></div>
+            <div class="pb">
+              <div class="notice bad" id="pw-required" hidden role="alert"><div><b>Choose a new password to continue.</b> You signed in with a temporary password. Nothing else on the desk works until you replace it.</div></div>
+              <form id="pw-form" class="form-grid" novalidate>
+                <input type="text" name="username" id="pw-username" autocomplete="username" hidden>
+                <label class="field">Current password <input id="pw-current" type="password" autocomplete="current-password" maxlength="128" required></label>
+                <label class="field">New password <input id="pw-new" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+                <label class="field">Repeat new password <input id="pw-repeat" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+              </form>
+              <div class="form-actions">
+                <button class="btn btn-go" id="pw-save" type="submit" form="pw-form">Change password</button>
+                <span class="form-msg" id="pw-msg" role="status"></span>
+              </div>
+              <p class="section-note">Changing your password signs out every other browser where you are signed in.</p>
+            </div>
+          </section>
+
+          <!-- ═══ Connections ═══ -->
+          <section class="panel" id="connections" aria-labelledby="cx-h" data-full>
+            <div class="ph"><h2 id="cx-h">Connections</h2><span class="grow"></span><span class="ph-sub">Keys are stored encrypted and never shown again</span></div>
+            <div class="pb">
+              <p class="lead" id="cx-lead">Connect the accounts the desk uses for you: Alpaca for quotes and orders, a model for headline judgments, and NewsAPI for extra headlines. Saving checks each key with one call to the provider.</p>
+              <div class="notice" id="cx-note" hidden></div>
+            </div>
+            <div class="pb cx-grid" id="cx-grid"><div class="empty">Loading…</div></div>
+          </section>
+
+          <!-- ═══ Trading account ═══ -->
+          <section class="panel" id="trading" aria-labelledby="tr-h" data-full>
+            <div class="ph"><h2 id="tr-h">Trading account</h2><span class="grow"></span><span class="pill" id="tr-server" hidden></span></div>
+            <div class="pb stack">
+              <div>
+                <div class="acct-switch">
+                  <div class="acct-now">Orders go to <b id="tr-active">—</b></div>
+                  <span class="grow"></span>
+                  <button class="btn" id="tr-paper" type="button" hidden>Switch to paper</button>
+                  <button class="btn btn-stop" id="tr-live" type="button" hidden>Switch to live…</button>
+                </div>
+                <p class="section-note" id="tr-note"></p>
+              </div>
+
+              <form id="lim-form" novalidate>
+                <h3 class="sr">Live limits</h3>
+                <p class="section-note" id="lim-lead">Live limits apply only to real-money orders. The server sets a ceiling for each; you can make them tighter, never looser. Leave a box empty to use the server's ceiling.</p>
+                <div class="form-grid" id="lim-grid">
+                  <label class="field limit-row">Most per buy (USD) <input id="lim-order" type="number" min="1" step="1" inputmode="decimal"><small id="lim-order-c"></small></label>
+                  <label class="field limit-row">Most buys per day <input id="lim-count" type="number" min="1" step="1" inputmode="numeric"><small id="lim-count-c"></small></label>
+                  <label class="field limit-row">Stop buying after a day loss of (USD) <input id="lim-loss" type="number" min="1" step="1" inputmode="decimal"><small id="lim-loss-c"></small></label>
+                </div>
+                <div class="form-actions">
+                  <button class="btn" id="lim-save" type="submit">Save limits</button>
+                  <span class="form-msg" id="lim-msg" role="status"></span>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- ═══ Sessions ═══ -->
+          <section class="panel" id="sessions" aria-labelledby="ss-h" data-full>
+            <div class="ph"><h2 id="ss-h">Signed-in sessions</h2><span class="grow"></span>
+              <button class="btn btn-xs" id="ss-others" type="button">Sign out everywhere else</button>
+            </div>
+            <div class="scroll">
+              <table class="tbl tbl-wrap tbl-stack">
+                <thead><tr><th>Browser</th><th>Address</th><th>Signed in</th><th>Last seen</th><th class="r"><span class="sr">Actions</span></th></tr></thead>
+                <tbody id="ss-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- ═══ Activity ═══ -->
+          <section class="panel" id="activity" aria-labelledby="ac-h" data-full>
+            <div class="ph"><h2 id="ac-h">Your recent activity</h2><span class="ph-sub">Sign-ins, password and key changes, orders. Times in your browser's time zone.</span></div>
+            <div class="scroll">
+              <table class="tbl tbl-wrap tbl-stack">
+                <thead><tr><th>When</th><th>What</th><th>Result</th><th>Address</th><th>Detail</th></tr></thead>
+                <tbody id="ac-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+            <div class="more"><button class="btn btn-ghost" id="ac-more" type="button" hidden>Show older</button></div>
+          </section>
+        </div>
+
+        <footer class="foot">The server's own environment manages the owner's Alpaca, model and news keys. Everyone else connects their own in Connections. Live trading needs the server's live switch, a checked Alpaca live connection, and your password.</footer>
+      </main>
+
+      <nav class="bottomnav" aria-label="Quick navigation">
+        <a href="/desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg>Desk</a>
+        <a href="/agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg>Agents &amp; P&amp;L</a>
+        <a href="/account" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21q0-7 8-7t8 7"/></svg>Settings</a>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Confirm dialog (delete a connection, sign out a session). -->
+  <div id="dlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <form class="modal-card dlg-card" id="dlg-form">
+      <h2 id="dlg-title"></h2>
+      <p id="dlg-text"></p>
+      <div class="dlg-actions">
+        <button class="btn" id="dlg-cancel" type="button">Cancel</button>
+        <button class="btn btn-go" id="dlg-ok" type="submit">OK</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Switch to live: password step-up and the typed LIVE confirmation. -->
+  <div id="live-dlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="live-title">
+    <form class="modal-card dlg-card live" id="live-form" novalidate>
+      <h2 id="live-title">Switch to LIVE money?</h2>
+      <p>Every order from the desk and your autopilot will then go to your <b>live Alpaca account and use real money</b>.</p>
+      <ul class="warn-list" id="live-facts"></ul>
+      <div class="dlg-fields">
+        <input type="text" name="username" id="live-username" autocomplete="username" hidden>
+        <label>Your password <input id="live-pass" name="current_password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <label>Type LIVE to confirm <input id="live-word" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" required></label>
+        <div class="err" id="live-err" role="alert"></div>
+      </div>
+      <div class="dlg-actions">
+        <button class="btn" id="live-cancel" type="button">Cancel</button>
+        <button class="btn btn-stop" id="live-ok" type="submit" disabled>Switch to live</button>
+      </div>
+    </form>
+  </div>
+
+  <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/common.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/nav.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/account.js?v=__ADT_VERSION__"></script>
+</body>
+</html>

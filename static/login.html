@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Day Trader · Sign in</title>
+  <meta name="description" content="Sign in to AI Day Trader.">
+  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap"></noscript>
+  <link rel="stylesheet" href="/static/css/ennead-tokens.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/auth.css?v=__ADT_VERSION__">
+</head>
+<body>
+  <main class="login" id="main">
+    <div class="login-card">
+      <div class="brand brand-lg" data-brand></div>
+
+      <p class="muted" id="checking" role="status">Checking your session…</p>
+
+      <!-- No accounts yet: the owner is created from the command line, never from the web. -->
+      <div id="setup" hidden>
+        <h1>Create the owner account</h1>
+        <div class="notice">
+          <div>
+            <b>No accounts exist yet.</b>
+            <p>On the machine that runs the desk, create the owner (the first account is always an admin):</p>
+            <code class="cmdline">adt user add &lt;name&gt;</code>
+            <p>Then reload this page and sign in.</p>
+          </div>
+        </div>
+        <button class="btn" id="setup-reload" type="button">Reload</button>
+      </div>
+
+      <form id="login-form" hidden novalidate>
+        <h1>Sign in</h1>
+        <label>Username <input id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required></label>
+        <label>Password <input id="login-pass" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+        <div id="login-error" class="err" role="alert"></div>
+        <button class="btn btn-go" id="login-go" type="submit">Sign in</button>
+        <p class="login-foot">Accounts are created by an admin. Forgot your password? Ask an admin to reset it.</p>
+      </form>
+
+      <div id="down" hidden>
+        <p class="muted" id="down-msg">Can't reach the desk server.</p>
+        <button class="btn btn-go" id="down-retry" type="button">Try again</button>
+      </div>
+    </div>
+  </main>
+
+  <div class="sr" aria-live="polite" id="live"></div>
+  <button type="button" class="iconbtn login-theme" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+
+  <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/login.js?v=__ADT_VERSION__"></script>
+</body>
+</html>

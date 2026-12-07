@@ -6,6 +6,36 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Accounts. The desk always asks for a username and password, also on 127.0.0.1. The first
+  `adt user add <name>` creates the owner, who keeps the existing journal, portfolios, news bot and
+  `.env` keys. Admins invite others (Admin page or `adt user add`) as viewer, trader or admin; there
+  is no sign-up page. Each person has their own journal, portfolios, autopilot, orders and P&L, and
+  nobody, admins included, can read anyone else's.
+- Settings → Connections: each user adds their own Alpaca paper and live keys, model key and
+  NewsAPI key. Keys are checked with the provider, stored encrypted with `ADT_MASTER_KEY`
+  (`adt auth keygen`), and never shown again past their last 4 characters.
+  `ADT_SHARE_SERVER_KEYS=true` lets users fall back to the server's model and NewsAPI keys; broker
+  keys never fall back.
+- Live trading per user: a user's account is live only when `ALPACA_LIVE_TRADING=true` on the
+  server, they saved verified live keys, and they switched to live with their password and a typed
+  `LIVE`. The `ALPACA_LIVE_*` limits are ceilings each user may only lower.
+- Sign-in protection: argon2id passwords, server-side sessions (24 h idle, 14 days at most) in an
+  HttpOnly, SameSite=Strict cookie (Secure behind HTTPS), a CSRF token and Origin check on every
+  change, a short lock after five wrong passwords, a per-address limit, an activity log, and strict
+  security headers.
+- `adt db migrate|status|check|downgrade|backup|restore`, `adt health`, and new settings
+  `DESK_PUBLIC_ORIGIN`, `DESK_COOKIE_SECURE`, `DESK_TRUSTED_PROXY`, `DESK_SESSION_IDLE_HOURS`,
+  `DESK_SESSION_MAX_DAYS`, `ADT_AUTH_DB`, `ADT_DB_AUTO_MIGRATE`, `ADT_BACKUP_KEEP`,
+  `ADT_BACKUP_INTERVAL_HOURS`. Any setting can come from a file with `NAME_FILE`.
+- Docs: Signing in, Users and roles, Settings and connections, Security. A Docker setup is
+  described in `deploy/README.md`.
+- `scripts/smoke-multiuser.mjs`: an end-to-end check of two users on an isolated desk.
+
+### Removed
+- `DESK_TOKEN` and the token sign-in. If it is still set, the desk logs that it is ignored. A
+  non-local `DESK_HOST` now needs an active admin, `ADT_MASTER_KEY` and Secure cookies.
+
 ### Changed
 - On the desk, the Orders and Positions boxes stop at a fixed height and scroll inside, with the
   column headers pinned, instead of growing with every order. Full screen still shows every row.

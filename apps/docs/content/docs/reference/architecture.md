@@ -156,8 +156,11 @@ Claude's Robinhood decisions are not Alpaca orders. They appear through journal 
 4. **Per-agent limits.** News bot: trade size, trades per day, per-symbol cooldown, minimum
    price, entry cutoff before the close, flatten before the close. Autopilot: confidence floor and
    the same style of caps (`AUTOPILOT_*`).
-5. **Desk access.** The desk binds to `127.0.0.1` by default. Binding anywhere else without
-   `DESK_TOKEN` refuses to start (exit 2). Live orders from the desk need you to type `LIVE`.
+5. **Desk access.** Every page and API call needs a signed-in session (see
+   [Accounts](/docs/accounts)); each user has their own journal, portfolios, autopilot and broker
+   account. The desk binds to `127.0.0.1` by default; binding anywhere else without an active
+   admin, `ADT_MASTER_KEY` and Secure cookies refuses to start (exit 2). Live orders from the desk
+   need you to type `LIVE`.
 6. **Project settings.** `.claude/settings.json` stops Claude's file tools from reading `.env` or
    editing the guard configuration.
 

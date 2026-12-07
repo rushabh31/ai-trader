@@ -126,18 +126,41 @@ The bot is long only. Bearish signals are journaled as `sell` decisions so they 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DESK_HOST` | `127.0.0.1` | Bind address. Anything other than local requires `DESK_TOKEN`. |
+| `DESK_HOST` | `127.0.0.1` | Bind address. Anything other than local needs an active admin, `ADT_MASTER_KEY` and Secure cookies, else exit 2. |
 | `DESK_PORT` | `8000` | Port. |
-| `DESK_TOKEN` | none | Access token (Bearer header or `?token=`). Required for a non-local bind. |
 | `DESK_WATCHLIST` | `TRADER_WATCHLIST`, then a large-cap list | Symbols on the desk (up to 40). |
 | `DESK_DEMO_MODE` | `false` | `true` swaps quotes and bars for a seeded simulator; no keys needed. In demo mode the autopilot cannot trade (it needs Alpaca's market clock). |
 | `DESK_QUOTE_INTERVAL` | 2 s with Alpaca keys, 10 s without, 1 s in demo | Seconds between quote polls (minimum 1). |
 | `DESK_ACCOUNT_INTERVAL` | `10` | Seconds between Alpaca account polls. |
-| `DESK_START_NEWSBOT` | `true` | Start the news bot as a supervised child process. |
-| `DESK_AUTOPILOT_MODE` | `signals` | `off`, `signals`, `record` (local portfolio), `paper` (Alpaca paper orders) or `live` (real money; also needs `ALPACA_LIVE_TRADING=true`). |
+| `DESK_START_NEWSBOT` | `true` | Start the news bot as a supervised child process (owner only). |
+| `DESK_AUTOPILOT_MODE` | `signals` | The owner's autopilot at startup: `off`, `signals`, `record` (local portfolio), `paper` (Alpaca paper orders) or `live` (real money; also needs `ALPACA_LIVE_TRADING=true`). |
 | `DESK_AUTOPILOT_SYMBOLS` | `auto` | `auto` = today's in-play stocks each cycle, or a list like `NVDA,TSLA,AMD`. |
 | `DESK_AUTOPILOT_INTERVAL_SECONDS` | `300` | Seconds between autopilot cycles. |
 | `DESK_AUTOPILOT_PORTFOLIO` | `default` | Local portfolio used in `record` mode. |
+
+## Accounts and connections
+
+The keys above (Alpaca, `TYPESAFE_*`, `NEWS_API_KEY`) belong to the owner, the first account. Other
+users add their own in [Settings → Connections](/docs/accounts/connections).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ADT_MASTER_KEY` | none | 32 random bytes, base64 (`adt auth keygen`). Encrypts users' saved keys; without it nobody can save connections. |
+| `ADT_MASTER_KEY_OLD` | none | The previous key, only while running `adt auth rotate-key` (desk stopped). |
+| `ADT_AUTH_DB` | `auth.db` next to the journal | Accounts, sessions, saved keys and the activity log. |
+| `DESK_PUBLIC_ORIGIN` | none | The HTTPS address people use when the desk is behind a proxy, e.g. `https://desk.example.com`. |
+| `DESK_COOKIE_SECURE` | `auto` | Session cookie `Secure` flag: `auto` (on when `DESK_PUBLIC_ORIGIN` is https), `true`, `false`. |
+| `DESK_TRUSTED_PROXY` | `false` | Take the visitor's address from `X-Forwarded-For`. Only behind your own proxy. |
+| `DESK_SESSION_IDLE_HOURS` | `24` | A sign-in ends after this many hours unused. |
+| `DESK_SESSION_MAX_DAYS` | `14` | A sign-in ends after this many days in any case. |
+| `ADT_SHARE_SERVER_KEYS` | `false` | `true` lets users without their own model or NewsAPI key use the owner's. Broker keys never fall back. |
+| `ADT_DB_AUTO_MIGRATE` | `true` | Upgrade `auth.db` when adt opens it. `false`: run `adt db migrate` yourself (Docker does). |
+| `ADT_BACKUP_KEEP` | `14` | Snapshots `adt db backup` keeps. |
+| `ADT_BACKUP_INTERVAL_HOURS` | `6` | Hours between snapshots in the Docker backup profile. |
+
+Any setting can be read from a file instead: `NAME_FILE=/path/to/file` in place of `NAME` (a
+non-empty `NAME` wins). Docker secrets use this, e.g. `ADT_MASTER_KEY_FILE=/run/secrets/adt_master_key`.
+`DESK_TOKEN` no longer exists; if set, it is ignored.
 
 ## Analysis
 
@@ -192,6 +215,7 @@ Leave `ALPACA_TRADING_BASE_URL` unset and `ALPACA_LIVE_TRADING=false`. See [Oper
 
 **Isolated test run (never touches your account or journal):**
 ```bash
-ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch.db \
+export ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch/journal.db
+echo 'a long scratch password' | adt user add tester --password-stdin
 DESK_DEMO_MODE=true DESK_START_NEWSBOT=false DESK_PORT=8123 adt desk
 ```

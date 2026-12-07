@@ -11,22 +11,42 @@ same host and port (`DESK_HOST`, `DESK_PORT`; default http://127.0.0.1:8000).
 
 | Path | Serves |
 |---|---|
+| `/login` | Sign-in page (public). |
 | `/`, `/desk` | The trading desk. |
 | `/agents` | The agents page (booked profit and agent output). |
+| `/account`, `/admin` | Your account and connections; user management (admins). |
+| `/healthz` | `{"ok": true}`, public. |
 | `/static/...` | CSS, JavaScript and the bundled TradingView Lightweight Charts (Apache 2.0). |
 
 ## Authentication
 
-If `DESK_TOKEN` is set, every `/api/desk/*` request needs it, either as
-`Authorization: Bearer <token>` or as `?token=<token>`. The websocket takes `?token=`. Comparison is
-constant-time. A bad websocket token gets close code **4401** ("Desk token required").
+Every route except `/login`, `/healthz`, `/static/*`, `GET /api/auth/session` and
+`POST /api/auth/login` needs a session. Sign in with `POST /api/auth/login`
+(`{"username","password"}`, `Content-Type: application/json` and a matching `Origin`); the answer
+sets an `HttpOnly`, `SameSite=Strict` cookie and returns `{"user", "csrf_token"}`. Send the cookie on
+every request, and on every POST, PUT, PATCH and DELETE also `X-CSRF-Token: <csrf_token>` and an
+`Origin` that matches the desk. Pages without a session redirect to `/login`. Each user only ever
+sees their own data. `DESK_TOKEN` and `?token=` are gone.
 
-`GET /api/desk/auth` returns `{"auth_required": true|false}` and is always open, so a page can decide
-whether to show a sign-in.
+Errors are JSON `{"detail", "code"}`: `auth_required` (401), `invalid_credentials` (401), `csrf`,
+`forbidden` or `password_change_required` (403), `not_found` (404), `conflict` (409),
+`rate_limited` (429, with `Retry-After`), `unavailable` (503), plus `400` for a bad symbol or
+parameter and `422` for an invalid body. Viewers get 403 on every write.
 
-A non-local `DESK_HOST` without `DESK_TOKEN` refuses to start (exit 2).
+Auth, account and admin routes:
 
-Errors are JSON with a status code (`400` for a bad symbol or parameter, `422` for an invalid body).
+| Method and path | Does |
+|---|---|
+| `GET /api/auth/session` | `{"authenticated": false, "setup_required"}` or `{"authenticated": true, "user", "csrf_token"}`. |
+| `POST /api/auth/logout` | Ends this session (204). |
+| `POST /api/auth/password` | `{current_password, new_password}`; rotates this session, signs out the others. |
+| `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id`, `POST /api/auth/sessions/revoke-others` | Your sessions. |
+| `GET /api/auth/audit` | Your own activity log. |
+| `GET /api/account/connections` | Provider cards, your connections (last 4 characters only), live status and limits. |
+| `PUT`, `DELETE /api/account/connections/:provider/:env`, `POST .../verify` | Save, remove or re-check one connection. |
+| `PUT /api/account/active` | `{"env": "paper"}`, or `{"env": "live", "confirm": "LIVE", "current_password"}`. |
+| `PUT /api/account/live-limits` | Lower your own live limits. |
+| `/api/admin/users`, `/api/admin/users/:id[/reset-password, /revoke-sessions]`, `/api/admin/audit` | Admins only. |
 
 ## Read endpoints
 
@@ -67,12 +87,15 @@ curl -s "http://127.0.0.1:8000/api/desk/pnl?days=5" | jq '.total.booked, (.agent
 | `POST /api/desk/orders` | `{symbol, side, qty, destination?, confirm_live?}` | Manual ticket. `destination` is `alpaca` (default) or a local portfolio name. `qty` 1 to 100000; `side` buy or sell. Live Alpaca orders need `confirm_live: true`. Subject to the live limits. |
 | `POST /api/desk/orders/:id/cancel` | | Cancel an open Alpaca order. |
 
-These routes can place orders. Anyone who can reach the port can use them, so keep the default
-localhost bind or set `DESK_TOKEN` and put TLS in front.
+These routes can place orders for the signed-in user. Keep the default localhost bind and put HTTPS
+in front to reach the desk from elsewhere ([Security](/docs/accounts/security)). The news bot routes
+are owner-only (403 for everyone else).
 
 ## Websocket: `/ws/desk`
 
-Connect with `?token=...` when a token is configured. The server sends JSON text frames of the form
+The browser's session cookie authenticates the socket, and its `Origin` must match the desk; otherwise
+the socket closes with code **4401**, as it does when the session is revoked. Each user gets only their
+own events and account; quotes are shared. The server sends JSON text frames of the form
 `{"type": ..., "data": ...}`.
 
 | `type` | `data` |

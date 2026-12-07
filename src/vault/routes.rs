@@ -225,6 +225,11 @@ async fn verify_connection(
     not_owner(&user)?;
     let (provider, env) = connection_path(&provider, &env)?;
     need_key(&s)?;
+    // Nothing stored is a 404 in every mode, so the demo-mode answer below never stands in for it.
+    let stored = s.vault.list(user.id).map_err(vault_err)?.iter().any(|c| c.provider == provider && c.env == env);
+    if !stored {
+        return Err(AuthError::NotFound);
+    }
     if s.opts.demo_mode {
         return Err(AuthError::Conflict("Provider checks are skipped in demo mode.".into()));
     }

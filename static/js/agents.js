@@ -27,7 +27,7 @@
   const REFRESH_MS = 5000;
 
   const S = {
-    config: null, symbol: 'SPY', tf: '5Min', days: 1, sim: false,
+    config: null, symbol: 'SPY', tf: '5Min', days: 1, pnlDays: 1, sim: false,
     hidden: new Set(), view: null, pnl: null, simData: null, failures: 0, busy: false,
   };
 
@@ -91,6 +91,8 @@
       handleScroll: false, handleScale: false, // slaved to the price chart's time axis
     });
     window.addEventListener('themechange', repaintCharts);
+    // Refit once the chart has its new size, or a wider window leaves the left side empty.
+    document.addEventListener('expandchange', () => requestAnimationFrame(() => requestAnimationFrame(alignRanges)));
     priceChart.subscribeCrosshairMove(onPriceHover);
     pnlChart.subscribeCrosshairMove(onPnlHover);
     // The price chart drives the time axis; the booked-profit chart follows it one way (no feedback loop),
@@ -212,19 +214,22 @@
     if (S.sim) present.add('simulation');
     $('legend').innerHTML = [...present].map((a) => {
       const meta = agentMeta(a);
-      return `<span class="chip ${S.hidden.has(a) ? 'off' : ''}" data-a="${a}" style="--agent:${meta.color}" title="Show or hide ${meta.label}"><i></i>${meta.label}</span>`;
-    }).join('') || '<span class="muted small">no agent output on this symbol in range</span>';
+      return `<span class="chip ${S.hidden.has(a) ? 'off' : ''} ${a === 'simulation' ? 'dash' : ''}" data-a="${esc(a)}" style="--agent:${meta.color}" title="Show or hide ${meta.label}"><i></i>${meta.label}</span>`;
+    }).join('') || '<span class="muted small">No agent output on this symbol in range</span>';
+    $('legend-hint').hidden = !present.size;
   }
 
   function ensureSeries(key, color, opts = {}) {
     if (pnlSeries.has(key)) return pnlSeries.get(key);
     const LC = window.LightweightCharts;
-    const s = pnlChart.addLineSeries({
-      color, lineWidth: opts.width || 2, lineType: LC.LineType.WithSteps,
+    const common = {
+      lineWidth: opts.width || 2, lineType: LC.LineType.WithSteps,
       priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: true,
-      lineStyle: opts.dashed ? LC.LineStyle.Dashed : LC.LineStyle.Solid,
       priceFormat: { type: 'custom', minMove: 0.01, formatter: (p) => money(p) },
-    });
+    };
+    const s = opts.area
+      ? pnlChart.addAreaSeries({ ...common, lineColor: color, topColor: Theme.color('text', 0.1), bottomColor: Theme.color('text', 0) })
+      : pnlChart.addLineSeries({ ...common, color, lineStyle: opts.dashed ? LC.LineStyle.Dashed : LC.LineStyle.Solid });
     pnlSeries.set(key, s);
     return s;
   }
@@ -234,7 +239,7 @@
     if (!p) return;
     const slots = grid();
     const wanted = new Set();
-    ensureSeries('total', Theme.color('strong'), { width: 3 }).setData(sample(p.total.series, slots));
+    ensureSeries('total', Theme.color('strong'), { width: 2, area: true }).setData(sample(p.total.series, slots));
     wanted.add('total');
     for (const [name, a] of Object.entries(p.agents || {})) {
       if (S.hidden.has(name)) continue;
@@ -256,6 +261,35 @@
     }).join('') + (S.sim ? `<span class="chip dash" style="--agent:${AGENTS.simulation.color}"><i></i>SIMULATED ${esc(S.symbol)}</span>` : '');
   }
 
+  const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+
+  // The hero sentence names only who is actually behind the booked trades: "desk" is you,
+  // "other" is a trade the desk cannot attribute.
+  function briefLead(p) {
+    if (p.total.trades === 0) return 'Nothing booked yet';
+    const names = Object.keys(p.agents || {});
+    const you = names.includes('desk');
+    const agents = names.some((a) => a !== 'desk' && a !== 'other');
+    const who = names.includes('other') ? 'This account' : you && agents ? 'You and your agents' : you ? 'You' : 'Your agents';
+    return `${who} booked${p.total.booked < 0 ? ' a loss of' : ''}`;
+  }
+
+  // Escaped markup: who booked the most, then what is still open.
+  function briefNote(p) {
+    if (p.total.trades === 0) return 'Booked profit stays at $0.00 until an agent closes a position.';
+    const out = [];
+    const ranked = Object.entries(p.agents || {}).sort((a, b) => b[1].booked - a[1].booked);
+    if (ranked.length > 1 && ranked[0][1].booked > 0 && ranked[0][1].booked > ranked[1][1].booked) {
+      const [name, x] = ranked[0];
+      out.push(`<b>${esc(agentMeta(name).label)}</b> booked the most: ${esc(money(x.booked))} from ${esc(plural(x.trades, 'trade'))} (${esc(plural(x.wins, 'win'))}, ${esc(plural(x.losses, 'loss', 'losses'))}).`);
+    }
+    // The payload carries open profit and loss, not a position count, so zero is not "nothing open".
+    const u = p.unrealized || {};
+    const open = Math.round(((u.alpaca || 0) + (u.portfolios || 0)) * 100) / 100;
+    out.push(open ? `${esc(money(open))} is still open and not booked.` : 'No unrealized profit or loss is showing.');
+    return out.join(' ');
+  }
+
   function renderKpis() {
     const p = S.pnl;
     if (!p) return;
@@ -266,14 +300,20 @@
     const win = p.since ? new Date(p.since).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     $('k-final-sub').textContent = `${p.total.trades} closed trade${p.total.trades === 1 ? '' : 's'} · realized only · since ${win} ET`;
 
-    const names = Object.keys(p.agents || {});
-    $('k-agents').innerHTML = (names.length ? names : []).map((a) => {
-      const x = p.agents[a];
+    $('brief-lead').textContent = briefLead(p);
+    $('brief-window').textContent = `Last ${plural(S.pnlDays, 'day')}`;
+    $('brief-note').innerHTML = briefNote(p);
+    $('brief-note').hidden = false;
+
+    $('k-agents').innerHTML = Object.entries(p.agents || {}).map(([a, x]) => {
       const m = agentMeta(a);
-      return `<div class="kpi kpi-agent" style="--agent:${m.color}"><span class="k">${m.label}</span>
-        <span class="v ${cls(x.booked)}">${money(x.booked)}</span>
-        <span class="s">${x.trades} trades · ${x.wins}W ${x.losses}L</span></div>`;
-    }).join('') || '<div class="kpi kpi-agent"><span class="k">AGENTS</span><span class="v flat">$0.00</span><span class="s">no closed trades yet</span></div>';
+      const bar = x.wins || x.losses
+        ? `<span class="hbar" role="img" aria-label="${esc(plural(x.wins, 'win'))}, ${esc(plural(x.losses, 'loss', 'losses'))}">${x.wins ? `<i class="w" style="flex:${+x.wins}"></i>` : ''}${x.losses ? `<i class="l" style="flex:${+x.losses}"></i>` : ''}</span>`
+        : '';
+      return `<div class="kpi kpi-agent">${Theme.glyph(a, 'lg')}<span class="k">${m.label}</span>
+        <span class="v ${cls(x.booked)}">${money(x.booked)}</span>${bar}
+        <span class="s">${esc(plural(x.trades, 'trade'))} · ${esc(plural(x.wins, 'win'))} · ${esc(plural(x.losses, 'loss', 'losses'))}</span></div>`;
+    }).join('') || `<div class="kpi kpi-agent">${Theme.neutralGlyph('lg')}<span class="k">Agents</span><span class="v flat">$0.00</span><span class="s">No closed trades yet</span></div>`;
 
     const u = p.unrealized || {};
     const parts = [];
@@ -292,6 +332,7 @@
 
   function renderSimKpi() {
     $('k-sim-box').hidden = !S.sim;
+    document.querySelector('.flow').classList.toggle('has-sim', S.sim);
     if (!S.sim) return;
     const d = S.simData;
     if (!d) { $('k-sim').textContent = '…'; return; }
@@ -324,8 +365,8 @@
     $('feed-sub').textContent = `${S.symbol} · newest first`;
     $('feed').innerHTML = rows.filter((m) => !S.hidden.has(m.agent)).slice(0, 120).map((m) => {
       const meta = agentMeta(m.agent);
-      return `<div class="feed-row ${m.side}" style="--agent:${meta.color}"><span class="t">${clock(m.time)}</span>
-        <span class="a">${meta.label}</span><span class="m"><em>${esc(m.kind)}</em><b>${esc(m.text)}</b></span></div>`;
+      return `<div class="feed-row ${esc(m.side)}">${Theme.glyph(m.agent)}<div><span class="a">${meta.label}</span><span class="t">${clock(m.time)}</span>
+        <span class="m"><em>${esc(m.kind)}</em><b>${esc(m.text)}</b></span></div></div>`;
     }).join('') || '<div class="empty">No agent output for this symbol in the charted range.</div>';
   }
 
@@ -333,7 +374,7 @@
     const trades = [...(S.pnl?.trades || [])].sort((a, b) => b.time - a.time).slice(0, 80);
     $('trades-body').innerHTML = trades.map((t) => {
       const m = agentMeta(t.agent);
-      return `<tr><td>${dayClock(t.time)}</td><td style="color:${m.color};font-weight:700">${m.label}</td><td>${esc(t.symbol)}</td>
+      return `<tr><td>${dayClock(t.time)}</td><td><span class="agentcell">${Theme.glyph(t.agent, 'xs')}${m.label}</span></td><td>${esc(t.symbol)}</td>
         <td class="r">${t.qty}</td><td class="r">${t.entry_price.toFixed(2)}</td><td class="r">${t.exit_price.toFixed(2)}</td>
         <td class="r ${cls(t.pnl)}">${money(t.pnl)}</td></tr>`;
     }).join('') || '<tr><td colspan="7" class="empty">No closed trades in this window.</td></tr>';
@@ -346,12 +387,11 @@
   /* ── hover read-outs ── */
   function onPriceHover(param) {
     const el = $('hover');
-    const ms = param.time !== undefined ? markerIndex.get(param.time) : null;
-    if (!ms || !ms.length) { el.textContent = 'Hover a marker to read what the agent did there.'; return; }
-    el.innerHTML = ms.slice(0, 6).map((m) => {
-      const meta = agentMeta(m.agent);
-      return `<span class="hv"><b style="color:${meta.color}">${meta.label}</b> ${clock(m.time)} · ${esc(m.text)}</span>`;
-    }).join('');
+    const ms = (param.time !== undefined ? markerIndex.get(param.time) || [] : []).slice(0, 6);
+    if (!ms.length) { el.innerHTML = `${Theme.neutralGlyph()}<div><p>Hover a marker to read what the agent did there.</p></div>`; return; }
+    const mixed = ms.some((m) => m.agent !== ms[0].agent);
+    const lines = ms.map((m) => `<span class="hv">${mixed ? Theme.glyph(m.agent, 'xs') : ''}<span class="who">${agentMeta(m.agent).label}</span><time>${clock(m.time)} ET</time>${esc(m.text)}</span>`).join('');
+    el.innerHTML = `${mixed ? Theme.neutralGlyph() : Theme.glyph(ms[0].agent)}<div>${lines}</div>`;
   }
   function onPnlHover(param) {
     const el = $('pnl-hover');
@@ -360,7 +400,7 @@
     for (const [key, series] of pnlSeries) {
       const d = param.seriesData.get(series);
       if (!d || d.value === undefined) continue;
-      const label = key === 'total' ? 'TOTAL' : agentMeta(key).label;
+      const label = key === 'total' ? 'Total' : agentMeta(key).label;
       parts.push(`<span class="hv"><b>${label}</b> <span class="${cls(d.value)}">${money(d.value)}</span></span>`);
     }
     el.innerHTML = parts.join('');
@@ -370,7 +410,7 @@
   function setConn(state) {
     const el = $('conn');
     el.className = `conn ${state}`;
-    el.querySelector('b').textContent = { live: 'SYNCED', connecting: 'LOADING', '': 'OFFLINE' }[state] ?? 'OFFLINE';
+    el.querySelector('b').textContent = { live: 'Synced', connecting: 'Loading', '': 'Offline' }[state] ?? 'Offline';
   }
 
   const barLimit = () => Math.max(60, Math.min(1000, Math.ceil(S.days * (BARS_PER_DAY[S.tf] || 78) * 1.3) + 40));
@@ -378,7 +418,7 @@
   async function refresh(fit = false) {
     if (S.busy) return;
     S.busy = true;
-    const symbol = S.symbol, tf = S.tf;
+    const symbol = S.symbol, tf = S.tf, days = S.days;
     try {
       const [view, pnl, sim] = await Promise.all([
         API.getAgentView(symbol, tf, barLimit()),
@@ -386,7 +426,7 @@
         S.sim ? API.getSimulation(symbol, tf) : Promise.resolve(null),
       ]);
       if (symbol !== S.symbol || tf !== S.tf) return; // the user moved on while this was loading
-      S.view = view; S.pnl = pnl; S.simData = sim; S.failures = 0;
+      S.view = view; S.pnl = pnl; S.pnlDays = days; S.simData = sim; S.failures = 0;
       setConn('live');
       renderAll();
       if (fit) alignRanges();
@@ -395,6 +435,7 @@
       setConn('');
       if (err.status === 401) { $('page').hidden = true; $('gate').hidden = false; return; }
       message('price-msg', err.message || 'Failed to load');
+      if (!S.pnl) $('brief-lead').textContent = 'Booked profit is unavailable';
     } finally {
       S.busy = false;
     }
@@ -470,6 +511,7 @@
     $('sym').value = S.symbol;
     renderTfButtons();
     if (!initCharts()) return;
+    onPriceHover({});
     bind();
     load(true);
   }

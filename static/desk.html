@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/ennead-tokens.css">
+  <link rel="stylesheet" href="/static/css/ennead-base.css">
   <link rel="stylesheet" href="/static/css/desk.css">
 </head>
 <body>
@@ -18,208 +19,270 @@
       <div class="brand brand-lg" data-brand></div>
       <p class="muted">This desk requires its access token (DESK_TOKEN)</p>
       <input id="login-user" type="hidden" value="desk">
-      <label>TOKEN <input id="login-pass" type="password" autocomplete="current-password" required></label>
+      <label>Token <input id="login-pass" type="password" autocomplete="current-password" required></label>
       <button class="btn btn-go" type="submit">Sign in</button>
       <div id="login-error" class="err"></div>
     </form>
   </div>
 
   <!-- ═══ Desk ═══ -->
-  <div id="desk" class="desk" hidden>
-    <aside class="rail">
-      <a class="brand" href="/desk" aria-label="Ennead AI home" data-brand></a>
-      <nav aria-label="Main navigation">
-        <div class="navgroup">Trading</div>
-        <a class="navlink" href="/desk" title="Desk" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
-        <a class="navlink" href="/agents" title="Agents &amp; P&amp;L"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
-      </nav>
-    </aside>
+  <div id="desk" class="shell" hidden>
+    <a class="skip" href="#main">Skip to the desk</a>
     <div class="work">
       <div class="livestrip"><b>LIVE</b> This Alpaca account trades real money.</div>
-    <header class="topbar">
-      <div class="crumb">Ennead workspace <span>/</span> <b>Desk</b></div>
-      <form id="cmd-form" class="cmd">
-        <span class="cmd-prompt">&gt;</span>
-        <input id="cmd" autocomplete="off" spellcheck="false"
-               placeholder="Ticker or command — AAPL &lt;GO&gt;  ·  AAPL AN  ·  AAPL JG  ·  AP ON  ·  BUY 10  ·  HELP">
-        <button class="btn btn-go" type="submit">GO</button>
-      </form>
-      <div class="top-stats">
-        <div class="stat"><span class="k">EQUITY</span><span class="v" id="t-equity">—</span></div>
-        <div class="stat"><span class="k">DAY P&amp;L</span><span class="v" id="t-daypl">—</span></div>
-        <div class="stat"><span class="k">BP</span><span class="v" id="t-bp">—</span></div>
-        <div class="stat"><span class="k" id="t-mkt-label">MARKET</span><span class="v" id="t-mkt">—</span></div>
-        <div class="stat"><span class="k">NEW YORK</span><span class="v mono" id="t-clock">--:--:--</span></div>
-      </div>
-      <div class="top-right">
-        <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
-        <span id="demo-badge" class="badge badge-demo" hidden title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
-        <span id="auto-badge" class="badge badge-ap" hidden title="The desk autopilot is running">AUTOPILOT</span>
-        <span id="ap-badge" class="badge badge-ap" hidden title="The news bot journaled activity in the last 10 minutes">NEWS BOT</span>
-        <span class="conn" id="conn" title="Live stream"><i></i><b>OFFLINE</b></span>
-        <span id="user" class="muted"></span>
-        <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
-        <button id="logout" class="btn btn-ghost">EXIT</button>
-      </div>
-    </header>
 
-    <div class="tape" id="tape"><div class="tape-track" id="tape-track"></div></div>
-
-    <main class="grid">
-
-      <!-- Watchlist -->
-      <section class="panel p-watch">
-        <div class="ph"><h2>Watchlist</h2><span class="ph-sub" id="watch-count"></span>
-          <form id="watch-add" class="ph-form"><input id="watch-input" placeholder="+ SYM" maxlength="10" spellcheck="false"></form>
+      <header class="topbar">
+        <a class="mbrand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+        <nav class="topnav" aria-label="Main navigation">
+          <a class="navlink" href="/desk" title="Desk" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
+          <a class="navlink" href="/agents" title="Agents &amp; P&amp;L"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
+          <button type="button" class="navlink" data-help-open title="Commands"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5 M12 18h7"/></svg><span class="navlabel">Commands</span></button>
+        </nav>
+        <form id="cmd-form" class="cmd">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4"/></svg>
+          <input id="cmd" autocomplete="off" spellcheck="false" aria-label="Ticker or command" placeholder="Ticker or command: AAPL, AAPL AN, BUY 10, HELP">
+          <kbd class="hide-sm">/</kbd>
+          <button class="btn btn-go" type="submit">Go</button>
+        </form>
+        <div class="top-right">
+          <span id="auto-badge" class="badge badge-ap hide-sm" hidden title="The desk autopilot is running">Autopilot</span>
+          <span id="ap-badge" class="badge badge-ap hide-sm" hidden title="The news bot journaled activity in the last 10 minutes">News bot</span>
+          <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
+          <span id="demo-badge" class="badge badge-demo" hidden title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
+          <span class="conn" id="conn" title="Live stream"><i></i><b>Offline</b></span>
+          <span class="tchip hide-sm"><b id="t-clock">--:--:--</b> ET</span>
+          <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+          <span id="user" class="muted small hide-sm"></span>
+          <button type="button" id="logout" class="iconbtn" aria-label="Sign out" title="Sign out"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M10 16l4-4-4-4 M14 12H4"/></svg></button>
         </div>
-        <div class="pb scroll">
-          <table class="tbl tbl-watch">
-            <thead><tr><th>SYM</th><th class="r">LAST</th><th class="r">CHG</th><th class="r">%CHG</th><th class="r">VOL</th><th></th></tr></thead>
-            <tbody id="watch-body"></tbody>
-          </table>
-        </div>
-      </section>
+      </header>
 
-      <!-- Positions -->
-      <section class="panel p-pos">
-        <div class="ph"><h2>Positions</h2>
-          <select id="pos-src" class="ph-select" title="Alpaca paper account or a local portfolio"><option value="alpaca">ALPACA</option></select>
-          <button class="btn btn-ghost btn-xs" id="pf-new" type="button" title="Create a local paper portfolio">+ PORTFOLIO</button>
-          <span class="ph-sub r" id="pos-upl"></span></div>
-        <div class="pb scroll">
-          <table class="tbl">
-            <thead><tr><th>SYM</th><th class="r">QTY</th><th class="r">AVG</th><th class="r">LAST</th><th class="r">U P&amp;L</th><th class="r">%</th></tr></thead>
-            <tbody id="pos-body"><tr><td colspan="6" class="empty">—</td></tr></tbody>
-          </table>
-        </div>
-      </section>
+      <div class="tape" id="tape" aria-label="Watchlist tape"><div class="tape-track" id="tape-track"></div></div>
 
-      <!-- Chart -->
-      <section class="panel p-chart">
-        <div class="ph ph-quote">
-          <div class="q-sym" id="q-sym">—</div>
-          <div class="q-last" id="q-last">—</div>
-          <div class="q-chg" id="q-chg"></div>
-          <div class="q-grid">
-            <span>BID <b id="q-bid">—</b></span><span>ASK <b id="q-ask">—</b></span>
-            <span>O <b id="q-open">—</b></span><span>H <b id="q-high">—</b></span>
-            <span>L <b id="q-low">—</b></span><span>VOL <b id="q-vol">—</b></span>
-          </div>
-          <div class="ph-tools">
-            <div class="seg" id="tf-seg"></div>
-            <div class="seg" id="ind-seg">
-              <button data-ind="sma" class="on">SMA20</button>
-              <button data-ind="ema" class="on">EMA9</button>
-              <button data-ind="vwap">VWAP</button>
-              <button data-ind="levels" class="on" title="Bot entry / stop / target levels">LEVELS</button>
+      <main class="main main-desk" id="main" tabindex="-1">
+
+        <!-- ═══ Brief: one plain sentence about what is happening (written by renderBrief) ═══ -->
+        <section class="brief" aria-label="Briefing">
+          <div class="brief-copy">
+            <div class="pills">
+              <span class="pill" id="brief-acct" hidden></span>
+              <span class="pill" id="brief-auto" hidden></span>
             </div>
-            <button class="btn btn-amber" id="analyze-btn" title="Technical (RSI, MACD, moving averages) + Jev sentiment + dividend, with size, stop/target and risk">ANALYZE</button>
-            <button class="btn btn-ghost" id="judge-btn" title="Jev judges this symbol's recent headlines with the news bot's rules">JUDGE</button>
+            <h1><span id="brief-line">Connecting to the desk.</span><em id="brief-sub"></em></h1>
+            <p id="brief-last" hidden></p>
+            <div class="actions">
+              <a class="btn primary" href="/agents">See what they booked</a>
+              <a class="btn" href="#automation">Autopilot &amp; news bot</a>
+              <a class="btn" href="#trade">Order ticket</a>
+            </div>
+          </div>
+
+          <div class="crewgrid" aria-label="Agents">
+            <a class="crewcell a-autopilot" href="#automation" data-auto="pilot">
+              <span data-glyph="autopilot" data-size="lg"></span>
+              <span class="body">
+                <span class="who"><b>Autopilot</b><span class="pill" data-k="state">Unknown</span></span>
+                <small data-k="how"></small>
+                <span class="say" data-k="say"></span>
+                <span class="hbar" data-k="bar" hidden><i></i></span>
+                <small class="crew-lim" data-k="lim" hidden></small>
+              </span>
+            </a>
+            <a class="crewcell a-newsbot" href="#automation" data-auto="bot">
+              <span data-glyph="newsbot" data-size="lg"></span>
+              <span class="body">
+                <span class="who"><b>News bot</b><span class="pill" data-k="state">Unknown</span></span>
+                <small data-k="how"></small>
+                <span class="say" data-k="say"></span>
+                <span class="hbar" data-k="bar" hidden><i></i></span>
+                <small class="crew-lim" data-k="lim" hidden></small>
+              </span>
+            </a>
+          </div>
+          <div class="quad quad4" id="acct-strip">
+            <div class="acct-on"><small>Equity</small><b id="t-equity">—</b></div>
+            <div class="acct-on"><small>Day P&amp;L</small><b id="t-daypl">—</b></div>
+            <div class="acct-on"><small>Buying power</small><b id="t-bp">—</b></div>
+            <div class="acct-off"><small>Account</small><b id="acct-note">—</b></div>
+            <div><small id="t-mkt-label">Market</small><b id="t-mkt">—</b></div>
+          </div>
+        </section>
+
+        <!-- phone only: jump pills -->
+        <nav class="jump tabs" aria-label="Jump to">
+          <a class="tab" href="#chart-card">Chart</a><a class="tab" href="#signal">Signal</a><a class="tab" href="#trade">Ticket</a><a class="tab" href="#watch">Watchlist</a><a class="tab" href="#activity">Activity</a><a class="tab" href="#positions">Positions</a><a class="tab" href="#automation">Agents</a><a class="tab" href="#news-card">News</a>
+        </nav>
+
+        <div class="deskgrid">
+          <!-- ═══ main column ═══ -->
+          <div class="deskcol">
+
+            <section class="panel p-chart" id="chart-card">
+              <div class="runhead ph-quote">
+                <div class="inst">
+                  <div class="q-sym" id="q-sym">—</div>
+                  <div class="q-last" id="q-last">—</div>
+                  <div class="q-chg" id="q-chg"></div>
+                </div>
+                <div class="q-grid">
+                  <span>Bid <b id="q-bid">—</b></span><span>Ask <b id="q-ask">—</b></span>
+                  <span>Open <b id="q-open">—</b></span><span>High <b id="q-high">—</b></span>
+                  <span>Low <b id="q-low">—</b></span><span>Volume <b id="q-vol">—</b></span>
+                </div>
+              </div>
+              <div class="ph-tools">
+                <div class="seg" id="tf-seg" title="Chart timeframe"></div>
+                <div class="tabs" id="ind-seg">
+                  <button data-ind="sma" class="on">SMA20</button>
+                  <button data-ind="ema" class="on">EMA9</button>
+                  <button data-ind="vwap">VWAP</button>
+                  <button data-ind="levels" class="on" title="Bot entry / stop / target levels">Levels</button>
+                </div>
+                <span class="grow"></span>
+                <button class="btn btn-amber" id="analyze-btn" title="Technical (RSI, MACD, moving averages) + Jev sentiment + dividend, with size, stop/target and risk">Analyze</button>
+                <button class="btn" id="judge-btn" title="Jev judges this symbol's recent headlines with the news bot's rules">Judge</button>
+                <button type="button" class="btn btn-expand" data-expand aria-pressed="false" title="Open the candle chart full screen (Esc closes)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5"/></svg><span>Expand</span></button>
+              </div>
+              <div class="chart-wrap">
+                <div id="chart"></div>
+                <div class="chart-legend" id="chart-legend"></div>
+                <div class="chart-msg" id="chart-msg" hidden></div>
+              </div>
+              <div class="caption" id="chart-caption" hidden></div>
+            </section>
+
+            <div class="pair">
+              <section class="panel p-signal" id="signal">
+                <div class="ph"><h2>Agent signal</h2><span class="grow"></span><span class="ph-sub" id="sig-time"></span></div>
+                <div class="pb" id="signal-body">
+                  <div class="empty">The agents' latest call on this symbol appears here. Press Analyze (<kbd>SYM AN</kbd>) for the technical + sentiment + dividend view, or Judge (<kbd>SYM JG</kbd>) for the news bot's headline call.</div>
+                </div>
+              </section>
+
+              <section class="panel p-feed" id="activity">
+                <div class="ph"><h2>Agent activity</h2><span class="live-dot" title="Live"></span><span class="grow"></span>
+                  <div class="seg seg-sm" id="feed-filter">
+                    <button data-f="all" class="on">All</button>
+                    <button data-f="signal">Signals</button>
+                    <button data-f="order">Orders</button>
+                    <button data-f="system">System</button>
+                  </div>
+                </div>
+                <div class="pb scroll" id="feed"></div>
+              </section>
+            </div>
+
+            <div class="book">
+              <section class="panel p-pos" id="positions">
+                <div class="ph"><h2>Positions</h2>
+                  <select id="pos-src" class="ph-select" title="Alpaca account or a local portfolio"><option value="alpaca">Alpaca</option></select>
+                  <button class="btn btn-ghost btn-xs" id="pf-new" type="button" title="Create a local paper portfolio">+ Portfolio</button>
+                  <span class="grow"></span><span class="ph-sub" id="pos-upl"></span></div>
+                <div class="scroll">
+                  <table class="tbl tbl-stack tbl-pos">
+                    <thead><tr><th>Symbol</th><th class="r">Qty</th><th class="r">Avg</th><th class="r">Last</th><th class="r">Unrealized</th><th class="r">%</th></tr></thead>
+                    <tbody id="pos-body"><tr><td colspan="6" class="empty">—</td></tr></tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="panel p-orders" id="orders">
+                <div class="ph"><h2>Orders</h2><span class="ph-sub" id="blotter-sub">Alpaca</span></div>
+                <div class="scroll">
+                  <table class="tbl tbl-stack tbl-orders">
+                    <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th class="r">Qty</th><th class="r">Filled</th><th class="r">Price</th><th>Status</th><th></th></tr></thead>
+                    <tbody id="orders-body"><tr><td colspan="8" class="empty">—</td></tr></tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- ═══ side column ═══ -->
+          <div class="deskcol">
+
+            <section class="panel p-watch" id="watch">
+              <div class="ph"><h2>Watchlist</h2><span class="ph-sub" id="watch-count"></span><span class="grow"></span>
+                <form id="watch-add" class="ph-form"><input id="watch-input" placeholder="+ Add symbol" maxlength="10" spellcheck="false" aria-label="Add a symbol to the watchlist"></form>
+              </div>
+              <div class="scroll">
+                <table class="tbl tbl-watch">
+                  <thead><tr><th>Symbol</th><th class="r">Last</th><th class="r">Chg</th><th class="r">% Chg</th><th class="r">Vol</th><th></th></tr></thead>
+                  <tbody id="watch-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel p-ticket" id="trade">
+              <div class="ph"><h2>Order ticket</h2><span class="grow"></span><span class="pill" id="tk-sub">Paper · market · day</span></div>
+              <form class="pb ticket" id="ticket">
+                <div class="side-toggle">
+                  <button type="button" data-side="BUY" class="on buy">Buy</button>
+                  <button type="button" data-side="SELL" class="sell">Sell</button>
+                </div>
+                <label>Symbol <input id="tk-sym" maxlength="10" spellcheck="false" required></label>
+                <label>Quantity <input id="tk-qty" type="number" min="1" step="1" value="1" required></label>
+                <label class="wide">Route to <select id="tk-dest"><option value="alpaca">Alpaca account</option></select></label>
+                <div class="tk-est"><span>Estimated cost</span><b id="tk-est">—</b></div>
+                <button class="btn btn-buy" id="tk-submit" type="submit">Send buy</button>
+                <div class="tk-msg" id="tk-msg"></div>
+              </form>
+            </section>
+
+            <section class="panel p-auto" id="automation">
+              <div class="ph"><h2>Automation</h2><span class="grow"></span>
+                <span class="state" id="pilot-state">Off</span>
+                <span class="state" id="ap-state" hidden>—</span>
+              </div>
+              <div class="sect">
+                <div class="tabs" id="auto-tabs">
+                  <button data-tab="pilot" class="on"><span data-glyph="autopilot" data-size="xs"></span>Autopilot</button>
+                  <button data-tab="bot"><span data-glyph="newsbot" data-size="xs"></span>News bot</button>
+                </div>
+              </div>
+              <form class="pb auto" id="pilot-form">
+                <label class="wide">Symbols <input id="pilot-syms" spellcheck="false" placeholder="AUTO = today's in-play stocks · or NVDA,TSLA · empty = watchlist"></label>
+                <label>Every
+                  <select id="pilot-interval">
+                    <option value="60">1 min</option><option value="300" selected>5 min</option>
+                    <option value="900">15 min</option><option value="1800">30 min</option><option value="3600">1 hr</option>
+                  </select>
+                </label>
+                <label>Portfolio <select id="pilot-portfolio"><option value="default">default</option></select></label>
+                <label class="wide">Mode
+                  <select id="pilot-mode">
+                    <option value="signals">Signals only: analyze, don't trade</option>
+                    <option value="record">Record trades in the local portfolio</option>
+                    <option value="paper">Send Alpaca paper orders</option>
+                  </select>
+                </label>
+                <div class="ap-status wide" id="pilot-status"></div>
+                <button class="btn btn-amber wide" id="pilot-toggle" type="submit">Start autopilot</button>
+              </form>
+              <div class="pb auto" id="ap-status" hidden>
+                <div class="empty">Waiting for the news bot's status…</div>
+              </div>
+            </section>
+
+            <section class="panel p-news" id="news-card">
+              <div class="ph"><h2>News</h2><span class="ph-sub" id="news-sym"></span></div>
+              <div class="scroll" id="news"></div>
+            </section>
           </div>
         </div>
-        <div class="chart-wrap">
-          <div id="chart"></div>
-          <div class="chart-legend" id="chart-legend"></div>
-          <div class="chart-msg" id="chart-msg" hidden></div>
-        </div>
-      </section>
+      </main>
 
-      <!-- Agent signal -->
-      <section class="panel p-signal">
-        <div class="ph"><h2>Agent signal</h2><span class="ph-sub" id="sig-time"></span></div>
-        <div class="pb" id="signal-body">
-          <div class="empty">The agents' latest call on this symbol appears here. Press ANALYZE (<kbd>SYM AN</kbd>) for the technical + sentiment + dividend view, or JUDGE (<kbd>SYM JG</kbd>) for the news bot's headline call.</div>
-        </div>
-      </section>
-
-      <!-- Activity -->
-      <section class="panel p-feed">
-        <div class="ph"><h2>Agent activity</h2><span class="live-dot"></span>
-          <div class="seg seg-sm" id="feed-filter">
-            <button data-f="all" class="on">ALL</button>
-            <button data-f="signal">SIGNALS</button>
-            <button data-f="order">ORDERS</button>
-            <button data-f="system">SYS</button>
-          </div>
-        </div>
-        <div class="pb scroll" id="feed"></div>
-      </section>
-
-      <!-- News -->
-      <section class="panel p-news">
-        <div class="ph"><h2>News</h2><span class="ph-sub" id="news-sym"></span></div>
-        <div class="pb scroll" id="news"></div>
-      </section>
-
-      <!-- Blotter -->
-      <section class="panel p-orders">
-        <div class="ph"><h2>Order blotter</h2><span class="ph-sub" id="blotter-sub">ALPACA</span></div>
-        <div class="pb scroll">
-          <table class="tbl">
-            <thead><tr><th>TIME</th><th>SYM</th><th>SIDE</th><th class="r">QTY</th><th class="r">FILLED</th><th class="r">PRICE</th><th>STATUS</th><th></th></tr></thead>
-            <tbody id="orders-body"><tr><td colspan="8" class="empty">—</td></tr></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Ticket -->
-      <section class="panel p-ticket">
-        <div class="ph"><h2>Order ticket</h2><span class="ph-sub" id="tk-sub">PAPER · MKT · DAY</span></div>
-        <form class="pb ticket" id="ticket">
-          <div class="side-toggle">
-            <button type="button" data-side="BUY" class="on buy">BUY</button>
-            <button type="button" data-side="SELL" class="sell">SELL</button>
-          </div>
-          <label>SYMBOL <input id="tk-sym" maxlength="10" spellcheck="false" required></label>
-          <label>QTY <input id="tk-qty" type="number" min="1" step="1" value="1" required></label>
-          <label class="wide">ROUTE TO <select id="tk-dest"><option value="alpaca">Alpaca account</option></select></label>
-          <div class="tk-est">EST <b id="tk-est">—</b></div>
-          <button class="btn btn-buy" id="tk-submit" type="submit">SEND BUY</button>
-          <div class="tk-msg" id="tk-msg"></div>
-        </form>
-      </section>
-
-      <!-- Autopilot + news bot -->
-      <section class="panel p-auto">
-        <div class="ph">
-          <div class="seg seg-sm" id="auto-tabs">
-            <button data-tab="pilot" class="on">AUTOPILOT</button>
-            <button data-tab="bot">NEWS BOT</button>
-          </div>
-          <span class="ph-sub" id="pilot-state">OFF</span>
-          <span class="ph-sub" id="ap-state" hidden>—</span>
-        </div>
-        <form class="pb auto" id="pilot-form">
-          <label class="wide">SYMBOLS <input id="pilot-syms" spellcheck="false" placeholder="AUTO = today's in-play stocks · or NVDA,TSLA · empty = watchlist"></label>
-          <label>EVERY
-            <select id="pilot-interval">
-              <option value="60">1 min</option><option value="300" selected>5 min</option>
-              <option value="900">15 min</option><option value="1800">30 min</option><option value="3600">1 hr</option>
-            </select>
-          </label>
-          <label>PORTFOLIO <select id="pilot-portfolio"><option value="default">default</option></select></label>
-          <label class="wide">MODE
-            <select id="pilot-mode">
-              <option value="signals">Signals only — analyze, don't trade</option>
-              <option value="record">Record trades in the local portfolio</option>
-              <option value="paper">Send Alpaca paper orders</option>
-            </select>
-          </label>
-          <div class="ap-status wide" id="pilot-status"></div>
-          <button class="btn btn-amber wide" id="pilot-toggle" type="submit">START AUTOPILOT</button>
-        </form>
-        <div class="pb auto" id="ap-status" hidden>
-          <div class="empty">Waiting for the news bot's status…</div>
-        </div>
-      </section>
-
-    </main>
+      <nav class="bottomnav" aria-label="Quick navigation">
+        <a href="/desk" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg>Desk</a>
+        <a href="/agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg>Agents &amp; P&amp;L</a>
+        <a href="#trade"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v13 M4 14l3 3 3-3 M17 20V7 M14 10l3-3 3 3"/></svg>Ticket</a>
+      </nav>
     </div>
   </div>
 
-  <div id="help" class="modal" hidden>
+  <div id="help" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
     <div class="modal-card">
-      <h2>Commands</h2>
+      <h2 id="help-title">Commands</h2>
       <table class="tbl">
         <tr><td><kbd>AAPL</kbd> <kbd>&lt;GO&gt;</kbd></td><td>Load symbol into chart, quote, news and ticket</td></tr>
         <tr><td><kbd>AAPL AN</kbd></td><td>Load and analyze: RSI / MACD / moving averages + Jev sentiment + dividend, with size, stop/target and risk</td></tr>
@@ -234,7 +297,7 @@
         <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Move through the watchlist</td></tr>
       </table>
       <p class="muted small">Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts™ (Apache 2.0).</p>
-      <button class="btn btn-ghost" id="help-close">CLOSE</button>
+      <button class="btn btn-ghost" id="help-close">Close</button>
     </div>
   </div>
 

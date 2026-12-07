@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/ennead-tokens.css">
-  <link rel="stylesheet" href="/static/css/desk.css">
+  <link rel="stylesheet" href="/static/css/ennead-base.css">
   <link rel="stylesheet" href="/static/css/agents.css">
 </head>
 <body>
@@ -20,116 +20,157 @@
     </div>
   </div>
 
-  <div id="page" class="desk" hidden>
-    <aside class="rail">
-      <a class="brand" href="/desk" aria-label="Ennead AI home" data-brand></a>
-      <nav aria-label="Main navigation">
-        <div class="navgroup">Trading</div>
-        <a class="navlink" href="/desk" title="Desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
-        <a class="navlink" href="/agents" title="Agents &amp; P&amp;L" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
-      </nav>
-    </aside>
+  <div id="page" class="shell" hidden>
+    <a class="skip" href="#main">Skip to the agents page</a>
     <div class="work">
       <div class="livestrip"><b>LIVE</b> This Alpaca account trades real money.</div>
-    <header class="topbar">
-      <div class="crumb">Ennead workspace <span>/</span> <b>Agents &amp; P&amp;L</b></div>
-      <form id="sym-form" class="cmd">
-        <span class="cmd-prompt">&gt;</span>
-        <input id="sym" list="sym-list" autocomplete="off" spellcheck="false" maxlength="10" value="SPY" aria-label="Symbol">
-        <datalist id="sym-list"></datalist>
-        <button class="btn btn-go" type="submit">GO</button>
-      </form>
-      <div class="seg" id="tf-seg" title="Candle timeframe"></div>
-      <div class="seg" id="days-seg" title="Booked-profit window">
-        <button data-d="1" class="on">1D</button><button data-d="3">3D</button><button data-d="5">5D</button><button data-d="10">10D</button>
-      </div>
-      <label class="sim-toggle" title="Replay the autopilot's technical strategy over the charted bars. Not real trades.">
-        <input type="checkbox" id="sim"> SIMULATE
-      </label>
-      <div class="top-right">
-        <span id="demo-badge" class="badge badge-demo" hidden title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
-        <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
-        <span class="conn" id="conn" title="Refreshes every 5 seconds"><i></i><b>OFFLINE</b></span>
-        <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
-      </div>
-    </header>
 
-    <section class="kpis" id="kpis">
-      <div class="kpi kpi-final">
-        <span class="k">Final booked P&amp;L</span>
-        <span class="v big" id="k-final">—</span>
-        <span class="s" id="k-final-sub">realized only</span>
-      </div>
-      <div id="k-agents" class="kpi-agents"></div>
-      <div class="kpi">
-        <span class="k">Unrealized <i class="tag">NOT BOOKED</i></span>
-        <span class="v" id="k-unreal">—</span>
-        <span class="s" id="k-unreal-sub">open positions</span>
-      </div>
-      <div class="kpi kpi-sim" id="k-sim-box" hidden>
-        <span class="k">Simulated <i class="tag tag-sim">NOT REAL</i></span>
-        <span class="v" id="k-sim">—</span>
-        <span class="s" id="k-sim-sub"></span>
-      </div>
-    </section>
-
-    <section class="pipe" id="pipe" aria-label="How the agents produce output">
-      <div class="step"><b id="p-sig">0</b><span>SIGNALS</span></div><i>&rsaquo;</i>
-      <div class="step"><b id="p-ord">0</b><span>ORDERS</span></div><i>&rsaquo;</i>
-      <div class="step"><b id="p-fill">0</b><span>FILLS</span></div><i>&rsaquo;</i>
-      <div class="step"><b id="p-closed">0</b><span>CLOSED</span></div><i>&rsaquo;</i>
-      <div class="step step-end"><b id="p-booked">$0.00</b><span>BOOKED</span></div>
-      <div class="pipe-note" id="pipe-note"></div>
-    </section>
-
-    <main class="ag-grid">
-      <section class="panel p-candles">
-        <div class="ph">
-          <h2>Agent output on <span id="c-sym">SPY</span></h2>
-          <span class="ph-sub" id="c-sub"></span>
-          <div class="legend" id="legend"></div>
+      <header class="topbar">
+        <a class="mbrand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+        <nav class="topnav" aria-label="Main navigation">
+          <a class="navlink" href="/desk" title="Desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
+          <a class="navlink" href="/agents" title="Agents &amp; P&amp;L" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
+        </nav>
+        <form id="sym-form" class="cmd">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4"/></svg>
+          <input id="sym" list="sym-list" autocomplete="off" spellcheck="false" maxlength="10" value="SPY" aria-label="Symbol to chart">
+          <datalist id="sym-list"></datalist>
+          <button class="btn btn-go" type="submit">Go</button>
+        </form>
+        <div class="top-right">
+          <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
+          <span id="demo-badge" class="badge badge-demo" hidden title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
+          <span class="conn" id="conn" title="Refreshes every 5 seconds"><i></i><b>Offline</b></span>
+          <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
         </div>
-        <div class="chart-wrap">
-          <div id="price-chart" class="chart"></div>
-          <div class="chart-legend" id="hover">Hover a bar to read what the agents did there.</div>
-          <div class="chart-msg" id="price-msg" hidden></div>
-        </div>
-      </section>
+      </header>
 
-      <section class="panel p-pnl">
-        <div class="ph">
-          <h2>Cumulative booked profit</h2>
-          <span class="ph-sub" id="pnl-sub">all symbols · realized only</span>
-          <div class="legend" id="pnl-legend"></div>
-        </div>
-        <div class="chart-wrap">
-          <div id="pnl-chart" class="chart"></div>
-          <div class="chart-legend" id="pnl-hover"></div>
-          <div class="chart-msg" id="pnl-msg" hidden></div>
-        </div>
-      </section>
+      <main class="main" id="main" tabindex="-1">
 
-      <section class="panel p-feed">
-        <div class="ph"><h2>What the agents did</h2><span class="ph-sub" id="feed-sub"></span></div>
-        <div class="pb scroll" id="feed"></div>
-      </section>
-
-      <section class="panel p-trades">
-        <div class="ph"><h2>Closed trades</h2><span class="ph-sub" id="trades-sub"></span></div>
-        <div class="pb scroll">
-          <table class="tbl">
-            <thead><tr><th>CLOSED</th><th>AGENT</th><th>SYM</th><th class="r">QTY</th><th class="r">ENTRY</th><th class="r">EXIT</th><th class="r">P&amp;L</th></tr></thead>
-            <tbody id="trades-body"><tr><td colspan="7" class="empty">—</td></tr></tbody>
-          </table>
+        <div class="pagehead">
+          <div>
+            <h1>Agents &amp; P&amp;L</h1>
+            <p>What each agent did on the candles, and the profit it actually booked.</p>
+          </div>
+          <div class="actions">
+            <span class="ph-sub">Booked-profit window</span>
+            <div class="seg" id="days-seg" title="Booked-profit window">
+              <button data-d="1" class="on">1D</button><button data-d="3">3D</button><button data-d="5">5D</button><button data-d="10">10D</button>
+            </div>
+          </div>
         </div>
-      </section>
-    </main>
 
-    <footer class="foot">
-      Booked = realized profit from closed trades (Alpaca fills matched first-in-first-out, plus local portfolio fills). Open positions are shown separately and never added.
-      The simulation replays the autopilot's technical strategy on the charted bars; it is not a record of orders.
-      Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts&trade; (Apache 2.0).
-    </footer>
+        <!-- ═══ Brief: the booked figure as a sentence ═══ -->
+        <section class="brief" id="kpis" aria-label="Booked profit">
+          <div class="brief-copy">
+            <div class="pills">
+              <span class="pill mint">Realized only</span>
+              <span class="pill">All symbols</span>
+              <span class="pill" id="brief-window">Last 1 day</span>
+            </div>
+            <h2 class="say">
+              <span class="lead" id="brief-lead">Loading booked profit</span>
+              <span class="v big flat" id="k-final">—</span>
+            </h2>
+            <p id="k-final-sub">realized only</p>
+            <p id="brief-note" hidden></p>
+          </div>
+
+          <div class="crewgrid" aria-label="Booked by agent">
+            <h2>Who booked it</h2>
+            <div class="agentgrid">
+              <div id="k-agents" class="kpi-agents"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ═══ From signal to booked profit, plus what is not booked ═══ -->
+        <div class="flow">
+          <section class="card pipecard" id="pipe" aria-label="How the agents' output became profit">
+            <div class="pipe">
+              <div class="step"><b id="p-sig">0</b><span>Signals</span><small>calls the agents made</small></div>
+              <div class="step"><b id="p-ord">0</b><span>Orders</span><small>sent to the broker</small></div>
+              <div class="step"><b id="p-fill">0</b><span>Fills</span><small>buys and sells filled</small></div>
+              <div class="step"><b id="p-closed">0</b><span>Closed</span><small>trades opened and sold</small></div>
+              <div class="step step-end"><b id="p-booked">$0.00</b><span>Booked</span><small>realized profit</small></div>
+              <div class="pipe-note" id="pipe-note"></div>
+            </div>
+          </section>
+          <div class="kpi">
+            <span class="k">Unrealized <i class="tag">NOT BOOKED</i></span>
+            <span class="v flat" id="k-unreal">—</span>
+            <span class="s" id="k-unreal-sub">open positions</span>
+          </div>
+          <div class="kpi kpi-sim" id="k-sim-box" hidden>
+            <span class="k">Simulated <i class="tag tag-sim">NOT REAL</i></span>
+            <span class="v" id="k-sim">—</span>
+            <span class="s" id="k-sim-sub"></span>
+          </div>
+        </div>
+
+        <div class="ag-grid">
+          <!-- both charts live in one card so they always share one width and one time axis -->
+          <section class="panel charts p-candles">
+            <div class="ph">
+              <h2>Agent output on <span id="c-sym">SPY</span></h2>
+              <span class="ph-sub" id="c-sub"></span>
+              <span class="grow"></span>
+              <div class="seg" id="tf-seg" title="Candle timeframe"></div>
+              <label class="sim-toggle" title="Replay the autopilot's technical strategy over the charted bars. Not real trades.">
+                <input type="checkbox" id="sim" role="switch"> Simulate
+              </label>
+              <button type="button" class="btn btn-expand" data-expand aria-pressed="false" title="Open the charts full screen (Esc closes)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5"/></svg><span>Expand</span></button>
+            </div>
+            <div class="sect">
+              <div class="legend" id="legend"></div>
+              <span class="grow"></span><span class="ph-sub hide-sm" id="legend-hint" hidden>Select an agent to hide it</span>
+            </div>
+            <div class="chart-wrap">
+              <div id="price-chart" class="chart"></div>
+              <div class="chart-msg" id="price-msg" hidden></div>
+            </div>
+            <div class="caption" id="hover"></div>
+
+            <div class="sect" style="padding-top:18px">
+              <h3>Cumulative booked profit</h3>
+              <span class="ph-sub" id="pnl-sub">all symbols · realized only</span>
+              <span class="grow"></span>
+              <div class="legend" id="pnl-legend"></div>
+            </div>
+            <div class="chart-wrap">
+              <div id="pnl-chart" class="chart"></div>
+              <div class="chart-msg" id="pnl-msg" hidden></div>
+            </div>
+            <div class="pnl-read" id="pnl-hover"></div>
+          </section>
+
+          <section class="panel p-feed">
+            <div class="ph"><h2>What the agents did</h2><span class="ph-sub" id="feed-sub"></span></div>
+            <div class="scroll" id="feed"></div>
+          </section>
+
+          <section class="panel p-trades">
+            <div class="ph"><h2>Closed trades</h2><span class="ph-sub" id="trades-sub"></span></div>
+            <div class="scroll">
+              <table class="tbl tbl-stack tbl-trades">
+                <thead><tr><th>Closed</th><th>Agent</th><th>Symbol</th><th class="r">Qty</th><th class="r">Entry</th><th class="r">Exit</th><th class="r">P&amp;L</th></tr></thead>
+                <tbody id="trades-body"><tr><td colspan="7" class="empty">—</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <footer class="foot">
+          Booked = realized profit from closed trades (Alpaca fills matched first-in-first-out, plus local portfolio fills). Open positions are shown separately and never added.
+          The simulation replays the autopilot's technical strategy on the charted bars; it is not a record of orders.
+          Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts&trade; (Apache 2.0).
+        </footer>
+      </main>
+
+      <nav class="bottomnav" aria-label="Quick navigation">
+        <a href="/desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg>Desk</a>
+        <a href="/agents" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg>Agents &amp; P&amp;L</a>
+      </nav>
     </div>
   </div>
 

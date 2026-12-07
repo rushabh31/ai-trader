@@ -28,7 +28,7 @@
     order_submitted: 'ORDER', order_failed: 'REJ', order_cancelled: 'CXL', order_skipped: 'SKIP',
     flatten: 'FLAT', guard: 'GUARD',
   };
-  const MODE_LABEL = { signals: 'SIGNALS ONLY', record: 'LOCAL PORTFOLIO', paper: 'ALPACA PAPER ORDERS', live: 'LIVE ORDERS · REAL MONEY' };
+  const MODE_LABEL = { signals: 'Signals only', record: 'Local portfolio', paper: 'Alpaca paper orders', live: 'LIVE ORDERS · REAL MONEY' };
 
   // An event's call for the signal panel: a full analysis (autopilot / ANALYZE)
   // or the news bot's headline call. Returns null when the event carries neither.
@@ -63,6 +63,8 @@
     wsRetry: 0,
     analyzing: new Set(),
     selectedRow: -1,
+    conn: '',      // live stream state, as shown in #conn
+    hello: false,  // true once the stream has sent the current state
   };
 
   /* ═══ Formatting ═══ */
@@ -167,12 +169,13 @@
     $('demo-badge').hidden = !S.config.demo_mode;
     $('live-badge').hidden = !isLive();
     document.body.classList.toggle('is-live', isLive());
-    const acctLabel = isLive() ? 'ALPACA LIVE' : 'ALPACA PAPER';
+    const acctLabel = isLive() ? 'ALPACA LIVE' : 'Alpaca paper';
     $('blotter-sub').textContent = acctLabel;
     $('pos-src').options[0].textContent = acctLabel;
     // The autopilot's broker mode must match the account: offer paper or live, not both.
     const brokerOpt = $('pilot-mode').querySelector('option[value="paper"]');
     if (isLive() && brokerOpt) { brokerOpt.value = 'live'; brokerOpt.textContent = 'Send LIVE orders — REAL MONEY'; }
+    renderBrief();
     updateTicketMode();
     if (!S.config.timeframes.includes(S.tf)) S.tf = S.config.default_timeframe;
 
@@ -198,7 +201,10 @@
   function setConn(state) {
     const el = $('conn');
     el.className = `conn ${state}`;
-    el.querySelector('b').textContent = { live: 'STREAMING', connecting: 'CONNECTING', '': 'OFFLINE' }[state] ?? 'OFFLINE';
+    el.querySelector('b').textContent = { live: 'Streaming', connecting: 'Connecting', '': 'Offline' }[state] ?? 'Offline';
+    S.conn = state;
+    if (state !== 'live') S.hello = false;
+    renderBrief();
   }
 
   function connect() {
@@ -242,6 +248,7 @@
     switch (msg.type) {
       case 'hello':
         S.events = msg.data.events || [];
+        S.hello = true;
         S.events.slice().reverse().forEach((e) => { const d = decisionOf(e); if (d && e.symbol) S.decisions[e.symbol] = d; });
         renderFeed();
         setNewsbot(msg.data.newsbot);
@@ -249,6 +256,8 @@
         if (msg.data.portfolios) setPortfolioNames(msg.data.portfolios);
         if (msg.data.account) setAccount(msg.data.account);
         if (S.decisions[S.symbol]) renderSignal(S.decisions[S.symbol]);
+        renderBrief();
+        renderCaption();
         break;
       case 'quotes': onQuotes(msg.data); break;
       case 'event': onEvent(msg.data); break;
@@ -287,7 +296,7 @@
         <td class="r"><span class="x" title="Remove">✕</span></td>
       </tr>`).join('');
     S.watchlist.forEach((sym) => S.quotes[sym] && updateWatchRow(sym, S.quotes[sym]));
-    $('watch-count').textContent = `${S.watchlist.length} SYM`;
+    $('watch-count').textContent = `${S.watchlist.length} symbol${S.watchlist.length === 1 ? '' : 's'}`;
   }
 
   function updateWatchRow(sym, q, prev) {
@@ -363,6 +372,7 @@
     loadBars();
     loadNews();
     updateTicketEst();
+    renderCaption();
   }
 
   function renderQuoteHeader(q, prev) {
@@ -400,7 +410,7 @@
     candles = chart.addCandlestickSeries(Theme.candleOptions());
     volumeSeries = chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    const line = (token) => chart.addLineSeries({ color: Theme.color(token), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    const line = ([token, alpha]) => chart.addLineSeries({ color: Theme.color(token, alpha), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
     smaSeries = line(INDICATOR.sma);
     emaSeries = line(INDICATOR.ema);
     vwapSeries = line(INDICATOR.vwap);
@@ -409,16 +419,16 @@
   }
 
   // Indicator lines use semantic tokens, so they follow the theme.
-  const INDICATOR = { sma: 'amber', ema: 'blue', vwap: 'violet-t' };
+  const INDICATOR = { sma: ['text', 0.5], ema: ['blue'], vwap: ['teal-t'] };
   const volumeColor = (b) => Theme.color(b.close >= b.open ? 'green' : 'red', 0.25);
 
   function repaintChart() {
     if (!chart) return;
     chart.applyOptions(Theme.chartOptions({ timeScale: { rightOffset: 6 } }));
     candles.applyOptions(Theme.candleOptions());
-    smaSeries.applyOptions({ color: Theme.color(INDICATOR.sma) });
-    emaSeries.applyOptions({ color: Theme.color(INDICATOR.ema) });
-    vwapSeries.applyOptions({ color: Theme.color(INDICATOR.vwap) });
+    smaSeries.applyOptions({ color: Theme.color(...INDICATOR.sma) });
+    emaSeries.applyOptions({ color: Theme.color(...INDICATOR.ema) });
+    vwapSeries.applyOptions({ color: Theme.color(...INDICATOR.vwap) });
     volumeSeries.setData(S.bars.map((b) => ({ time: chartTime(b.time), value: b.volume, color: volumeColor(b) })));
     drawLevels();
     renderLegend();
@@ -551,9 +561,9 @@
       <span>O <b>${px(bar.open)}</b></span><span>H <b>${px(bar.high)}</b></span>
       <span>L <b>${px(bar.low)}</b></span><span>C <b class="${d}">${px(bar.close)}</b></span>
       <span>V <b>${vol(bar.volume)}</b></span>
-      ${S.indicators.sma ? '<span style="color:var(--amber-t)">SMA20</span>' : ''}
+      ${S.indicators.sma ? '<span style="color:var(--sub)">SMA20</span>' : ''}
       ${S.indicators.ema ? '<span style="color:var(--blue-t)">EMA9</span>' : ''}
-      ${S.indicators.vwap && S.tf !== '1Day' ? '<span style="color:var(--violet-t)">VWAP</span>' : ''}`;
+      ${S.indicators.vwap && S.tf !== '1Day' ? '<span style="color:var(--teal-t)">VWAP</span>' : ''}`;
   }
 
   // Fold each streaming quote into the forming bar so the chart ticks live.
@@ -616,7 +626,7 @@
 
   function renderSignalEmpty() {
     $('sig-time').textContent = '';
-    $('signal-body').innerHTML = '<div class="empty">No call on this symbol yet. Press ANALYZE (<kbd>SYM AN</kbd>) for technical + sentiment + dividend with size, stop/target and risk, or JUDGE (<kbd>SYM JG</kbd>) for the news bot\'s headline call.</div>';
+    $('signal-body').innerHTML = '<div class="empty">No call on this symbol yet. Press Analyze (<kbd>SYM AN</kbd>) for technical + sentiment + dividend with size, stop/target and risk, or Judge (<kbd>SYM JG</kbd>) for the news bot\'s headline call.</div>';
   }
 
   function renderAnalyzing(kind) {
@@ -632,9 +642,22 @@
     return isAnalysis(d) ? renderAnalysis(d) : renderNewsCall(d);
   }
 
+  const quad = (pairs) => `<div class="quad">${pairs.map(([label, value, cls]) =>
+    `<div><small>${label}</small><b class="${cls || ''}" title="${esc(value)}">${esc(value)}</b></div>`).join('')}</div>`;
+
+  // Money at risk against money to gain for this size. Needs a real plan: a side, a size and three prices.
+  function riskReward(n) {
+    const entry = num(n.price), stop = num(n.risk.stop_loss), target = num(n.risk.take_profit), qty = num(n.qty);
+    if (n.rec === 'HOLD' || !(qty > 0) || !(entry > 0) || !(stop > 0) || !(target > 0)) return '';
+    const risk = Math.abs(entry - stop) * qty, reward = Math.abs(target - entry) * qty;
+    if (!(risk + reward > 0)) return '';
+    return `<div><div class="rr" role="img" aria-label="Risk ${money(risk)} against reward ${money(reward)}"><i class="risk" style="flex:${risk}"></i><i class="reward" style="flex:${reward}"></i></div>
+      <div class="rrcap"><span>Risk ${money(risk)}</span><span>Reward ${money(reward)}</span></div></div>`;
+  }
+
   function renderAnalysis(d) {
     const n = normalizeDecision(d);
-    const who = d.source === 'autopilot' ? 'AUTOPILOT' : 'ANALYZE';
+    const who = d.source === 'autopilot' ? 'Autopilot' : 'Analyze';
     $('sig-time').textContent = `${who}${n.ts ? ` @ ${etTime(n.ts)} ET` : ''}`;
     const strat = (name) => {
       const s = n.signals[name];
@@ -647,24 +670,23 @@
         <div class="strat-r" title="${esc(s.reason)}">${esc(s.reason || '—')}</div></div>`;
     };
     const r = n.risk, ind = n.ind;
+    const title = n.rec === 'HOLD' ? 'Hold' : `${n.rec === 'BUY' ? 'Buy' : 'Sell'} ${num(n.qty) ?? 0} ${d.symbol || S.symbol}`;
+    const rr = fixed(r.risk_reward_ratio, 2);
     $('signal-body').innerHTML = `
       <div class="sig">
         <div class="sig-call">
-          <div class="sig-rec ${esc(n.rec)}">${esc(n.rec)}</div>
-          <div class="sig-meta">QTY <b>${num(n.qty) ?? 0}</b> · CONF <b>${Math.round(n.conf * 100)}%</b></div>
+          <div class="sig-rec ${esc(n.rec)}">${esc(title)}</div>
+          <div class="sig-meta">Confidence <b>${Math.round(n.conf * 100)}%</b> · <b class="up">${num(n.confirming) ?? 0}</b> confirming · <b class="down">${num(n.conflicting) ?? 0}</b> conflicting</div>
           <div class="meter"><i style="width:${Math.round(n.conf * 100)}%"></i></div>
-          <div class="sig-meta"><b class="up">${n.confirming}</b> confirming · <b class="down">${n.conflicting}</b> conflicting</div>
           <div class="sig-reason">${esc(n.reason)}</div>
-          ${d.capital_source ? `<div class="sig-meta muted">sized on ${esc(d.capital_source)} ${money(d.capital)}${num(d.held) ? ` · holds ${d.held}` : ''}</div>` : ''}
+          ${d.capital_source ? `<div class="sig-meta muted">Sized on ${esc(d.capital_source)} ${money(d.capital)}${num(d.held) ? ` · holds ${num(d.held)}` : ''}</div>` : ''}
         </div>
+        ${quad([['Entry', px(n.price)], ['Risk : reward', rr === '—' ? rr : `1 : ${rr}`], ['Stop', px(r.stop_loss), 'down'], ['Target', px(r.take_profit), 'up']])}
+        ${riskReward(n)}
         <div class="strats">${['technical', 'sentiment', 'dividend'].map(strat).join('')}</div>
         <div class="kv">
-          <span>ENTRY</span><b>${px(n.price)}</b>
-          <span>STOP</span><b class="down">${px(r.stop_loss)}</b>
-          <span>TARGET</span><b class="up">${px(r.take_profit)}</b>
-          <span>R:R</span><b>${fixed(r.risk_reward_ratio, 2)}</b>
-          <span>POS VALUE</span><b>${money(r.position_value)}</b>
-          <span>RISK</span><b>${money(r.total_risk)}${num(r.risk_percentage) !== null ? ` · ${(+r.risk_percentage).toFixed(1)}%` : ''}</b>
+          <span>Position value</span><b>${money(r.position_value)}</b>
+          <span>Risk</span><b>${money(r.total_risk)}${num(r.risk_percentage) !== null ? ` · ${(+r.risk_percentage).toFixed(1)}%` : ''}</b>
           <span>RSI</span><b>${fixed(ind.rsi, 1)}</b>
           <span>MACD</span><b>${fixed(ind.macd, 3)}</b>
           <span>SMA20</span><b>${px(ind.sma_20)}</b>
@@ -675,7 +697,7 @@
 
   function renderNewsCall(d) {
     const n = normalizeDecision(d);
-    const who = d.source === 'judge' ? 'JUDGE' : 'NEWS BOT';
+    const who = d.source === 'judge' ? 'Judge' : 'News bot';
     $('sig-time').textContent = `${who}${n.ts ? ` @ ${etTime(n.ts)} ET` : ''}`;
     const rows = (d.headlines || []).map((h) => `
       <div class="strat ${h.action === 'buy' ? 'BUY' : h.action === 'bearish' ? 'SELL' : 'HOLD'}">
@@ -690,17 +712,16 @@
       <div class="sig">
         <div class="sig-call">
           <div class="sig-rec ${esc(n.rec)}">${esc(n.call)}</div>
-          <div class="sig-meta">P <b>${pct(n.conf)}</b>${d.jev_ms !== undefined && d.jev_ms !== null ? ` · JEV <b>${d.jev_ms}ms</b>` : ''}${d.execution ? ` · BOT <b>${esc(d.execution.toUpperCase())}</b>` : ''}</div>
+          <div class="sig-meta">Probability <b>${pct(n.conf)}</b>${d.jev_ms !== undefined && d.jev_ms !== null ? ` · Jev <b>${esc(d.jev_ms)}ms</b>` : ''}${d.execution ? ` · Bot <b>${esc(d.execution.toUpperCase())}</b>` : ''}</div>
           <div class="meter"><i style="width:${Math.round(n.conf * 100)}%"></i></div>
           <div class="sig-reason">${esc(n.reason)}</div>
           ${d.note ? `<div class="sig-meta muted">${esc(d.note)}</div>` : ''}
         </div>
+        ${num(n.risk.stop_loss) || num(n.risk.take_profit) ? quad([['Stop', px(n.risk.stop_loss), 'down'], ['Target', px(n.risk.take_profit), 'up']]) : ''}
         <div class="strats">${rows || '<div class="empty">No headlines judged.</div>'}</div>
         <div class="kv">
-          <span>ENTRY</span><b>${px(n.price)}</b>
-          <span>STOP</span><b class="down">${px(n.risk.stop_loss)}</b>
-          <span>TARGET</span><b class="up">${px(n.risk.take_profit)}</b>
-          <span>ORDER</span><b>${d.order_id ? esc(String(d.order_id).slice(0, 8)) : '—'}</b>
+          <span>Entry</span><b>${px(n.price)}</b>
+          <span>Order</span><b>${d.order_id ? esc(String(d.order_id).slice(0, 8)) : '—'}</b>
         </div>
       </div>`;
   }
@@ -745,7 +766,10 @@
     }
     if (EVENT_GROUP[ev.type] === 'order') { refreshAccountSoon(); refreshPortfolioSoon(); }
     if (ev.type === 'autopilot' || ev.type === 'analysis_started') refreshAutopilotSoon();
+    renderBrief();
+    renderCaption();
     if (matchesFilter(ev)) {
+      $('feed').querySelector(':scope > .empty')?.remove();
       $('feed').insertAdjacentHTML('afterbegin', eventHtml(ev, true));
       const rows = $('feed').children;
       while (rows.length > MAX_EVENTS) rows[rows.length - 1].remove();
@@ -754,13 +778,176 @@
 
   const matchesFilter = (ev) => S.feedFilter === 'all' || (EVENT_GROUP[ev.type] || 'system') === S.feedFilter;
 
+  // Events carry no agent field, so attribution is deliberately conservative: type, then the
+  // server's message prefix. Anything else stays unnamed.
+  const ACTOR_NAME = { newsbot: 'News bot', autopilot: 'Autopilot', claude: 'Claude', desk: 'You' };
+  function actorOf(ev) {
+    if (ev.type === 'news_signal' || ev.type === 'news_skip') return 'newsbot';
+    if (ev.type === 'autopilot' || ev.type === 'strategy_signal') return 'autopilot';
+    const m = String(ev.message || '');
+    if (/^BOT\b/.test(m)) return 'newsbot';
+    if (/^AUTO\b/.test(m)) return 'autopilot';
+    if (/^CLAUDE\b/.test(m)) return 'claude';
+    if (/^MANUAL\b/.test(m)) return 'desk';
+    return null;
+  }
+  const actorGlyph = (actor, size) => (actor ? Theme.glyph(actor, size) : Theme.neutralGlyph(size));
+  const tagOf = (ev) => EVENT_TAG[ev.type] || String(ev.type).toUpperCase();
+
   function eventHtml(ev, fresh) {
-    return `<div class="ev lv-${esc(ev.level)} ${fresh ? 'new' : ''}">
+    return `<div class="ev lv-${esc(ev.level)} ${fresh ? 'new' : ''}">${actorGlyph(actorOf(ev), 'xs')}
       <span class="ev-t">${etTime(ev.timestamp)}</span>
-      <span class="ev-s" data-sym="${esc(ev.symbol || '')}">${esc(ev.symbol || '')}</span>
-      <span class="ev-m"><span class="ev-tag">${esc(EVENT_TAG[ev.type] || ev.type.toUpperCase())}</span>${esc(ev.message)}</span>
+      <span class="ev-m"><span class="ev-s" data-sym="${esc(ev.symbol || '')}">${esc(ev.symbol || '')}</span><span class="ev-tag">${esc(tagOf(ev))}</span>${esc(ev.message)}</span>
     </div>`;
   }
+
+  /* ═══ Brief and chart caption: plain sentences built only from the state the desk already holds ═══ */
+  const painted = new WeakMap();
+  // tick() runs every second, so touch the DOM only when the markup changes. Callers escape.
+  function paint(el, html) {
+    if (painted.get(el) === html) return;
+    painted.set(el, html);
+    el.innerHTML = html;
+  }
+  function pill(el, kind, html) {
+    el.hidden = false;
+    const cls = `pill ${kind}`.trim();
+    if (el.className !== cls) el.className = cls;
+    paint(el, html);
+  }
+
+  // "08:51 ET", with the date in front when the event is not from today (New York).
+  function etStamp(ts) {
+    const day = (d) => d.toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+    const when = new Date(ts);
+    const time = when.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+    return `${day(when) === day(new Date()) ? '' : `${day(when)}, `}${time} ET`;
+  }
+  const intervalLabel = (s) => (s >= 3600 ? `${Math.round(s / 3600)} hr` : s >= 60 ? `${Math.round(s / 60)} min` : `${s}s`);
+  const share = (n, max) => (num(max) > 0 ? Math.min(100, Math.max(0, ((num(n) ?? 0) / num(max)) * 100)) : 0);
+
+  function botState() {
+    const b = S.newsbot;
+    if (!b) return null;
+    const p = b.process;
+    const down = !!(p?.managed && !p.running);
+    const active = !!b.last_activity && Date.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
+    return { b, p, down, active, working: !down && (!!p?.running || active) };
+  }
+
+  // First match wins.
+  function briefSentence() {
+    if (S.conn !== 'live') return ['The desk is offline.', 'Reconnecting to the live stream.'];
+    if (!S.hello) return ['Checking on your agents.', ''];
+    const a = S.autopilot, bot = botState();
+    if (a?.running && a.current_symbol) {
+      return [`Autopilot is analyzing ${a.current_symbol}.`, `Cycle ${a.cycles ?? 0} · ${a.trades_today ?? 0} of ${a.limits?.max_trades_per_day ?? '—'} trades today.`];
+    }
+    if (a?.running) return ['Autopilot is on watch.', a.next_cycle_at ? `Next cycle in ${countdown(a.next_cycle_at)}.` : 'Starting.'];
+    if (bot?.b.paused && !bot.down) {
+      return ['The news bot is paused.', bot.working ? 'It keeps judging headlines but places no orders.' : 'It places no orders while paused.'];
+    }
+    if (bot?.working) {
+      return ['The news bot is reading headlines.', `${bot.b.signals_today ?? 0} signal${bot.b.signals_today === 1 ? '' : 's'} today · ${bot.b.orders_today ?? 0} of ${bot.b.max_trades_per_day ?? '—'} trades today.`];
+    }
+    return ['Your agents are idle.', 'Start the autopilot or the news bot to put them to work.'];
+  }
+
+  function crewCell(tab, { state, kind, how, say, bar, lim, running }) {
+    const cell = document.querySelector(`.crewcell[data-auto="${tab}"]`);
+    const part = (k) => cell.querySelector(`[data-k="${k}"]`);
+    cell.classList.toggle('act', !!running);
+    cell.querySelector('.ag')?.classList.toggle('act', !!running);
+    pill(part('state'), kind, esc(state));
+    paint(part('how'), esc(how));
+    paint(part('say'), esc(say));
+    part('bar').hidden = bar === null;
+    if (bar !== null) part('bar').firstElementChild.style.width = `${bar}%`;
+    part('lim').hidden = !lim;
+    paint(part('lim'), esc(lim));
+  }
+
+  function renderCrew(known) {
+    const unknown = { state: 'Unknown', kind: '', say: 'Waiting for the live stream.', bar: null, lim: '' };
+
+    const a = known ? S.autopilot : null;
+    if (!a) crewCell('pilot', { ...unknown, how: 'Technical + Jev sentiment + dividend, on a timer' });
+    else {
+      const lim = a.limits || {};
+      const every = a.running && a.config?.interval_seconds ? `every ${intervalLabel(a.config.interval_seconds)}` : 'on a timer';
+      const show = a.running || a.trades_today > 0;
+      crewCell('pilot', {
+        running: a.running,
+        state: a.running ? 'Running' : 'Off',
+        kind: a.running ? 'mint' : '',
+        how: `Technical + Jev sentiment + dividend, ${every}`,
+        say: !a.running ? 'Not running. Set it up below.'
+          : a.current_symbol ? `Analyzing ${a.current_symbol} · cycle ${a.cycles ?? 0}`
+          : a.next_cycle_at ? `Next cycle in ${countdown(a.next_cycle_at)}` : 'Starting.',
+        bar: show ? share(a.trades_today, lim.max_trades_per_day) : null,
+        lim: show ? [`${a.trades_today ?? 0} of ${lim.max_trades_per_day ?? '—'} trades today`,
+          num(lim.min_confidence) !== null ? `min confidence ${Math.round(lim.min_confidence * 100)}%` : '',
+          num(lim.cooldown_minutes) !== null ? `cooldown ${lim.cooldown_minutes}m` : ''].filter(Boolean).join(' · ') : '',
+      });
+    }
+
+    const bot = known ? botState() : null;
+    if (!bot) { crewCell('bot', { ...unknown, how: 'Judges headlines with Jev' }); return; }
+    const { b, p, down } = bot;
+    const [state, kind] = down ? (!p.error && p.restart_at ? ['Restarting', 'info'] : ['Stopped', 'bad'])
+      : b.paused ? ['Paused', 'bad'] : p?.running ? ['Running', 'mint'] : ['Not run by the desk', ''];
+    const mode = { paper: 'Alpaca paper orders', live: 'LIVE ORDERS · REAL MONEY', off: 'signals only' }[b.execution];
+    const show = !!p?.running || b.orders_today > 0 || b.signals_today > 0;
+    crewCell('bot', {
+      running: p?.running && !b.paused,
+      state, kind,
+      how: `Judges headlines with Jev${mode ? ` · ${mode}` : ''}`,
+      say: `${b.signals_today ?? 0} signal${b.signals_today === 1 ? '' : 's'} today · ${b.last_activity ? `last activity ${ago(b.last_activity)} ago` : 'no activity yet'}`,
+      bar: show ? share(b.orders_today, b.max_trades_per_day) : null,
+      lim: show ? `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} trades today` : '',
+    });
+  }
+
+  function renderBrief() {
+    if (!S.config) return;
+    if (S.config.demo_mode) pill($('brief-acct'), 'vio', 'Demo data · no broker account');
+    else if (isLive()) pill($('brief-acct'), 'warn', 'LIVE MONEY');
+    else if (S.config.alpaca_configured) pill($('brief-acct'), 'teal', 'Paper account');
+    else pill($('brief-acct'), '', 'No broker account');
+
+    const known = S.conn === 'live' && S.hello;
+    const a = S.autopilot;
+    if (!known) pill($('brief-auto'), '', 'Autopilot status unknown');
+    else if (a?.running) {
+      const mode = a.config?.mode;
+      pill($('brief-auto'), mode === 'live' ? 'warn' : 'mint', `<i class="dot live"></i>Autopilot · ${esc(MODE_LABEL[mode] || mode || 'running')}`);
+    } else pill($('brief-auto'), '', 'Autopilot off');
+
+    const [line, sub] = briefSentence();
+    paint($('brief-line'), esc(line));
+    paint($('brief-sub'), esc(sub) + (known && a?.last_error ? ` <span class="down">${esc(a.last_error)}</span>` : ''));
+
+    const ev = S.events[0];
+    $('brief-last').hidden = !ev;
+    if (ev) {
+      const actor = actorOf(ev);
+      paint($('brief-last'), 'Latest: ' + [actor ? `<b>${ACTOR_NAME[actor]}</b>` : '', esc(etStamp(ev.timestamp)), esc(ev.symbol || ''), esc(ev.message)].filter(Boolean).join(' · '));
+    }
+    renderCrew(known);
+  }
+
+  // The newest thing any agent did on the charted symbol.
+  function renderCaption() {
+    const el = $('chart-caption');
+    const ev = S.events.find((e) => e.symbol === S.symbol);
+    el.hidden = !S.symbol || (!ev && !S.hello);   // not loaded yet is not "no activity"
+    if (el.hidden) return;
+    if (!ev) { paint(el, `${Theme.neutralGlyph()}<div><p>No agent activity on ${esc(S.symbol)} yet.</p></div>`); return; }
+    const actor = actorOf(ev);
+    paint(el, `${actorGlyph(actor)}<div>${actor ? `<span class="who">${ACTOR_NAME[actor]}</span>` : ''}<time${actor ? '' : ' style="margin-left:0"'}>${esc(etStamp(ev.timestamp))}</time><span class="ev-tag">${esc(tagOf(ev))}</span><p>${esc(ev.message)}</p></div>`);
+  }
+
+  document.querySelectorAll('.crewcell[data-auto]').forEach((cell) => cell.addEventListener('click', () => setAutoTab(cell.dataset.auto)));
 
   function renderFeed() {
     const list = S.events.filter(matchesFilter);
@@ -808,6 +995,8 @@
   function setAccount(snap) {
     const hadPositions = new Set((S.account?.positions || []).map((p) => p.symbol));
     S.account = snap;
+    $('acct-strip').classList.toggle('no-acct', !snap?.connected);
+    $('acct-note').textContent = snap?.message || '—';
     if (!snap?.connected) {
       $('t-equity').textContent = '—'; $('t-daypl').textContent = '—'; $('t-bp').textContent = '—';
       if (S.posSource === 'alpaca') {
@@ -853,7 +1042,7 @@
         <td class="r ${dir(p.unrealized_pl)}">${money(p.unrealized_pl, true)}</td>
         <td class="r ${dir(p.unrealized_plpc)}">${signed(p.unrealized_plpc, 2, '%')}</td></tr>`;
     }).join('') : '<tr><td colspan="6" class="empty">Flat — no open positions</td></tr>';
-    $('pos-upl').innerHTML = summary ?? (pos.length ? `U P&amp;L <span class="${dir(upl)}">${money(upl, true)}</span>` : '');
+    $('pos-upl').innerHTML = summary ?? (pos.length ? `Unrealized <span class="${dir(upl)}">${money(upl, true)}</span>` : '');
   }
 
   /* ═══ Local paper portfolios ═══ */
@@ -862,10 +1051,10 @@
     if (S.posSource !== 'alpaca' && !S.portfolios.includes(S.posSource)) S.posSource = 'alpaca';
     const opts = (sel, first) => {
       const cur = sel.value;
-      sel.innerHTML = (first || '') + S.portfolios.map((n) => `<option value="${esc(n)}">${esc(first ? n.toUpperCase() : n)}</option>`).join('');
+      sel.innerHTML = (first || '') + S.portfolios.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
       if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
     };
-    opts($('pos-src'), `<option value="alpaca">${isLive() ? 'ALPACA LIVE' : 'ALPACA PAPER'}</option>`);
+    opts($('pos-src'), `<option value="alpaca">${isLive() ? 'ALPACA LIVE' : 'Alpaca paper'}</option>`);
     $('pos-src').value = S.posSource;
     const dest = $('tk-dest'), cur = dest.value;
     dest.innerHTML = `<option value="alpaca">${isLive() ? 'Alpaca LIVE account (real money)' : 'Alpaca paper account'}</option>`
@@ -888,7 +1077,7 @@
     S.pfView = view || null;
     if (!view) { $('pos-body').innerHTML = '<tr><td colspan="6" class="empty">—</td></tr>'; return; }
     renderPositions(view.positions || [],
-      `<span title="Cash ${money(view.cash)} · realized ${money(view.realized_pl, true)} · started ${money(view.starting_cash)}">EQ ${money(view.equity)} <span class="${dir(view.total_return_pct)}">${signed(view.total_return_pct, 2, '%')}</span></span>`);
+      `<span title="Cash ${money(view.cash)} · realized ${money(view.realized_pl, true)} · started ${money(view.starting_cash)}">Equity ${money(view.equity)} <span class="${dir(view.total_return_pct)}">${signed(view.total_return_pct, 2, '%')}</span></span>`);
   }
 
   async function refreshPortfolio() {
@@ -950,12 +1139,13 @@
     $('t-clock').textContent = etTime(now);
     const c = S.clock;
     const open = c ? c.is_open : localMarketOpen(now);
-    let text = open ? 'OPEN' : 'CLOSED';
+    let text = open ? 'Open' : 'Closed';
     if (c) text += open ? ` · ${countdown(c.next_close)}` : ` · ${countdown(c.next_open)}`;
     $('t-mkt').innerHTML = `<span class="${open ? 'up' : 'down'}">${text}</span>`;
-    $('t-mkt-label').textContent = c ? (open ? 'MARKET · CLOSES' : 'MARKET · OPENS') : 'MARKET (EST.)';
+    $('t-mkt-label').textContent = c ? (open ? 'Market · closes in' : 'Market · opens in') : 'Market (estimated)';
     renderNewsbot();
     if (S.autopilot?.running) renderAutopilotStatus();
+    renderBrief();
   }
   setInterval(tick, 1000);
 
@@ -964,7 +1154,7 @@
     S.side = side;
     document.querySelectorAll('.side-toggle button').forEach((b) => b.classList.toggle('on', b.dataset.side === side));
     const btn = $('tk-submit');
-    btn.textContent = `SEND ${side}`;
+    btn.textContent = `Send ${side.toLowerCase()}`;
     btn.className = `btn ${side === 'BUY' ? 'btn-buy' : 'btn-sell'}`;
   }
   document.querySelector('.side-toggle').addEventListener('click', (e) => {
@@ -978,8 +1168,8 @@
   function updateTicketMode() {
     const dest = $('tk-dest').value;
     const live = dest === 'alpaca' && isLive();
-    $('tk-sub').textContent = dest !== 'alpaca' ? `LOCAL · ${dest.toUpperCase()} · AT LAST`
-      : live ? 'LIVE MONEY · MKT · DAY' : 'PAPER · MKT · DAY';
+    $('tk-sub').textContent = dest !== 'alpaca' ? `Local · ${dest} · at last`
+      : live ? 'LIVE MONEY · MKT · DAY' : 'Paper · market · day';
     $('ticket').closest('.panel').classList.toggle('tk-live', live);
   }
   $('tk-dest').addEventListener('change', updateTicketMode);
@@ -1039,10 +1229,10 @@
     S.autopilot = status || null;
     const running = !!status?.running;
     $('auto-badge').hidden = !running;
-    $('pilot-state').innerHTML = !running ? 'OFF'
-      : `<span class="${status.config.mode === 'live' ? 'down' : 'up'}">RUNNING · ${esc(status.config.mode.toUpperCase())}</span>`;
+    $('pilot-state').innerHTML = !running ? 'Off'
+      : `<span class="${status.config.mode === 'live' ? 'down' : 'up'}">Running · ${esc(status.config.mode === 'live' ? 'LIVE' : status.config.mode)}</span>`;
     const btn = $('pilot-toggle');
-    btn.textContent = running ? 'STOP AUTOPILOT' : 'START AUTOPILOT';
+    btn.textContent = running ? 'Stop autopilot' : 'Start autopilot';
     btn.className = `btn wide ${running ? 'btn-stop' : 'btn-amber'}`;
     if (running && status.config) {
       $('pilot-syms').value = status.config.symbols.join(',');
@@ -1052,6 +1242,7 @@
     }
     ['pilot-syms', 'pilot-interval', 'pilot-portfolio', 'pilot-mode'].forEach((id) => { $(id).disabled = running; });
     renderAutopilotStatus();
+    renderBrief();
   }
 
   function renderAutopilotStatus() {
@@ -1059,7 +1250,7 @@
     const lim = a?.limits || {};
     const limits = a ? `Min conf <b>${Math.round((lim.min_confidence ?? 0) * 100)}%</b> · <b>${a.trades_today ?? 0}/${lim.max_trades_per_day ?? '—'}</b> trades today · cooldown ${lim.cooldown_minutes ?? '—'}m` : '';
     if (!a?.running) {
-      $('pilot-status').innerHTML = `Analyzes each symbol on a timer (technical + Jev sentiment + dividend) and streams every step to ACTIVITY.${limits ? `<br>${limits}` : ''}${a?.last_error ? `<br><span class="down">${esc(a.last_error)}</span>` : ''}`;
+      $('pilot-status').innerHTML = `Analyzes each symbol on a timer (technical + Jev sentiment + dividend) and streams every step to Activity.${limits ? `<br>${limits}` : ''}${a?.last_error ? `<br><span class="down">${esc(a.last_error)}</span>` : ''}`;
       return;
     }
     const doing = a.current_symbol ? `analyzing <b>${esc(a.current_symbol)}</b>` : a.next_cycle_at ? `next cycle in <b>${countdown(a.next_cycle_at)}</b>` : 'starting';
@@ -1113,6 +1304,7 @@
   function setNewsbot(status) {
     S.newsbot = status || null;
     renderNewsbot();
+    renderBrief();
   }
 
   async function refreshNewsbot() {
@@ -1141,37 +1333,37 @@
     if (!b) return;
     const active = b.last_activity && Date.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
     $('ap-badge').hidden = !active;
-    const mode = (b.execution || '—').toUpperCase();
+    const mode = b.execution === 'live' ? 'LIVE' : ({ paper: 'Paper', off: 'Off' }[b.execution] || b.execution || '—');
     const p = b.process;
     const down = p?.managed && !p.running;
-    $('ap-state').innerHTML = down ? '<span class="down">STOPPED</span>'
-      : b.paused ? '<span class="down">PAUSED</span>'
-      : b.execution === 'live' ? `<span class="down">${mode}</span>`
-      : b.execution === 'paper' ? `<span class="up">${mode}</span>` : mode;
+    $('ap-state').innerHTML = down ? (!p.error && p.restart_at ? '<span class="info">Restarting</span>' : '<span class="down">Stopped</span>')
+      : b.paused ? '<span class="down">Paused</span>'
+      : b.execution === 'live' ? `<span class="down">${esc(mode)}</span>`
+      : b.execution === 'paper' ? `<span class="up">${esc(mode)}</span>` : esc(mode);
     const st = b.settings || {};
     const universe = Array.isArray(b.universe) ? b.universe.join(',') : (b.universe || '—').toUpperCase();
-    const modeLabel = { paper: 'ALPACA PAPER ORDERS', live: 'LIVE ORDERS · REAL MONEY', off: 'SIGNALS ONLY' }[b.execution] || 'SIGNALS ONLY';
-    const procLabel = !p || !p.managed ? 'not run by the desk'
-      : p.running ? `<span class="up">RUNNING</span> · pid ${p.pid}${p.restarts ? ` · ${p.restarts} restarts` : ''}`
-      : p.error ? `<span class="down">STOPPED</span> · ${esc(p.error)}`
-      : p.restart_at ? `<span class="down">RESTARTING</span> in ${countdown(p.restart_at)}`
-      : '<span class="down">STOPPED</span>';
+    const modeLabel = { paper: 'Alpaca paper orders', live: 'LIVE ORDERS · REAL MONEY', off: 'Signals only' }[b.execution] || 'Signals only';
+    const procLabel = !p || !p.managed ? 'Not run by the desk'
+      : p.running ? `<span class="up">Running</span> · pid ${p.pid}${p.restarts ? ` · ${p.restarts} restarts` : ''}`
+      : p.error ? `<span class="down">Stopped</span> · ${esc(p.error)}`
+      : p.restart_at ? `<span class="pill info">Restarting</span> in ${countdown(p.restart_at)}`
+      : '<span class="down">Stopped</span>';
     $('ap-status').innerHTML = `
       <div class="kv">
-        <span>PROCESS</span><b title="${esc(p?.log || '')}">${procLabel}</b>
-        <span>MODE</span><b>${modeLabel}${b.paused ? ' · <span class="down">PAUSED</span>' : ''}</b>
-        <span>STOCKS</span><b title="${esc(universe)}">${esc(universe.length > 28 ? universe.slice(0, 28) + '…' : universe)}</b>
-        <span>TRADES TODAY</span><b>${b.orders_today ?? 0} / ${b.max_trades_per_day ?? '—'}</b>
-        <span>SIGNALS TODAY</span><b>${b.signals_today ?? 0}</b>
-        <span>LAST ACTIVITY</span><b>${b.last_activity ? `${ago(b.last_activity)} ago` : 'none yet'}</b>
-        <span>JEV LATENCY</span><b>${b.median_jev_ms !== null && b.median_jev_ms !== undefined ? `${b.median_jev_ms}ms med · ${b.max_jev_ms}ms max` : '—'}</b>
-        <span>THRESHOLDS</span><b>rel ${st.min_relevance ?? '—'} · mat ${st.min_materiality ?? '—'} · p ${st.min_probability ?? '—'}</b>
-        <span>PER TRADE</span><b>${money(st.order_usd)} · TP ${st.take_profit_pct ?? '—'}% · SL ${st.stop_loss_pct ?? '—'}%</b>
-        <span>COOLDOWN</span><b>${st.cooldown_minutes ?? '—'} min · cutoff ${st.entry_cutoff_minutes ?? '—'} min</b>
+        <span>Process</span><b title="${esc(p?.log || '')}">${procLabel}</b>
+        <span>Mode</span><b title="${modeLabel}">${modeLabel}${b.paused ? ' · <span class="down">Paused</span>' : ''}</b>
+        <span>Stocks</span><b title="${esc(universe)}">${esc(universe.length > 28 ? universe.slice(0, 28) + '…' : universe)}</b>
+        <span>Trades today</span><b>${b.orders_today ?? 0} / ${b.max_trades_per_day ?? '—'}</b>
+        <span>Signals today</span><b>${b.signals_today ?? 0}</b>
+        <span>Last activity</span><b>${b.last_activity ? `${ago(b.last_activity)} ago` : 'none yet'}</b>
+        <span>Jev latency</span><b>${b.median_jev_ms !== null && b.median_jev_ms !== undefined ? `${b.median_jev_ms}ms med · ${b.max_jev_ms}ms max` : '—'}</b>
+        <span>Thresholds</span><b>rel ${st.min_relevance ?? '—'} · mat ${st.min_materiality ?? '—'} · p ${st.min_probability ?? '—'}</b>
+        <span>Per trade</span><b>${money(st.order_usd)} · TP ${st.take_profit_pct ?? '—'}% · SL ${st.stop_loss_pct ?? '—'}%</b>
+        <span>Cooldown</span><b>${st.cooldown_minutes ?? '—'} min · cutoff ${st.entry_cutoff_minutes ?? '—'} min</b>
       </div>
       <div class="bot-actions">
-        <button class="btn ${p?.running ? 'btn-ghost' : 'btn-amber'}" id="bot-run" type="button">${p?.running ? 'STOP BOT' : 'START BOT'}</button>
-        <button class="btn ${b.paused ? 'btn-amber' : 'btn-stop'}" id="bot-pause" type="button">${b.paused ? 'RESUME TRADING' : 'PAUSE TRADING'}</button>
+        <button class="btn ${p?.running ? 'btn-ghost' : 'btn-amber'}" id="bot-run" type="button">${p?.running ? 'Stop bot' : 'Start bot'}</button>
+        <button class="btn ${b.paused ? 'btn-amber' : 'btn-stop'}" id="bot-pause" type="button">${b.paused ? 'Resume trading' : 'Pause trading'}</button>
       </div>
       <div class="muted small">${active ? '' : 'No bot activity in the last 10 min. '}${b.paused ? 'Paused: the bot keeps judging and journaling headlines but places no orders. ' : ''}The desk starts the bot and restarts it if it stops (DESK_START_NEWSBOT); change its rules in .env.</div>`;
   }
@@ -1222,6 +1414,7 @@
     $('cmd').value = '';
   });
   $('help-close').addEventListener('click', () => { $('help').hidden = true; });
+  document.querySelectorAll('[data-help-open]').forEach((b) => b.addEventListener('click', () => { $('help').hidden = false; $('help-close').focus(); }));
   $('help').addEventListener('click', (e) => { if (e.target === $('help')) $('help').hidden = true; });
 
   document.addEventListener('keydown', (e) => {

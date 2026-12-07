@@ -227,3 +227,5 @@ body.is-offline :is(.tape,.ph-quote,.tbl-watch tbody,.tk-est){opacity:.55}
  .jump{flex-wrap:nowrap}.jump .tab{flex:none}
  .no-acct .acctbar>div:last-child{grid-column:1/-1}
 }
+/* The news bot is the owner's alone: other accounts get no News bot tab (desk.js sets body.no-newsbot). */
+body.no-newsbot #auto-tabs [data-tab="bot"]{display:none}

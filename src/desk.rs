@@ -2224,15 +2224,10 @@ mod tests {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
             .collect::<Result<_, _>>()
-            .unwrap_or_default();
-        // audit::write is a stub until A lands; when it writes, the rows must be scoped.
-        for (uid, action) in rows {
-            match action.as_str() {
-                "order_submitted" => assert_eq!(uid, a.user.id),
-                "order_cancelled" => assert_eq!(uid, b.user.id),
-                _ => {}
-            }
-        }
+            .unwrap();
+        let of = |name: &str| rows.iter().filter(|(_, act)| act == name).map(|(uid, _)| *uid).collect::<Vec<_>>();
+        assert_eq!(of("order_submitted"), vec![a.user.id], "{rows:?}");
+        assert_eq!(of("order_cancelled"), vec![b.user.id], "{rows:?}");
     }
 
     #[tokio::test]

@@ -962,3 +962,26 @@ Decisions made while landing the contract commit. They are binding for every wor
 | `adt db` | `migrate`, `status`, `check`, `downgrade --to <n>`, `backup --out <dir>` | |
 
 `db::backup::backup_all(data_dir, out, keep) -> BackupReport` and `keep_from_env()` are F's stubs.
+
+**Routes Amendment 2 left open.**
+- These routes survive with the same paths, bodies and rules as section 5.3 (trader or admin, CSRF), but under the Amendment 2 meaning of live:
+  - `PUT /api/account/alpaca/active` becomes `PUT /api/account/active`. Body: `{"env":"paper"}`, or `{"env":"live","confirm":"LIVE","current_password":"..."}` to switch to live. Response: `{"active_env"}`. Switching to live requires all of:
+    - the server switch `ALPACA_LIVE_TRADING=true`
+    - a verified `alpaca/live` connection
+    - the typed `confirm` equal to `LIVE`
+    - a passing `Auth::verify_password` step-up
+  - `PUT /api/account/live-limits` is unchanged.
+  - Each switch or limits change is audited as `active_env_changed` or `live_limits_changed`.
+- `GET /api/account/connections` also returns `"managed_by_env": bool` (true for the owner) and `"master_key_configured": bool`.
+- For the owner, every connections write (PUT, verify, DELETE) answers 409 `conflict` with "managed by the server environment".
+- Without a master key, PUT answers 503 `unavailable`.
+
+**Migrate path (F).** `adt db migrate` runs `AuthDb::open_with(&auth::auth_db_path(), true)`, so the `.bak-v<old>` snapshot is taken. It never calls `db::migrate` on a raw connection.
+- `status` and `check` open a connection with `AuthDb { path }.connect()` and read `db::status`.
+- `downgrade` calls `db::downgrade` after taking a snapshot with `db::snapshot_to`.
+
+**Per-user market data (C).** C owns per-user quotes and bars. It adds functions that take explicit keys, built on `http::alpaca_with`, next to the existing ones in `market_feed.rs` and its callers. These must be additive; the shared env-key quote loop stays for the owner.
+
+**Frozen `mod` lines.** A workstream that needs more files turns one of its own modules into a directory, for example `src/auth/routes.rs` into `src/auth/routes/mod.rs` with submodules. This needs no edit to a frozen file.
+
+**Formatting.** The tree is not `rustfmt`-clean today. Do not run `cargo fmt` over the whole crate: it would rewrite frozen files and conflict across branches. Phase 0 leaves no new clippy warning; the existing ones are in pre-existing files.

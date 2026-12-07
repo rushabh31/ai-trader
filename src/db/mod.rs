@@ -150,6 +150,29 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_copies_a_wal_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::auth::AuthDb::open_with(&dir.path().join("auth.db"), true).unwrap();
+        let conn = db.connect().unwrap();
+        conn.execute(
+            "INSERT INTO audit_log (ts, action, outcome) VALUES ('2026-01-01T00:00:00.000Z', 'login', 'ok')",
+            [],
+        )
+        .unwrap();
+        let dest = dir.path().join("auth.db.bak-v1");
+        snapshot_to(&conn, &dest).unwrap();
+        let copy = Connection::open(&dest).unwrap();
+        assert_eq!(status(&copy).unwrap().current, 1);
+        let n: i64 = copy.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+    }
+
+    #[test]
     fn newer_database_is_refused() {
         let mut conn = Connection::open_in_memory().unwrap();
         conn.pragma_update(None, "user_version", 7).unwrap();

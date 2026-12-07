@@ -5,6 +5,7 @@
  *    their stop -> target track, a candle drill-down for one symbol, booked profit over time, closed trades.
  *  - Live activity is drawn by static/js/agents-feed.js (window.AgentsFeed); this file feeds it events.
  *  - Read-only: no order or Start/Stop controls here.
+ * Signed in with the session cookie (desk-api.js); a 401 or a 4401 socket close goes to /login.
  * Data: /ws/desk (hello, event, autopilot, newsbot, account, quotes), plus /api/desk/{pnl,positions,account,
  * autopilot,newsbot,events,agents/:symbol,simulate/:symbol}. /positions falls back to /account on old servers.
  */
@@ -843,6 +844,9 @@
 
   function newsbotBeat() {
     const nb = S.newsbot;
+    if (S.config?.newsbot_available === false || nb?.available === false) {
+      return { running: false, state: '<span class="pill state">Not available</span>', beat: '<span>The news bot runs for the desk owner only.</span>' };
+    }
     if (!nb) return { state: '<span class="pill state">Loading…</span>', beat: '<span>Loading…</span>', running: false };
     const lastMs = toMs(nb.last_activity);
     const recent = Number.isFinite(lastMs) && API.now() - lastMs < 120000;
@@ -1173,12 +1177,19 @@
   }
 
   /* ── loading: one loader per resource, each with its own sequence guard and failure count ── */
-  function showGate() {
-    $('boot').hidden = true;
-    $('page').hidden = true;
-    $('gate').hidden = false;
+  // Signed out (expired, revoked, disabled): the API client or the socket's 4401 close sends the page to /login.
+  function signedOut() {
     if (S.ws) { S.ws.onclose = null; try { S.ws.close(); } catch { /* gone */ } S.ws = null; }
-    S.started = false;
+    API.goLogin();
+  }
+  // A 4401 close: sign in again only if the session is really gone. A socket refused for another
+  // reason (say an Origin mismatch behind a proxy) would otherwise bounce between here and /login.
+  async function socketRefused() {
+    try {
+      const s = await API.getSession(true);
+      if (!s.authenticated) { signedOut(); return true; }
+    } catch { /* server unreachable: keep retrying */ }
+    return false;
   }
   async function fetchRes(name, fn, apply, opts = {}) {
     const my = (S.seq[name] = (S.seq[name] || 0) + 1);
@@ -1197,7 +1208,7 @@
       if (recovered) checkVersion();
     } catch (err) {
       if (my !== S.seq[name]) return;
-      if (err.status === 401) { showGate(); return; }
+      if (err.redirecting) return; // on the way to /login
       if (opts.onError && opts.onError(err)) return;
       S.fails[name] = (S.fails[name] || 0) + 1;
       S.errs[name] = err;
@@ -1407,7 +1418,7 @@
     }
   }
 
-  /* ── websocket (desk.js pattern: token in the query, backoff, 25 s ping, 60 s watchdog) ── */
+  /* ── websocket (desk.js pattern: session cookie, backoff, 25 s ping, 60 s watchdog) ── */
   function renderConn() {
     const el = $('conn');
     const streaming = S.ws && S.ws.readyState === 1 && S.conn === 'live';
@@ -1452,12 +1463,10 @@
 
   function connect() {
     clearTimeout(S.wsTimer);
-    const token = API.getAccessToken();
-    if (S.config?.auth_required && !token) return showGate();
     setConn(S.wsEverOpen ? 'reconnecting' : 'connecting');
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     let ws;
-    try { ws = new WebSocket(`${proto}://${location.host}/ws/desk${token ? `?token=${encodeURIComponent(token)}` : ''}`); } catch { scheduleReconnect(); return; }
+    // The session cookie rides on the upgrade; nothing secret goes in the URL.
+    try { ws = new WebSocket(API.socketUrl()); } catch { scheduleReconnect(); return; }
     S.ws = ws;
     let opened = false;
     ws.onopen = () => {
@@ -1475,10 +1484,10 @@
     };
     ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
-      if (ev?.code === 4401) return showGate();
+      if (ev?.code === API.WS_AUTH_CLOSE && await socketRefused()) return; // no session, or it was revoked
       setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
-        try { await API.getDeskConfig(); } catch (err) { if (err.status === 401) return showGate(); }
+        try { await API.getDeskConfig(); } catch (err) { if (err.redirecting) return; }
         if (S.ws !== ws) return;
       }
       scheduleReconnect(ws);
@@ -1696,11 +1705,10 @@
   }
 
   async function start() {
-    if (!(await API.isLoggedIn())) { showGate(); return; }
-    try { S.config = await API.getDeskConfig(); } catch (err) {
-      if (err.status === 401) { showGate(); return; }
-      throw err;
-    }
+    const user = await API.currentUser();
+    if (!user) { const e = new Error('signed out'); e.redirecting = true; throw e; }
+    S.config = await API.getDeskConfig();
+    Nav.mount(S.config.user || user);
     $('boot').hidden = true;
     $('page').hidden = false;
     const live = S.config.account_mode === 'live' && !S.config.demo_mode;
@@ -1748,6 +1756,7 @@
       await start();
       S.bootRetry = 0;
     } catch (err) {
+      if (err.redirecting) return; // on the way to /login or /account
       if (S.started) { console.error(err); return; } // the page is already up: a bug, not an outage
       $('page').hidden = true;
       $('boot').hidden = false;

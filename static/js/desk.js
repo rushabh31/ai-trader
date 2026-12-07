@@ -199,42 +199,32 @@
   $('dlg-cancel').addEventListener('click', () => dlgDone?.(null));
   $('dlg').addEventListener('click', (e) => { if (e.target === $('dlg')) dlgDone?.(null); });
 
-  /* ═══ Auth ═══ */
-  function showLogin() {
-    $('boot').hidden = true;
-    $('desk').hidden = true; $('login').hidden = false;
+  /* ═══ Session ═══ */
+  // Signed out (expired, revoked, disabled): the server's 401 or the socket's 4401 close sends the page to /login.
+  function signedOut() {
     clearTimeout(S.wsTimer);
-    if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; }
-    $('login-pass').focus();
+    if (S.ws) { S.ws.onclose = null; try { S.ws.close(); } catch { /* gone */ } S.ws = null; }
+    API.goLogin();
   }
-
-  $('login-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('login-error').textContent = '';
-    const go = $('login-form').querySelector('button[type=submit]');
-    go.disabled = true; go.textContent = 'Signing in…';
+  // A 4401 close: sign in again only if the session is really gone. A socket refused for another
+  // reason (say an Origin mismatch behind a proxy) would otherwise bounce between here and /login.
+  async function socketRefused() {
     try {
-      await API.login($('login-user').value.trim(), $('login-pass').value);
-      await start();
-    } catch (err) {
-      $('login-error').textContent = err.status === 401
-        ? 'That token was not accepted. Check DESK_TOKEN on the machine running the desk.'
-        : (err.message || 'Sign-in failed');
-    } finally {
-      go.disabled = false; go.textContent = 'Sign in';
-    }
-  });
-
-  $('logout').addEventListener('click', async () => { await API.logout(); showLogin(); });
+      const s = await API.getSession(true);
+      if (!s.authenticated) { signedOut(); return true; }
+    } catch { /* server unreachable: keep retrying */ }
+    return false;
+  }
 
   // Until the server answers, the page shows a plain card instead of an empty window, and keeps trying.
   let bootTimer = null;
   async function boot() {
     clearTimeout(bootTimer);
     try {
-      if (await API.isLoggedIn()) await start(); else showLogin();
+      await start();
       S.bootRetry = 0;
     } catch (err) {
+      if (err.redirecting) return; // on the way to /login or /account
       if (S.config) { console.error(err); return; } // the desk is already up: a bug, not an outage
       $('desk').hidden = true;
       $('boot').hidden = false;
@@ -247,21 +237,48 @@
   }
   $('boot-retry').addEventListener('click', () => { S.bootRetry = 0; boot(); });
 
+  /* ═══ Who may do what ═══ */
+  // A viewer reads only; a user without an Alpaca connection gets "Connect Alpaca in Settings" instead of
+  // quotes and trading; the news bot is the owner's alone (config.newsbot_available is false for everyone else).
+  const isViewer = () => S.user?.role === 'viewer';
+  const newsbotAvailable = () => S.config?.newsbot_available !== false;
+  const needsAlpaca = () => !!S.user && !S.user.is_owner && !S.config?.alpaca_configured;
+  const VIEW_ONLY = 'View-only access: ask an admin for the trader role to use this.';
+  const CONNECT_HTML = 'Connect Alpaca in <a href="/account#connections">Settings</a> to see quotes and to trade.';
+
+  function applyAccess() {
+    const viewer = isViewer();
+    for (const id of ['analyze-btn', 'judge-btn', 'pf-new', 'tk-submit', 'pilot-toggle']) {
+      const el = $(id);
+      el.disabled = viewer || (id === 'pilot-toggle' && needsAlpaca());
+      if (viewer) el.title = VIEW_ONLY;
+    }
+    $('pilot-syms').disabled = viewer; $('pilot-interval').disabled = viewer;
+    $('pilot-portfolio').disabled = viewer; $('pilot-mode').disabled = viewer;
+    $('ticket').classList.toggle('is-viewonly', viewer);
+    $('ap-badge').hidden = true;
+    document.body.classList.toggle('no-newsbot', !newsbotAvailable());
+    const connect = $('connect-alpaca');
+    connect.hidden = !needsAlpaca();
+    if (needsAlpaca()) connect.innerHTML = `<span>${CONNECT_HTML}</span>`;
+  }
+
   /* ═══ Boot ═══ */
   async function start() {
+    let user;
     try {
-      const [me, config] = await Promise.all([API.getMe(), API.getDeskConfig()]);
-      S.config = config;
-      $('user').textContent = me.username.toUpperCase();
+      user = await API.currentUser();
+      if (!user) { const e = new Error('signed out'); e.redirecting = true; throw e; }
+      S.config = await API.getDeskConfig();
     } catch (err) {
-      if (err.status === 401) return showLogin();
-      throw err; // boot() shows the retry card; the sign-in form shows it as its error
+      if (!err.redirecting) S.config = null;
+      throw err; // boot() shows the retry card, or the page is already leaving for /login
     }
-    $('boot').hidden = true; $('login').hidden = true; $('desk').hidden = false;
-    $('logout').hidden = !S.config.auth_required;
+    S.user = S.config.user || user;
+    Nav.mount(S.user);
+    $('boot').hidden = true; $('desk').hidden = false;
     $('demo-badge').hidden = !S.config.demo_mode;
     $('foot-demo').hidden = !S.config.demo_mode;
-    $('user').title = S.config.auth_required ? 'Signed in with the desk token' : 'Local desk, no token required';
     $('live-badge').hidden = !isLive();
     document.body.classList.toggle('is-live', isLive());
     const acctLabel = isLive() ? 'ALPACA LIVE' : 'Alpaca paper';
@@ -270,6 +287,8 @@
     // The autopilot's broker mode must match the account: offer paper or live, not both.
     const brokerOpt = $('pilot-mode').querySelector('option[value="paper"]');
     if (isLive() && brokerOpt) { brokerOpt.value = 'live'; brokerOpt.textContent = 'Send LIVE orders — REAL MONEY'; }
+    if (!newsbotAvailable() && S.autoTab === 'bot') S.autoTab = 'pilot';
+    applyAccess();
     renderBrief();
     updateTicketMode();
     if (!S.config.timeframes.includes(S.tf)) S.tf = S.config.default_timeframe;
@@ -330,11 +349,9 @@
 
   function connect() {
     clearTimeout(S.wsTimer);
-    const token = API.getAccessToken();
-    if (S.config?.auth_required && !token) return showLogin();
     setConn(S.wsEverOpen ? 'reconnecting' : 'connecting');
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${location.host}/ws/desk${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+    // The session cookie rides on the upgrade; nothing secret goes in the URL.
+    const ws = new WebSocket(API.socketUrl());
     S.ws = ws;
     let opened = false;
 
@@ -348,12 +365,12 @@
     ws.onmessage = (m) => { S.lastMsgAt = API.now(); try { handleMessage(JSON.parse(m.data)); } catch (e) { console.error(e); } };
     ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
-      if (ev?.code === 4401) return showLogin(); // the server's own "desk token required" close
+      if (ev?.code === API.WS_AUTH_CLOSE && await socketRefused()) return; // no session, or it was revoked
       setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
-        // Never opened: a rejected token, or a server that is down or restarting. Only the server's own 401 means sign in;
-        // anything else keeps the desk on screen, offline, and tries again.
-        try { await API.getDeskConfig(); } catch (err) { if (err.status === 401) return showLogin(); }
+        // Never opened: a lost session, or a server that is down or restarting. Only the server's own 401 means sign in
+        // (the API client then goes to /login); anything else keeps the desk on screen, offline, and tries again.
+        try { await API.getDeskConfig(); } catch (err) { if (err.redirecting) return; }
         if (S.ws !== ws) return;
       }
       S.wsTimer = setTimeout(() => { if (S.ws === ws) connect(); }, API.backoff(S.wsRetry++));
@@ -646,6 +663,7 @@
     if (!chart) return;
     const req = ++barsReq;
     const sym = S.symbol, tf = S.tf;
+    if (needsAlpaca()) { chartMessage('Connect Alpaca in Settings to see quotes and charts.'); return; }
     if (!background) chartMessage(`Loading ${sym} ${TF_LABEL[tf]}…`);
     try {
       const res = await API.getDeskBars(sym, tf, 400);
@@ -942,6 +960,7 @@
   }
 
   async function analyze(sym = S.symbol, kind = 'analyze') {
+    if (isViewer()) { toast(VIEW_ONLY, 4000); return; }
     if (!sym || S.analyzing.has(sym)) return;
     S.analyzing.add(sym);
     const buttons = [$('analyze-btn'), $('judge-btn')];
@@ -953,7 +972,7 @@
     } finally {
       S.analyzing.delete(sym);
       if (sym === S.symbol) {
-        buttons.forEach((b) => { b.disabled = false; });
+        buttons.forEach((b) => { b.disabled = isViewer(); });
         if (S.decisions[sym]) renderSignal(S.decisions[sym]); else renderSignalEmpty();
         drawLevels();
       }
@@ -1037,7 +1056,7 @@
 
   function botState() {
     const b = S.newsbot;
-    if (!b) return null;
+    if (!b || !newsbotAvailable() || b.available === false) return null;
     const p = b.process;
     const down = !!(p?.managed && !p.running);
     const active = !!b.last_activity && API.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
@@ -1060,7 +1079,8 @@
     if (bot?.working) {
       return ['The news bot is reading headlines.', `${bot.b.signals_today ?? 0} signal${bot.b.signals_today === 1 ? '' : 's'} today · ${bot.b.orders_today ?? 0} of ${bot.b.max_trades_per_day ?? '—'} trades today.`];
     }
-    return ['Your agents are idle.', 'Start the autopilot or the news bot to put them to work.'];
+    if (needsAlpaca()) return ['Connect Alpaca to get started.', 'Add your Alpaca paper keys in Settings to see quotes and trade.'];
+    return ['Your agents are idle.', newsbotAvailable() ? 'Start the autopilot or the news bot to put them to work.' : 'Start the autopilot to put it to work.'];
   }
 
   function crewCell(tab, { state, kind, how, say, bar, lim, running, barLabel }) {
@@ -1107,6 +1127,10 @@
       });
     }
 
+    if (!newsbotAvailable()) {
+      crewCell('bot', { state: 'Not available', kind: '', how: 'Runs for the desk owner only', say: 'Not available on your account.', bar: null, lim: '' });
+      return;
+    }
     const bot = known ? botState() : null;
     if (!bot) { crewCell('bot', { ...unknown, how: 'Judges headlines with Jev' }); return; }
     const { b, p, down } = bot;
@@ -1213,7 +1237,7 @@
       const demo = S.config?.demo_mode;
       setAccount({
         connected: false,
-        message: demo ? 'No broker account (demo data)' : 'No broker account (Alpaca is not set up)',
+        message: demo ? 'No broker account (demo data)' : needsAlpaca() ? 'Connect Alpaca in Settings' : 'No broker account (Alpaca is not set up)',
         posNote: demo ? 'No broker positions in demo mode. Pick a local portfolio above to see its positions.' : 'No broker positions: Alpaca is not set up. Pick a local portfolio above to see its positions.',
         ordNote: demo ? 'No broker orders in demo mode.' : 'No broker orders: Alpaca is not set up.',
       });
@@ -1378,6 +1402,7 @@
   $('orders-body').addEventListener('click', async (e) => {
     const c = e.target.closest('.cancel'); if (!c) return;
     if (!(await ask({ title: `Cancel this ${isLive() ? 'LIVE' : 'paper'} order?`, ok: 'Cancel order', danger: true }))) return;
+    if (isViewer()) { toast(VIEW_ONLY, 4000); return; }
     try { await API.cancelOrder(c.dataset.id); refreshAccountSoon(); } catch (err) { toast(err.message); }
   });
 
@@ -1449,7 +1474,9 @@
       : noBroker ? 'No broker connected'
       : live ? 'LIVE MONEY · MKT · DAY' : 'Paper · market · day';
     $('tk-hint').hidden = !noBroker;
-    $('tk-hint').innerHTML = noBroker ? 'Set <code>ALPACA_API_KEY</code> / <code>ALPACA_SECRET_KEY</code> to route Alpaca orders.' : '';
+    $('tk-hint').innerHTML = !noBroker ? ''
+      : S.user && !S.user.is_owner ? 'Connect Alpaca in <a href="/account#connections">Settings</a> to route Alpaca orders.'
+      : 'Set <code>ALPACA_API_KEY</code> / <code>ALPACA_SECRET_KEY</code> to route Alpaca orders.';
     $('ticket').closest('.panel').classList.toggle('tk-live', live);
   }
   $('tk-dest').addEventListener('change', updateTicketMode);
@@ -1471,7 +1498,11 @@
     const qty = parseInt($('tk-qty').value, 10);
     const msg = tkMsg();
     const dest = $('tk-dest').value || 'alpaca';
-    if (dest === 'alpaca' && !S.config.alpaca_configured) { msg.innerHTML = '<span class="down">Alpaca keys not configured.</span>'; return; }
+    if (isViewer()) { msg.innerHTML = `<span class="down">${esc(VIEW_ONLY)}</span>`; return; }
+    if (dest === 'alpaca' && !S.config.alpaca_configured) {
+      msg.innerHTML = S.user && !S.user.is_owner ? '<span class="down">Connect Alpaca in <a href="/account#connections">Settings</a> first.</span>' : '<span class="down">Alpaca keys not configured.</span>';
+      return;
+    }
     if (!/^[A-Z][A-Z.]{0,9}$/.test(sym) || !(qty > 0)) { msg.innerHTML = '<span class="down">Enter a symbol and quantity.</span>'; return; }
     const live = dest === 'alpaca' && isLive();
     if (live) {
@@ -1498,7 +1529,7 @@
       // A dropped connection leaves the outcome unknown: say so rather than "failed".
       msg.innerHTML = `<span class="down">${esc(err.network ? 'Lost the connection to the desk, so this order may not have been sent. Check Orders before sending it again.' : err.message)}</span>`;
     } finally {
-      $('tk-submit').disabled = false;
+      $('tk-submit').disabled = isViewer();
     }
   });
 
@@ -1543,7 +1574,8 @@
       $('pilot-mode').value = status.config.mode;
       if ([...$('pilot-portfolio').options].some((o) => o.value === status.config.portfolio)) $('pilot-portfolio').value = status.config.portfolio;
     }
-    ['pilot-syms', 'pilot-interval', 'pilot-portfolio', 'pilot-mode'].forEach((id) => { $(id).disabled = running; });
+    ['pilot-syms', 'pilot-interval', 'pilot-portfolio', 'pilot-mode'].forEach((id) => { $(id).disabled = running || isViewer(); });
+    btn.disabled = isViewer() || (!running && needsAlpaca());
     renderAutopilotStatus();
     renderBrief();
   }
@@ -1552,6 +1584,8 @@
     const a = S.autopilot;
     const lim = a?.limits || {};
     const limits = a ? `Min conf <b>${Math.round((lim.min_confidence ?? 0) * 100)}%</b> · <b>${a.trades_today ?? 0}/${lim.max_trades_per_day ?? '—'}</b> trades today · cooldown ${lim.cooldown_minutes ?? '—'}m` : '';
+    if (!a?.running && isViewer()) { $('pilot-status').textContent = VIEW_ONLY; return; }
+    if (!a?.running && needsAlpaca()) { $('pilot-status').innerHTML = CONNECT_HTML; return; }
     if (!a?.running) {
       $('pilot-status').innerHTML = `Analyzes each symbol on a timer (technical + Jev sentiment + dividend) and streams every step to Activity.${limits ? `<br>${limits}` : ''}${a?.last_error ? `<br><span class="down">${esc(a.last_error)}</span>` : ''}`;
       return;
@@ -1571,6 +1605,7 @@
   }
 
   async function toggleAutopilot(forceOn) {
+    if (isViewer()) { toast(VIEW_ONLY, 4000); return; }
     const running = !!S.autopilot?.running;
     try {
       if (running && forceOn !== true) { setAutopilot(await API.stopAutopilot()); return; }
@@ -1633,6 +1668,12 @@
 
   function renderNewsbot() {
     const b = S.newsbot;
+    if (!newsbotAvailable() || b?.available === false) {
+      $('ap-badge').hidden = true;
+      $('ap-state').textContent = 'Not available';
+      $('ap-status').innerHTML = '<div class="empty">The news bot is not available on your account. It runs for the desk owner only; the autopilot and manual analysis work as usual.</div>';
+      return;
+    }
     if (!b) return;
     const active = b.last_activity && API.now() - new Date(b.last_activity).getTime() < BOT_ACTIVE_MS;
     $('ap-badge').hidden = !active;
@@ -1683,12 +1724,14 @@
     if (['AN', 'ANALYZE', 'JG', 'JUDGE'].includes(a)) return analyze(b || S.symbol, kindOf(a));
     if (a === 'AP' || a === 'AUTO' || a === 'AUTOPILOT') {
       setAutoTab('pilot');
+      if (isViewer()) return toast(VIEW_ONLY, 4000);
       if (b === 'ON') return toggleAutopilot(true);
       if (b === 'OFF') return S.autopilot?.running && toggleAutopilot();
       return toggleAutopilot();
     }
     if (a === 'BOT') {
       setAutoTab('bot');
+      if (!newsbotAvailable()) return toast('The news bot is not available on your account.');
       if (b === 'PAUSE') return pauseNewsbot(true);
       if (b === 'RESUME') return pauseNewsbot(false);
       return refreshNewsbot();

@@ -178,3 +178,4 @@ body.is-live .p-feed{top:112px;height:calc(100dvh - 128px)}
 .tbl-pos td.trk{min-width:0}
 .uni-k{white-space:nowrap}
 .feed-row.lv-error{box-shadow:inset 3px 0 var(--red)}
+.sect.sect-pnl{padding-top:18px}

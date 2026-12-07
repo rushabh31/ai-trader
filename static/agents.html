@@ -3,23 +3,36 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ADT Agents · booked profit</title>
+  <title>Ennead AI · Agents &amp; P&amp;L</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='7' fill='%231b163e'/%3E%3Cg fill='%239B87F5'%3E%3Ccircle cx='8' cy='8' r='2.5'/%3E%3Ccircle cx='15' cy='8' r='2.5'/%3E%3Ccircle cx='22' cy='8' r='2.5'/%3E%3Ccircle cx='8' cy='15' r='2.5'/%3E%3Ccircle cx='15' cy='15' r='3.4' fill='%23fff'/%3E%3Ccircle cx='22' cy='15' r='2.5'/%3E%3Ccircle cx='8' cy='22' r='2.5'/%3E%3Ccircle cx='15' cy='22' r='2.5'/%3E%3Ccircle cx='22' cy='22' r='2.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/ennead-tokens.css">
   <link rel="stylesheet" href="/static/css/desk.css">
   <link rel="stylesheet" href="/static/css/agents.css">
 </head>
 <body>
   <div id="gate" class="gate" hidden>
     <div class="login-card">
-      <div class="brand brand-lg">ADT<span>&#9656;</span>AGENTS</div>
+      <div class="brand brand-lg" data-brand></div>
       <p class="muted">This desk requires its access token. Sign in on the desk first, then come back.</p>
-      <a class="btn btn-go" href="/desk">OPEN DESK</a>
+      <a class="btn btn-go" href="/desk">Open desk</a>
     </div>
   </div>
 
   <div id="page" class="desk" hidden>
+    <aside class="rail">
+      <a class="brand" href="/desk" aria-label="Ennead AI home" data-brand></a>
+      <nav aria-label="Main navigation">
+        <div class="navgroup">Trading</div>
+        <a class="navlink" href="/desk" title="Desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
+        <a class="navlink" href="/agents" title="Agents &amp; P&amp;L" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
+      </nav>
+    </aside>
+    <div class="work">
+      <div class="livestrip"><b>LIVE</b> This Alpaca account trades real money.</div>
     <header class="topbar">
-      <div class="brand">ADT<span>&#9656;</span>AGENTS</div>
-      <a class="btn btn-ghost" href="/desk">&larr; DESK</a>
+      <div class="crumb">Ennead workspace <span>/</span> <b>Agents &amp; P&amp;L</b></div>
       <form id="sym-form" class="cmd">
         <span class="cmd-prompt">&gt;</span>
         <input id="sym" list="sym-list" autocomplete="off" spellcheck="false" maxlength="10" value="SPY" aria-label="Symbol">
@@ -37,23 +50,24 @@
         <span id="demo-badge" class="badge badge-demo" hidden title="Quotes and bars are simulated (DESK_DEMO_MODE=true)">DEMO DATA</span>
         <span id="live-badge" class="badge badge-live" hidden title="The Alpaca account is LIVE: orders use real money">LIVE MONEY</span>
         <span class="conn" id="conn" title="Refreshes every 5 seconds"><i></i><b>OFFLINE</b></span>
+        <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
       </div>
     </header>
 
     <section class="kpis" id="kpis">
       <div class="kpi kpi-final">
-        <span class="k">FINAL BOOKED P&amp;L</span>
+        <span class="k">Final booked P&amp;L</span>
         <span class="v big" id="k-final">—</span>
         <span class="s" id="k-final-sub">realized only</span>
       </div>
       <div id="k-agents" class="kpi-agents"></div>
       <div class="kpi">
-        <span class="k">UNREALIZED <i class="tag">NOT BOOKED</i></span>
+        <span class="k">Unrealized <i class="tag">NOT BOOKED</i></span>
         <span class="v" id="k-unreal">—</span>
         <span class="s" id="k-unreal-sub">open positions</span>
       </div>
       <div class="kpi kpi-sim" id="k-sim-box" hidden>
-        <span class="k">SIMULATED <i class="tag tag-sim">NOT REAL</i></span>
+        <span class="k">Simulated <i class="tag tag-sim">NOT REAL</i></span>
         <span class="v" id="k-sim">—</span>
         <span class="s" id="k-sim-sub"></span>
       </div>
@@ -71,7 +85,7 @@
     <main class="ag-grid">
       <section class="panel p-candles">
         <div class="ph">
-          <h2>AGENT OUTPUT ON <span id="c-sym">SPY</span></h2>
+          <h2>Agent output on <span id="c-sym">SPY</span></h2>
           <span class="ph-sub" id="c-sub"></span>
           <div class="legend" id="legend"></div>
         </div>
@@ -84,7 +98,7 @@
 
       <section class="panel p-pnl">
         <div class="ph">
-          <h2>CUMULATIVE BOOKED PROFIT</h2>
+          <h2>Cumulative booked profit</h2>
           <span class="ph-sub" id="pnl-sub">all symbols · realized only</span>
           <div class="legend" id="pnl-legend"></div>
         </div>
@@ -96,12 +110,12 @@
       </section>
 
       <section class="panel p-feed">
-        <div class="ph"><h2>WHAT THE AGENTS DID</h2><span class="ph-sub" id="feed-sub"></span></div>
+        <div class="ph"><h2>What the agents did</h2><span class="ph-sub" id="feed-sub"></span></div>
         <div class="pb scroll" id="feed"></div>
       </section>
 
       <section class="panel p-trades">
-        <div class="ph"><h2>CLOSED TRADES</h2><span class="ph-sub" id="trades-sub"></span></div>
+        <div class="ph"><h2>Closed trades</h2><span class="ph-sub" id="trades-sub"></span></div>
         <div class="pb scroll">
           <table class="tbl">
             <thead><tr><th>CLOSED</th><th>AGENT</th><th>SYM</th><th class="r">QTY</th><th class="r">ENTRY</th><th class="r">EXIT</th><th class="r">P&amp;L</th></tr></thead>
@@ -116,9 +130,11 @@
       The simulation replays the autopilot's technical strategy on the charted bars; it is not a record of orders.
       Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">TradingView</a> Lightweight Charts&trade; (Apache 2.0).
     </footer>
+    </div>
   </div>
 
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
+  <script src="/static/js/theme.js"></script>
   <script src="/static/js/desk-api.js"></script>
   <script src="/static/js/agents.js"></script>
 </body>

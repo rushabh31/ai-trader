@@ -11,13 +11,15 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
 
+  // Colour says who is acting (Ennead actor hues). `token` is for the canvas, `color` for the DOM.
+  const actor = (label, token) => ({ label, token, color: `var(--${token})` });
   const AGENTS = {
-    newsbot:    { label: 'NEWS BOT',   color: '#ff9f1a' },
-    autopilot:  { label: 'AUTOPILOT',  color: '#4aa8ff' },
-    desk:       { label: 'MANUAL',     color: '#b48cff' },
-    claude:     { label: 'CLAUDE',     color: '#2dd4bf' },
-    other:      { label: 'OTHER',      color: '#8b98a5' },
-    simulation: { label: 'SIMULATION', color: '#e8edf2' },
+    newsbot:    actor('News bot', 'agent-news'),
+    autopilot:  actor('Autopilot', 'agent-technical'),
+    desk:       actor('You', 'agent-you'),
+    claude:     actor('Claude', 'agent-coordinator'),
+    other:      actor('Other', 'agent-gateway'),
+    simulation: actor('Simulation', 'dim'),
   };
   const agentMeta = (a) => AGENTS[a] || AGENTS.other;
   const TF_SECONDS = { '1Min': 60, '5Min': 300, '15Min': 900, '1Hour': 3600, '1Day': 86400 };
@@ -65,29 +67,30 @@
   let pnlSeries = new Map();   // key -> line series
   let markerIndex = new Map(); // chart time -> [marker]
 
-  const baseOptions = () => ({
-    autoSize: true,
-    localization: { locale: 'en-US' },
-    layout: { background: { color: '#0b0f14' }, textColor: '#6c7a89', fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 11, attributionLogo: false },
-    grid: { vertLines: { color: '#121922' }, horzLines: { color: '#121922' } },
-    crosshair: { mode: window.LightweightCharts.CrosshairMode.Normal, vertLine: { color: '#ff9f1a55', labelBackgroundColor: '#7a4b0a' }, horzLine: { color: '#ff9f1a55', labelBackgroundColor: '#7a4b0a' } },
-    rightPriceScale: { borderColor: '#1b232d' },
-    timeScale: { borderColor: '#1b232d', timeVisible: true, secondsVisible: false, rightOffset: 4 },
-  });
+  const axis = { minimumWidth: 78 };
+  const priceOptions = () => Theme.chartOptions({ rightPriceScale: axis, timeScale: { rightOffset: 4 } });
+  const pnlOptions = () => Theme.chartOptions({ rightPriceScale: { ...axis, scaleMargins: { top: 0.12, bottom: 0.12 } }, timeScale: { rightOffset: 4 } });
+  const baseOptions = () => ({ autoSize: true, localization: { locale: 'en-US' } });
+
+  function repaintCharts() {
+    priceChart.applyOptions(priceOptions());
+    pnlChart.applyOptions(pnlOptions());
+    candles.applyOptions(Theme.candleOptions());
+    for (const series of pnlSeries.values()) pnlChart.removeSeries(series);
+    pnlSeries.clear();
+    renderAll();
+  }
 
   function initCharts() {
     const LC = window.LightweightCharts;
     if (!LC) { message('price-msg', 'Chart library failed to load.'); return false; }
-    priceChart = LC.createChart($('price-chart'), { ...baseOptions(), rightPriceScale: { borderColor: '#1b232d', minimumWidth: 78 } });
-    candles = priceChart.addCandlestickSeries({
-      upColor: '#1fd67f', downColor: '#ff4d5e', borderUpColor: '#1fd67f', borderDownColor: '#ff4d5e',
-      wickUpColor: '#1fd67f', wickDownColor: '#ff4d5e',
-    });
+    priceChart = LC.createChart($('price-chart'), { ...baseOptions(), ...priceOptions() });
+    candles = priceChart.addCandlestickSeries(Theme.candleOptions());
     pnlChart = LC.createChart($('pnl-chart'), {
-      ...baseOptions(),
-      rightPriceScale: { borderColor: '#1b232d', minimumWidth: 78, scaleMargins: { top: 0.12, bottom: 0.12 } },
+      ...baseOptions(), ...pnlOptions(),
       handleScroll: false, handleScale: false, // slaved to the price chart's time axis
     });
+    window.addEventListener('themechange', repaintCharts);
     priceChart.subscribeCrosshairMove(onPriceHover);
     pnlChart.subscribeCrosshairMove(onPnlHover);
     // The price chart drives the time axis; the booked-profit chart follows it one way (no feedback loop),
@@ -151,11 +154,11 @@
   function markerStyle(m) {
     const meta = agentMeta(m.agent);
     const buy = m.side === 'buy';
-    if (m.kind === 'order') return { shape: buy ? 'arrowUp' : 'arrowDown', position: buy ? 'belowBar' : 'aboveBar', size: 1.3, color: meta.color };
-    if (m.kind === 'exit')  return { shape: 'arrowDown', position: 'aboveBar', size: 1.1, color: meta.color };
-    if (m.kind === 'fill')  return { shape: 'square', position: buy ? 'belowBar' : 'aboveBar', size: 0.9, color: meta.color };
-    if (m.kind === 'flatten') return { shape: 'square', position: 'aboveBar', size: 0.9, color: meta.color };
-    return { shape: 'circle', position: buy ? 'belowBar' : 'aboveBar', size: 0.7, color: meta.color }; // signal / decision
+    if (m.kind === 'order') return { shape: buy ? 'arrowUp' : 'arrowDown', position: buy ? 'belowBar' : 'aboveBar', size: 1.3, color: Theme.color(meta.token) };
+    if (m.kind === 'exit')  return { shape: 'arrowDown', position: 'aboveBar', size: 1.1, color: Theme.color(meta.token) };
+    if (m.kind === 'fill')  return { shape: 'square', position: buy ? 'belowBar' : 'aboveBar', size: 0.9, color: Theme.color(meta.token) };
+    if (m.kind === 'flatten') return { shape: 'square', position: 'aboveBar', size: 0.9, color: Theme.color(meta.token) };
+    return { shape: 'circle', position: buy ? 'belowBar' : 'aboveBar', size: 0.7, color: Theme.color(meta.token) }; // signal / decision
   }
 
   function visibleMarkers() {
@@ -231,15 +234,15 @@
     if (!p) return;
     const slots = grid();
     const wanted = new Set();
-    ensureSeries('total', '#ffffff', { width: 3 }).setData(sample(p.total.series, slots));
+    ensureSeries('total', Theme.color('strong'), { width: 3 }).setData(sample(p.total.series, slots));
     wanted.add('total');
     for (const [name, a] of Object.entries(p.agents || {})) {
       if (S.hidden.has(name)) continue;
-      ensureSeries(name, agentMeta(name).color, { width: 2 }).setData(sample(a.series, slots));
+      ensureSeries(name, Theme.color(agentMeta(name).token), { width: 2 }).setData(sample(a.series, slots));
       wanted.add(name);
     }
     if (S.sim && S.simData && !S.hidden.has('simulation')) {
-      ensureSeries('simulation', agentMeta('simulation').color, { width: 2, dashed: true }).setData(sample(S.simData.series, slots));
+      ensureSeries('simulation', Theme.color(agentMeta('simulation').token), { width: 2, dashed: true }).setData(sample(S.simData.series, slots));
       wanted.add('simulation');
     }
     for (const [key, series] of pnlSeries) {
@@ -248,7 +251,7 @@
     const traded = p.total.trades > 0;
     message('pnl-msg', traded ? '' : 'No closed trades in this window yet. Booked profit stays at $0.00 until an agent closes a position.');
     $('pnl-legend').innerHTML = ['total', ...Object.keys(p.agents || {})].map((a) => {
-      const meta = a === 'total' ? { label: 'TOTAL', color: '#ffffff' } : agentMeta(a);
+      const meta = a === 'total' ? { label: 'Total', color: 'var(--strong)' } : agentMeta(a);
       return `<span class="chip" style="--agent:${meta.color}"><i></i>${meta.label}</span>`;
     }).join('') + (S.sim ? `<span class="chip dash" style="--agent:${AGENTS.simulation.color}"><i></i>SIMULATED ${esc(S.symbol)}</span>` : '');
   }
@@ -457,6 +460,7 @@
     $('page').hidden = false;
     $('demo-badge').hidden = !S.config.demo_mode;
     $('live-badge').hidden = S.config.account_mode !== 'live';
+    document.body.classList.toggle('is-live', S.config.account_mode === 'live' && !S.config.demo_mode);
     $('sym-list').innerHTML = (S.config.watchlist || []).map((s) => `<option value="${esc(s)}">`).join('');
     const q = new URLSearchParams(location.search).get('symbol');
     S.symbol = (q || S.config.watchlist?.[0] || 'SPY').toUpperCase();

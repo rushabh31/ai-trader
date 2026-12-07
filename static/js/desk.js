@@ -166,6 +166,7 @@
     $('logout').hidden = !S.config.auth_required;
     $('demo-badge').hidden = !S.config.demo_mode;
     $('live-badge').hidden = !isLive();
+    document.body.classList.toggle('is-live', isLive());
     const acctLabel = isLive() ? 'ALPACA LIVE' : 'ALPACA PAPER';
     $('blotter-sub').textContent = acctLabel;
     $('pos-src').options[0].textContent = acctLabel;
@@ -197,7 +198,7 @@
   function setConn(state) {
     const el = $('conn');
     el.className = `conn ${state}`;
-    el.querySelector('b').textContent = { live: 'LIVE', connecting: 'CONNECTING', '': 'OFFLINE' }[state] ?? 'OFFLINE';
+    el.querySelector('b').textContent = { live: 'STREAMING', connecting: 'CONNECTING', '': 'OFFLINE' }[state] ?? 'OFFLINE';
   }
 
   function connect() {
@@ -394,23 +395,33 @@
       autoSize: true,
       localization: { locale: 'en-US' },
       // TradingView is credited in the help screen and the README instead of the chart logo.
-      layout: { background: { color: '#0b0f14' }, textColor: '#6c7a89', fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 11, attributionLogo: false },
-      grid: { vertLines: { color: '#121922' }, horzLines: { color: '#121922' } },
-      crosshair: { mode: LC.CrosshairMode.Normal, vertLine: { color: '#ff9f1a55', labelBackgroundColor: '#7a4b0a' }, horzLine: { color: '#ff9f1a55', labelBackgroundColor: '#7a4b0a' } },
-      rightPriceScale: { borderColor: '#1b232d' },
-      timeScale: { borderColor: '#1b232d', timeVisible: true, secondsVisible: false, rightOffset: 6 },
+      ...Theme.chartOptions({ timeScale: { rightOffset: 6 } }),
     });
-    candles = chart.addCandlestickSeries({
-      upColor: '#1fd67f', downColor: '#ff4d5e', borderUpColor: '#1fd67f', borderDownColor: '#ff4d5e',
-      wickUpColor: '#1fd67f', wickDownColor: '#ff4d5e',
-    });
+    candles = chart.addCandlestickSeries(Theme.candleOptions());
     volumeSeries = chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    const line = (color) => chart.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-    smaSeries = line('#ff9f1a');
-    emaSeries = line('#4aa8ff');
-    vwapSeries = line('#b48cff');
+    const line = (token) => chart.addLineSeries({ color: Theme.color(token), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    smaSeries = line(INDICATOR.sma);
+    emaSeries = line(INDICATOR.ema);
+    vwapSeries = line(INDICATOR.vwap);
     chart.subscribeCrosshairMove(renderLegend);
+    window.addEventListener('themechange', repaintChart);
+  }
+
+  // Indicator lines use semantic tokens, so they follow the theme.
+  const INDICATOR = { sma: 'amber', ema: 'blue', vwap: 'violet-t' };
+  const volumeColor = (b) => Theme.color(b.close >= b.open ? 'green' : 'red', 0.25);
+
+  function repaintChart() {
+    if (!chart) return;
+    chart.applyOptions(Theme.chartOptions({ timeScale: { rightOffset: 6 } }));
+    candles.applyOptions(Theme.candleOptions());
+    smaSeries.applyOptions({ color: Theme.color(INDICATOR.sma) });
+    emaSeries.applyOptions({ color: Theme.color(INDICATOR.ema) });
+    vwapSeries.applyOptions({ color: Theme.color(INDICATOR.vwap) });
+    volumeSeries.setData(S.bars.map((b) => ({ time: chartTime(b.time), value: b.volume, color: volumeColor(b) })));
+    drawLevels();
+    renderLegend();
   }
 
   function chartMessage(msg) {
@@ -468,7 +479,7 @@
 
   function drawBars(fit) {
     candles.setData(S.bars.map((b) => ({ time: chartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
-    volumeSeries.setData(S.bars.map((b) => ({ time: chartTime(b.time), value: b.volume, color: b.close >= b.open ? '#1fd67f40' : '#ff4d5e40' })));
+    volumeSeries.setData(S.bars.map((b) => ({ time: chartTime(b.time), value: b.volume, color: volumeColor(b) })));
     drawStudies();
     drawLevels();
     renderLegend();
@@ -518,9 +529,9 @@
       if (num(price) && num(price) > 0) levelLines.push(candles.createPriceLine({ price: +price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
     };
     if (n.rec !== 'HOLD') {
-      add(n.risk.stop_loss, '#ff4d5e', 'STOP');
-      add(n.risk.take_profit, '#1fd67f', 'TARGET');
-      add(n.price, '#ff9f1a', `${n.rec} ENTRY`, 0);
+      add(n.risk.stop_loss, Theme.color('red'), 'STOP');
+      add(n.risk.take_profit, Theme.color('green'), 'TARGET');
+      add(n.price, Theme.color('blue'), `${n.rec} ENTRY`, 0);
     }
   }
 
@@ -540,9 +551,9 @@
       <span>O <b>${px(bar.open)}</b></span><span>H <b>${px(bar.high)}</b></span>
       <span>L <b>${px(bar.low)}</b></span><span>C <b class="${d}">${px(bar.close)}</b></span>
       <span>V <b>${vol(bar.volume)}</b></span>
-      ${S.indicators.sma ? '<span style="color:#ff9f1a">SMA20</span>' : ''}
-      ${S.indicators.ema ? '<span style="color:#4aa8ff">EMA9</span>' : ''}
-      ${S.indicators.vwap && S.tf !== '1Day' ? '<span style="color:#b48cff">VWAP</span>' : ''}`;
+      ${S.indicators.sma ? '<span style="color:var(--amber-t)">SMA20</span>' : ''}
+      ${S.indicators.ema ? '<span style="color:var(--blue-t)">EMA9</span>' : ''}
+      ${S.indicators.vwap && S.tf !== '1Day' ? '<span style="color:var(--violet-t)">VWAP</span>' : ''}`;
   }
 
   // Fold each streaming quote into the forming bar so the chart ticks live.
@@ -566,7 +577,7 @@
       bar.close = price; bar.high = Math.max(bar.high, price); bar.low = Math.min(bar.low, price);
     }
     candles.update({ time: chartTime(bar.time), open: bar.open, high: bar.high, low: bar.low, close: bar.close });
-    volumeSeries.update({ time: chartTime(bar.time), value: bar.volume, color: bar.close >= bar.open ? '#1fd67f40' : '#ff4d5e40' });
+    volumeSeries.update({ time: chartTime(bar.time), value: bar.volume, color: volumeColor(bar) });
     renderLegend();
   }
 
@@ -819,7 +830,7 @@
       const open = ['new', 'accepted', 'pending_new', 'partially_filled', 'held'].includes(o.status);
       return `<tr>
         <td class="muted">${o.submitted_at ? etTime(o.submitted_at) : '—'}</td>
-        <td style="color:var(--amber);font-weight:700">${esc(o.symbol)}</td>
+        <td style="color:var(--strong);font-weight:600">${esc(o.symbol)}</td>
         <td class="side-${esc(o.side)}">${esc((o.side || '').toUpperCase())}</td>
         <td class="r">${o.qty ?? '—'}</td><td class="r">${o.filled_qty ?? 0}</td>
         <td class="r">${px(o.filled_avg_price ?? o.limit_price)}</td>
@@ -837,7 +848,7 @@
     $('pos-body').innerHTML = pos.length ? pos.map((p) => {
       upl += p.unrealized_pl || 0;
       return `<tr data-sym="${esc(p.symbol)}" style="cursor:pointer">
-        <td style="color:var(--amber);font-weight:700">${esc(p.symbol)}</td><td class="r">${p.qty}</td>
+        <td style="color:var(--strong);font-weight:600">${esc(p.symbol)}</td><td class="r">${p.qty}</td>
         <td class="r">${px(p.avg_entry_price)}</td><td class="r">${px(p.current_price)}</td>
         <td class="r ${dir(p.unrealized_pl)}">${money(p.unrealized_pl, true)}</td>
         <td class="r ${dir(p.unrealized_plpc)}">${signed(p.unrealized_plpc, 2, '%')}</td></tr>`;

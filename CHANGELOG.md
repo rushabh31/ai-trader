@@ -6,7 +6,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- The desk and the agents page use the Ennead design system (tokens copied from
+  rushabh31/ennead.ai): left rail, cards, violet accent in paper and amber on a live
+  account, light theme by default with a dark toggle. Inter and Sora load from Google
+  Fonts, with system fonts as the fallback. The connection pill now reads STREAMING.
+
 ### Added
+- `adt order` (one paper-only market order), `adt order-status` and `adt pnl`.
 - **Rust rewrite.** The runtime is now one Rust binary, `adt`, with the same commands
   (`status`, `scan`, `news`, `sizing`, `analysis`, `journal`, `portfolios`, `newsbot`,
   `autopilot`, `desk`, `guard`), the same `.env`, the same SQLite journal and the same

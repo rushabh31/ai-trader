@@ -19,6 +19,7 @@ use reqwest::Method;
 use serde_json::{json, Value};
 
 use crate::config::{env_str, secret};
+use crate::alpaca::AlpacaKeys;
 use crate::http::{self, alpaca_configured, send_json};
 use crate::technicals::Bar;
 use crate::timeutil;
@@ -90,10 +91,20 @@ fn epoch(v: Option<&Value>) -> Option<i64> {
 
 // --- Alpaca ----------------------------------------------------------------------------
 
-async fn alpaca_snapshots(symbols: &[String]) -> Result<HashMap<String, Value>> {
+/// A data-API GET: the env keys when `keys` is None (the owner and the CLI), else the given
+/// user's keys. Only this module's private helpers pass None; the public explicit-key
+/// functions take `&AlpacaKeys`, so a user without keys can never reach the env keys.
+fn data_get(keys: Option<&AlpacaKeys>, url: &str) -> reqwest::RequestBuilder {
+    match keys {
+        Some(k) => http::alpaca_with(k, Method::GET, url),
+        None => http::alpaca(Method::GET, url),
+    }
+}
+
+async fn alpaca_snapshots(keys: Option<&AlpacaKeys>, symbols: &[String]) -> Result<HashMap<String, Value>> {
     let url = http::alpaca_data_url("/v2/stocks/snapshots");
     let payload =
-        send_json(http::alpaca(Method::GET, &url).query(&[("symbols", symbols.join(",")), ("feed", feed())])).await?;
+        send_json(data_get(keys, &url).query(&[("symbols", symbols.join(",")), ("feed", feed())])).await?;
     // {SYMBOL: snapshot}; older versions nest under "snapshots".
     let snaps = payload.get("snapshots").unwrap_or(&payload);
     let mut out = HashMap::new();
@@ -127,13 +138,13 @@ async fn alpaca_snapshots(symbols: &[String]) -> Result<HashMap<String, Value>> 
     Ok(out)
 }
 
-async fn alpaca_bars(symbol: &str, tf: &str, limit: i64) -> Result<Vec<Bar>> {
+async fn alpaca_bars(keys: Option<&AlpacaKeys>, symbol: &str, tf: &str, limit: i64) -> Result<Vec<Bar>> {
     let (alpaca_tf, _, lookback_days) = timeframe(tf).unwrap();
     let end = Utc::now();
     let start = end - Duration::days(lookback_days);
     let fmt = |d: chrono::DateTime<Utc>| d.format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let url = http::alpaca_data_url(&format!("/v2/stocks/{symbol}/bars"));
-    let data = send_json(http::alpaca(Method::GET, &url).query(&[
+    let data = send_json(data_get(keys, &url).query(&[
         ("timeframe", alpaca_tf.to_string()),
         ("start", fmt(start)),
         ("end", fmt(end)),
@@ -305,7 +316,7 @@ pub async fn get_quotes(symbols: &[String]) -> HashMap<String, Value> {
     if !alpaca_configured() {
         return HashMap::new();
     }
-    match alpaca_snapshots(&seen).await {
+    match alpaca_snapshots(None, &seen).await {
         Ok(q) => q,
         Err(e) => {
             tracing::warn!("Alpaca snapshot request failed: {e}");
@@ -347,7 +358,7 @@ pub async fn get_bars(symbol: &str, tf: &str, limit: i64) -> Result<Bars> {
     }
     let mut errors = vec![];
     if alpaca_configured() {
-        match alpaca_bars(&symbol, tf, limit).await {
+        match alpaca_bars(None, &symbol, tf, limit).await {
             Ok(b) if !b.is_empty() => return Ok(mk(Some("alpaca"), b, vec![])),
             Ok(_) => errors.push("alpaca: no bars".into()),
             Err(e) => errors.push(format!("alpaca: {e}")),
@@ -356,6 +367,75 @@ pub async fn get_bars(symbol: &str, tf: &str, limit: i64) -> Result<Bars> {
         errors.push("alpaca: keys not configured (or set DESK_DEMO_MODE=true)".into());
     }
     Ok(mk(None, vec![], errors))
+}
+
+// --- explicit sources (per-user market data, Amendment 2) ---------------------------------
+
+fn unique_upper(symbols: &[String]) -> Vec<String> {
+    let mut seen = Vec::new();
+    for s in symbols {
+        let s = s.to_uppercase();
+        if !s.is_empty() && !seen.contains(&s) {
+            seen.push(s);
+        }
+    }
+    seen
+}
+
+/// `get_quotes` from the demo simulator, whatever `DESK_DEMO_MODE` says.
+pub fn demo_quotes(symbols: &[String]) -> HashMap<String, Value> {
+    let seen = unique_upper(symbols);
+    if seen.is_empty() {
+        return HashMap::new();
+    }
+    demo_market().quotes(&seen)
+}
+
+/// `get_bars` from the demo simulator, whatever `DESK_DEMO_MODE` says.
+pub fn demo_bars(symbol: &str, tf: &str, limit: i64) -> Result<Bars> {
+    let symbol = symbol.to_uppercase();
+    if timeframe(tf).is_none() {
+        bail!("Unsupported timeframe '{tf}'. Use one of: {}", timeframe_names().join(", "));
+    }
+    let limit = limit.clamp(10, 1000);
+    let bars = demo_market().bars(&symbol, tf, limit as usize);
+    Ok(Bars { symbol, timeframe: tf.to_string(), source: Some("demo".into()), bars, errors: vec![] })
+}
+
+/// `get_quotes` with one user's Alpaca keys (never the env keys).
+pub async fn get_quotes_with(keys: &AlpacaKeys, symbols: &[String]) -> HashMap<String, Value> {
+    let seen = unique_upper(symbols);
+    if seen.is_empty() {
+        return HashMap::new();
+    }
+    match alpaca_snapshots(Some(keys), &seen).await {
+        Ok(q) => q,
+        Err(e) => {
+            tracing::warn!("Alpaca snapshot request (user keys) failed: HTTP {:?}", http::status_of(&e));
+            HashMap::new()
+        }
+    }
+}
+
+/// `get_bars` with one user's Alpaca keys (never the env keys).
+pub async fn get_bars_with(keys: &AlpacaKeys, symbol: &str, tf: &str, limit: i64) -> Result<Bars> {
+    let symbol = symbol.to_uppercase();
+    if timeframe(tf).is_none() {
+        bail!("Unsupported timeframe '{tf}'. Use one of: {}", timeframe_names().join(", "));
+    }
+    let limit = limit.clamp(10, 1000);
+    let mk = |source: Option<&str>, bars: Vec<Bar>, errors: Vec<String>| Bars {
+        symbol: symbol.clone(),
+        timeframe: tf.to_string(),
+        source: source.map(str::to_string),
+        bars,
+        errors,
+    };
+    match alpaca_bars(Some(keys), &symbol, tf, limit).await {
+        Ok(b) if !b.is_empty() => Ok(mk(Some("alpaca"), b, vec![])),
+        Ok(_) => Ok(mk(None, vec![], vec!["alpaca: no bars".into()])),
+        Err(e) => Ok(mk(None, vec![], vec![format!("alpaca: HTTP {:?}", http::status_of(&e))])),
+    }
 }
 
 #[cfg(test)]

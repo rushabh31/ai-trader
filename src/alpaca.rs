@@ -687,7 +687,11 @@ impl AlpacaAccount {
     /// (The routes check keys through `vault::verify`, which also covers model and NewsAPI.)
     #[allow(dead_code)] // contract (6.3)
     pub async fn verify(&self) -> Result<()> {
-        self.trading(Method::GET, "/v2/account", &[], None).await.map(|_| ())
+        match &self.kind {
+            // The env account keeps its host gate (ALPACA_TRADING_BASE_URL is env input).
+            AccountKind::Env => self.account().await.map(|_| ()),
+            AccountKind::User { .. } => self.trading(Method::GET, "/v2/account", &[], None).await.map(|_| ()),
+        }
     }
 
     /// Alpaca's market clock: {is_open, next_open, next_close, timestamp}.

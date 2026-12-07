@@ -89,7 +89,7 @@ fn vault_err(e: anyhow::Error) -> AuthError {
     match e.downcast::<VaultError>() {
         Ok(VaultError::NoMasterKey) => AuthError::Unavailable(VaultError::NoMasterKey.to_string()),
         Ok(VaultError::NotFound) => AuthError::NotFound,
-        Ok(VaultError::Invalid(m)) | Ok(VaultError::Check(m)) => AuthError::BadRequest(m),
+        Ok(VaultError::Invalid(m)) | Ok(VaultError::Check(m)) | Ok(VaultError::Rejected(m)) => AuthError::BadRequest(m),
         Ok(VaultError::Conflict(m)) => AuthError::Conflict(m),
         Ok(VaultError::Decrypt) => AuthError::Conflict(VaultError::Decrypt.to_string()),
         Err(e) => AuthError::Internal(e),
@@ -121,7 +121,8 @@ fn need_key(s: &AccountState) -> ApiResult<()> {
 }
 
 fn body<T>(b: Result<Json<T>, JsonRejection>) -> ApiResult<T> {
-    b.map(|Json(v)| v).map_err(|e| AuthError::BadRequest(format!("invalid request body: {}", e.body_text())))
+    // A fixed message: serde's text can echo a submitted value (a mistyped password field).
+    b.map(|Json(v)| v).map_err(|_| AuthError::BadRequest("invalid request body: expected the documented JSON fields".into()))
 }
 
 struct Ctx {
@@ -571,6 +572,9 @@ mod tests {
             assert_eq!(v["code"], "bad_request");
         }
         assert_eq!(h.transport.calls(), 0);
+        let (st, _, text) = h.call(&a, "PUT", "/api/account/active", Some(json!({"env": "live", "current_password": 98765432}))).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(!text.contains("98765432"), "{text}");
     }
 
     #[tokio::test]
@@ -618,6 +622,15 @@ mod tests {
         h2.call(&c, "PUT", "/api/account/connections/alpaca/live", Some(alpaca_body())).await;
         h2.call(&c, "PUT", "/api/account/active", Some(live("LIVE", PASSWORD))).await;
         assert_eq!(h2.vault.active_env(c.user.id).unwrap(), AlpacaEnv::Live);
+        // An outage (5xx) on re-check leaves the verified live account alone.
+        let outage = RouteOptions { transport: Arc::new(FakeTransport::status(503, "{}")), ..h2.opts.clone() };
+        let app = api_router(h2.auth.clone(), h2.vault.clone(), outage);
+        let mut req = Request::builder().method("POST").uri("/api/account/connections/alpaca/live/verify").body(Body::empty()).unwrap();
+        req.extensions_mut().insert(c.user.clone());
+        assert_eq!(app.oneshot(req).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        assert_eq!(h2.vault.active_env(c.user.id).unwrap(), AlpacaEnv::Live);
+        assert!(h2.vault.is_verified(c.user.id, Provider::Alpaca, Env::Live).unwrap());
+        // A rejection (401) drops it back to paper.
         let failing = RouteOptions { transport: Arc::new(FakeTransport::status(401, "{}")), ..h2.opts.clone() };
         let app = api_router(h2.auth.clone(), h2.vault.clone(), failing);
         let mut req = Request::builder().method("POST").uri("/api/account/connections/alpaca/live/verify").body(Body::empty()).unwrap();

@@ -282,9 +282,13 @@ pub enum VaultError {
     /// The request is malformed (400).
     #[error("{0}")]
     Invalid(String),
-    /// The provider refused the credential or could not be reached (400). Already scrubbed.
+    /// The provider could not be reached or answered with an error other than 401/403
+    /// (400). Already scrubbed. Says nothing about the credential itself.
     #[error("{0}")]
     Check(String),
+    /// The provider answered 401/403: the credential is wrong (400). Already scrubbed.
+    #[error("{0}")]
+    Rejected(String),
     /// The request is valid but the state does not allow it (409).
     #[error("{0}")]
     Conflict(String),
@@ -631,29 +635,34 @@ impl Vault {
         self.verify_with(&verify::HttpTransport, user, provider, env).await
     }
 
-    /// `verify` over an injected transport (tests use a fake). On a failed check the row
-    /// loses `verified_at` (and a live account goes back to paper) and the scrubbed
-    /// provider error is returned as `VaultError::Check`.
+    /// `verify` over an injected transport (tests use a fake). When the provider rejects
+    /// the credential (401/403) the row loses `verified_at` and a live account goes back to
+    /// paper. When the provider is unreachable or failing (timeout, 5xx) the row is left as
+    /// it was, so an outage plus a click on "check" does not stop a live account. Either
+    /// failure returns the scrubbed provider error.
     pub async fn verify_with(&self, transport: &dyn verify::Transport, user: UserId, provider: Provider, env: Env) -> Result<ConnectionInfo> {
         if !provider.supports(env) {
             return Err(VaultError::NotFound.into());
         }
         let secret = self.load(user, provider, env)?.ok_or(VaultError::NotFound)?;
         let outcome = verify::check_with(transport, provider, env, &secret).await;
-        let mut conn = self.db.connect()?;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let verified_at = outcome.is_ok().then(now_ts);
-        let n = tx.execute(
-            "UPDATE credentials SET verified_at = ?4 WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
-            params![user, provider.as_str(), env.as_str(), verified_at],
-        )?;
-        if n == 0 {
-            return Err(VaultError::NotFound.into());
+        let rejected = matches!(outcome.as_ref().err().and_then(|e| e.downcast_ref::<VaultError>()), Some(VaultError::Rejected(_)));
+        if outcome.is_ok() || rejected {
+            let mut conn = self.db.connect()?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let verified_at = outcome.is_ok().then(now_ts);
+            let n = tx.execute(
+                "UPDATE credentials SET verified_at = ?4 WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+                params![user, provider.as_str(), env.as_str(), verified_at],
+            )?;
+            if n == 0 {
+                return Err(VaultError::NotFound.into());
+            }
+            if rejected && provider == Provider::Alpaca && env == Env::Live {
+                back_to_paper(&tx, user)?;
+            }
+            tx.commit()?;
         }
-        if outcome.is_err() && provider == Provider::Alpaca && env == Env::Live {
-            back_to_paper(&tx, user)?;
-        }
-        tx.commit()?;
         outcome?;
         self.info(user, provider, env)?.ok_or_else(|| VaultError::NotFound.into())
     }

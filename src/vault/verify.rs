@@ -13,6 +13,9 @@
 //! - NewsAPI: one `top-headlines` call with the key in the `X-Api-Key` header (never the URL,
 //!   because HTTP errors print the URL).
 //!
+//! A 401/403 is `VaultError::Rejected` (the credential is wrong); anything else that fails
+//! is `VaultError::Check` (the provider is unreachable or failing).
+//!
 //! The HTTP layer is a `Transport` so tests use a fake; the real one refuses in demo mode as
 //! a second guard (callers already skip checks there). Error messages carry the provider's
 //! status and, for fixed hosts, a short message; every secret value (raw and
@@ -194,16 +197,19 @@ pub async fn check_with(transport: &dyn Transport, provider: Provider, env: Env,
     if (200..300).contains(&resp.status) {
         return Ok(());
     }
-    let msg = match resp.status {
-        401 | 403 => format!("{label} rejected the credentials (HTTP {})", resp.status),
-        s => format!("{label} answered HTTP {s}"),
+    let rejected = matches!(resp.status, 401 | 403);
+    let msg = if rejected {
+        format!("{label} rejected the credentials (HTTP {})", resp.status)
+    } else {
+        format!("{label} answered HTTP {}", resp.status)
     };
     // Only fixed provider hosts get their message echoed; a user-chosen model host does not.
     let detail = match provider {
         Provider::Alpaca | Provider::Newsapi => provider_message(&resp.body).map(|m| format!(": {m}")).unwrap_or_default(),
         Provider::Model => String::new(),
     };
-    Err(VaultError::Check(scrub(&format!("{msg}{detail}"), secret)).into())
+    let text = scrub(&format!("{msg}{detail}"), secret);
+    Err(if rejected { VaultError::Rejected(text) } else { VaultError::Check(text) }.into())
 }
 
 fn percent_encode(s: &str) -> String {
@@ -332,7 +338,7 @@ pub(crate) mod tests {
         let t = FakeTransport::status(403, r#"{"message":"key PKSECRETID99 with s3cr3t%2Fvalue%2Bx is forbidden"}"#);
         let e = check_with(&t, Provider::Alpaca, Env::Paper, &s).await.unwrap_err();
         let msg = e.to_string();
-        assert!(matches!(e.downcast_ref::<VaultError>(), Some(VaultError::Check(_))));
+        assert!(matches!(e.downcast_ref::<VaultError>(), Some(VaultError::Rejected(_))));
         assert!(msg.contains("rejected the credentials (HTTP 403)"), "{msg}");
         assert!(!msg.contains("PKSECRETID99") && !msg.contains("s3cr3t") && msg.contains("<redacted>"), "{msg}");
         // A transport error mentioning the secret.

@@ -206,6 +206,15 @@
     if (S.ws) { S.ws.onclose = null; try { S.ws.close(); } catch { /* gone */ } S.ws = null; }
     API.goLogin();
   }
+  // A 4401 close: sign in again only if the session is really gone. A socket refused for another
+  // reason (say an Origin mismatch behind a proxy) would otherwise bounce between here and /login.
+  async function socketRefused() {
+    try {
+      const s = await API.getSession(true);
+      if (!s.authenticated) { signedOut(); return true; }
+    } catch { /* server unreachable: keep retrying */ }
+    return false;
+  }
 
   // Until the server answers, the page shows a plain card instead of an empty window, and keeps trying.
   let bootTimer = null;
@@ -356,7 +365,7 @@
     ws.onmessage = (m) => { S.lastMsgAt = API.now(); try { handleMessage(JSON.parse(m.data)); } catch (e) { console.error(e); } };
     ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
-      if (ev?.code === API.WS_AUTH_CLOSE) return signedOut(); // no session, or it was revoked
+      if (ev?.code === API.WS_AUTH_CLOSE && await socketRefused()) return; // no session, or it was revoked
       setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
         // Never opened: a lost session, or a server that is down or restarting. Only the server's own 401 means sign in
@@ -951,6 +960,7 @@
   }
 
   async function analyze(sym = S.symbol, kind = 'analyze') {
+    if (isViewer()) { toast(VIEW_ONLY, 4000); return; }
     if (!sym || S.analyzing.has(sym)) return;
     S.analyzing.add(sym);
     const buttons = [$('analyze-btn'), $('judge-btn')];
@@ -1392,6 +1402,7 @@
   $('orders-body').addEventListener('click', async (e) => {
     const c = e.target.closest('.cancel'); if (!c) return;
     if (!(await ask({ title: `Cancel this ${isLive() ? 'LIVE' : 'paper'} order?`, ok: 'Cancel order', danger: true }))) return;
+    if (isViewer()) { toast(VIEW_ONLY, 4000); return; }
     try { await API.cancelOrder(c.dataset.id); refreshAccountSoon(); } catch (err) { toast(err.message); }
   });
 

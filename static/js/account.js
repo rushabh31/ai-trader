@@ -80,7 +80,7 @@
     const meta = [];
     if (conn) {
       meta.push(`<dt>Key</dt><dd>ending in <b>${esc(conn.key_hint || '—')}</b></dd>`);
-      meta.push(`<dt>Checked</dt><dd>${conn.verified_at ? `${esc(UI.when(conn.verified_at))}` : 'Not checked (saved in demo mode). Press Check.'}</dd>`);
+      meta.push(`<dt>Checked</dt><dd>${conn.verified_at ? esc(UI.when(conn.verified_at)) : data.demo_mode ? 'Not checked: checks are skipped in demo mode' : 'Not checked yet. Press Check.'}</dd>`);
       meta.push(`<dt>Updated</dt><dd>${esc(UI.when(conn.updated_at))}</dd>`);
       for (const [name, value] of Object.entries(conn.extra || {})) {
         const f = (spec.fields || []).find((x) => x.name === name);
@@ -109,7 +109,7 @@
       <form data-cx-form novalidate>${fields}
         <div class="form-actions">
           <button class="btn btn-go btn-xs" type="submit"${disabled}>${conn ? 'Replace' : 'Save'}</button>
-          ${conn ? `<button class="btn btn-xs" type="button" data-cx-verify${canWrite() ? '' : ' disabled'}>Check</button>
+          ${conn ? `<button class="btn btn-xs" type="button" data-cx-verify${canWrite() && !data.demo_mode ? '' : ' disabled'}${data.demo_mode ? ' title="Checks are skipped in demo mode"' : ''}>Check</button>
           <button class="btn btn-stop btn-xs" type="button" data-cx-delete${canWrite() ? '' : ' disabled'}>Delete</button>` : ''}
         </div>
         <span class="form-msg" data-cx-msg role="status"></span>
@@ -184,14 +184,14 @@
         await afterWrite();
       } catch (err) {
         verify.disabled = false;
-        msg(out, err.message || 'The check failed.', 'bad');
+        msg(out, err.status === 409 && S.cx.demo_mode ? 'Checks are skipped in demo mode.' : (err.message || 'The check failed.'), 'bad');
       }
       return;
     }
     const isActiveLive = provider === 'alpaca' && env === 'live' && S.cx.active_env === 'live';
     const ok = await UI.confirmDlg({
       title: `Delete ${spec.label}?`,
-      text: `The stored key is erased from the server.${isActiveLive ? ' Your trading account is live, so it goes back to paper and your autopilot stops.' : provider === 'alpaca' ? ' Your autopilot stops if it is running.' : ''}`,
+      text: `The stored key is erased from the server.${isActiveLive ? ' Your trading account is live: no live order can be sent until you connect live keys again.' : ''}${provider === 'alpaca' ? ' Your autopilot stops if it is running.' : ''}`,
       ok: 'Delete', danger: true,
     });
     if (!ok) return;
@@ -201,6 +201,7 @@
       toast(`${spec.label}: deleted`);
       await afterWrite();
     } catch (err) {
+      if (err.status === 404) { toast(`${spec.label}: already removed`); await afterWrite(); return; }
       del.disabled = false;
       msg(out, err.message || 'Could not delete.', 'bad');
     }
@@ -224,8 +225,13 @@
     server.hidden = false;
     server.className = `pill ${serverOn ? 'warn' : ''}`;
     server.textContent = serverOn ? 'Server live switch: on' : 'Server live switch: off';
-    $('tr-active').textContent = live ? 'your LIVE Alpaca account (real money)' : 'your Alpaca paper account';
-    $('tr-active').className = live ? 'down' : '';
+    if (d.managed_by_env) {
+      $('tr-active').textContent = 'the Alpaca account set by the server environment';
+      $('tr-active').className = '';
+    } else {
+      $('tr-active').textContent = live ? 'your LIVE Alpaca account (real money)' : 'your Alpaca paper account';
+      $('tr-active').className = live ? 'down' : '';
+    }
 
     const lc = liveConn();
     const notes = [];
@@ -318,7 +324,7 @@
       await afterWrite();
     } catch (err) {
       $('live-pass').value = '';
-      $('live-err').textContent = err.code === 'invalid_credentials' || err.status === 401 ? 'That password is wrong.'
+      $('live-err').textContent = err.code === 'forbidden' || err.code === 'invalid_credentials' || err.status === 401 ? 'That password is wrong.'
         : err.status === 429 ? `Too many attempts. Try again in ${err.retryAfter || 60} seconds.`
         : err.message;
       $('live-pass').focus();

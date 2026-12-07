@@ -1182,6 +1182,15 @@
     if (S.ws) { S.ws.onclose = null; try { S.ws.close(); } catch { /* gone */ } S.ws = null; }
     API.goLogin();
   }
+  // A 4401 close: sign in again only if the session is really gone. A socket refused for another
+  // reason (say an Origin mismatch behind a proxy) would otherwise bounce between here and /login.
+  async function socketRefused() {
+    try {
+      const s = await API.getSession(true);
+      if (!s.authenticated) { signedOut(); return true; }
+    } catch { /* server unreachable: keep retrying */ }
+    return false;
+  }
   async function fetchRes(name, fn, apply, opts = {}) {
     const my = (S.seq[name] = (S.seq[name] || 0) + 1);
     S.lastFetch[name] = Date.now();
@@ -1475,7 +1484,7 @@
     };
     ws.onclose = async (ev) => {
       if (S.ws !== ws) return;
-      if (ev?.code === API.WS_AUTH_CLOSE) return signedOut(); // no session, or it was revoked
+      if (ev?.code === API.WS_AUTH_CLOSE && await socketRefused()) return; // no session, or it was revoked
       setConn(S.wsEverOpen ? 'reconnecting' : '');
       if (!opened) {
         try { await API.getDeskConfig(); } catch (err) { if (err.redirecting) return; }

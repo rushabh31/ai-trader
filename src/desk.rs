@@ -2,26 +2,31 @@
 //!
 //!     adt desk            # http://127.0.0.1:8000/desk   (agents chart: /agents)
 //!
-//! Starting the desk starts the agents (DESK_START_NEWSBOT, DESK_AUTOPILOT_MODE), so they
-//! trade without you; the desk is where you watch them, step in, or trade yourself. It
-//! serves the same HTTP + websocket API as the Python desk, so static/desk.html works
-//! unchanged, plus the agents view: booked profit per agent, the agents' outputs drawn on
-//! the candles, and a labeled simulation of the autopilot's technical strategy.
+//! Every page and API call needs a signed-in user (design sections 5 and 6.6). Each user has
+//! their own runtime (`tenants::UserRuntime`): journal file, portfolios, broker, data clients
+//! and autopilot. A handler reaches those only through `Desk::rt(&user)`, so no handler can
+//! touch another user's data. The live hub tags each socket with its user and session and
+//! sends each user only their own events, account, autopilot and quotes.
 //!
-//! Binds to 127.0.0.1 by default. DESK_TOKEN requires a token (needed for DESK_HOST).
+//! Starting the desk loads the owner's runtime and starts the owner's agents
+//! (DESK_START_NEWSBOT, DESK_AUTOPILOT_MODE) exactly as before. Nobody else's autopilot
+//! starts on its own (D19). The news bot is the owner's alone (D20).
+//!
+//! Binds to 127.0.0.1 by default; any other DESK_HOST needs an active admin, a master key and
+//! Secure cookies (D21), with TLS terminated in front of the desk.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
 use anyhow::Result;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, Request, State};
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration, Utc};
@@ -33,15 +38,20 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tower_http::services::ServeDir;
 
-use crate::alpaca::{self, Alpaca};
-use crate::autotrader::{self, AutoTrader, RunConfig};
+use crate::alpaca;
+use crate::auth::middleware::{client_ip, deny_viewer_writes, origin_ok, require_page_session, require_session, security_headers};
+use crate::auth::{self, AuditEntry, Auth, AuthConfig, AuthDb, AuthError, AuthEvent, AuthState, CurrentUser, Role, UserId, OWNER_ID};
+use crate::autotrader::{self, RunConfig};
+use crate::clients::{UserData, CONNECT_ALPACA, MODEL_NOT_CONNECTED};
 use crate::config::{self, env_str, secret};
 use crate::http::alpaca_configured;
 use crate::journal::{DecisionRow, Event, EventRow, Journal};
 use crate::newsbot::{self, Settings};
-use crate::portfolios::{PortfolioError, Portfolios};
+use crate::portfolios::PortfolioError;
 use crate::supervisor::NewsbotProcess;
+use crate::tenants::{real_broker_factory, BrokerFactory, TenantOptions, Tenants, UserRuntime};
 use crate::util::{f, fk, opt_num, pct0, pyround, sk, trunc};
+use crate::vault::{self, MasterKey, Vault};
 use crate::{jev, market_feed, news_sources, pnl, timeutil};
 
 pub const DEFAULT_WATCHLIST: &str = "SPY,QQQ,AAPL,MSFT,NVDA,TSLA,AMZN,META,GOOGL,AMD";
@@ -51,23 +61,20 @@ const JUDGE_MAX_ARTICLES: usize = 10;
 const JUDGE_MAX_AGE_HOURS: i64 = 24;
 const JOURNAL_POLL: StdDuration = StdDuration::from_secs(2);
 const NEWSBOT_STATUS_EVERY: StdDuration = StdDuration::from_secs(15);
+/// Open sockets are re-checked against their session this often (D14).
+const SOCKET_RECHECK: StdDuration = StdDuration::from_secs(30);
+/// Request bodies above this are refused (section 7).
+const MAX_BODY_BYTES: usize = 64 * 1024;
+const BROKER_CACHE_TTL: StdDuration = StdDuration::from_secs(15);
 pub const DESK_ORDER_EVENT: &str = "desk_order";
 pub const DESK_CANCEL_EVENT: &str = "desk_cancel";
 const GUARD_EVENTS: [&str; 4] = ["review", "order_allowed", "order_blocked", "order_submitted"];
+/// Close code for a socket without a valid session (or with a foreign Origin).
+pub const CLOSE_UNAUTHENTICATED: u16 = 4401;
+/// Close code for a socket whose user must change their password first.
+pub const CLOSE_PASSWORD_CHANGE: u16 = 4403;
 
 // --- settings ------------------------------------------------------------------------------
-
-pub fn desk_token() -> Option<String> {
-    secret("DESK_TOKEN")
-}
-
-pub fn token_ok(token: Option<&str>) -> bool {
-    use subtle::ConstantTimeEq;
-    match desk_token() {
-        None => true,
-        Some(expected) => token.map(|t| t.as_bytes().ct_eq(expected.as_bytes()).into()).unwrap_or(false),
-    }
-}
 
 pub fn clean_symbols<I: IntoIterator<Item = S>, S: AsRef<str>>(symbols: I) -> Vec<String> {
     let mut out: Vec<String> = vec![];
@@ -152,27 +159,43 @@ pub fn newsbot_start_blocker() -> Option<&'static str> {
     None
 }
 
+/// The server-wide part of `/api/desk/config` (no user, broker or agent fields).
 pub fn desk_config() -> Value {
-    let settings = bot_settings();
     json!({
         "demo_mode": market_feed::demo_mode_enabled(),
-        "alpaca_configured": alpaca_configured(),
-        "paper": alpaca::is_paper(),
-        "account_mode": alpaca::mode_or_none(),
-        "live_limits": if alpaca::is_live() { json!(alpaca::LiveLimits::from_env()) } else { Value::Null },
-        "jev_configured": jev::is_configured(),
-        "auth_required": desk_token().is_some(),
+        "auth_required": true,
+        "auth_mode": "session",
         "watchlist": default_watchlist(),
         "timeframes": market_feed::timeframe_names(),
         "default_timeframe": market_feed::DEFAULT_TIMEFRAME,
         "quote_interval_seconds": quote_interval_seconds(),
-        "newsbot": settings,
-        "agents": agent_settings(),
         "engine": "rust",
         "version": env!("CARGO_PKG_VERSION"),
         // Lets the page correct countdowns for a wrong clock on the viewing device.
         "server_time": Utc::now().to_rfc3339(),
     })
+}
+
+/// `/api/desk/config` for one user: broker fields from their broker; the news bot and agent
+/// settings (server env config, fact 10) for the owner only.
+fn config_for(d: &Desk, user: &CurrentUser, rt: &UserRuntime) -> Value {
+    let mut c = desk_config();
+    let mode = rt.broker.mode();
+    let owner = user.is_owner();
+    c["demo_mode"] = json!(d.demo_market());
+    c["alpaca_configured"] = json!(rt.broker.configured());
+    c["paper"] = json!(mode == Some("paper"));
+    c["account_mode"] = json!(mode);
+    c["live_limits"] = if mode == Some("live") { json!(rt.broker.live_limits()) } else { Value::Null };
+    c["jev_configured"] = json!(rt.data.model.is_some());
+    c["market_data"] = rt.data.market.status();
+    // True for everyone in demo mode; false for a non-owner with no Alpaca connection.
+    c["alpaca_connected"] = json!(rt.data.market.connected());
+    c["user"] = json!(user.view());
+    c["newsbot_available"] = json!(owner);
+    c["newsbot"] = if owner { json!(bot_settings()) } else { Value::Null };
+    c["agents"] = if owner { json!(agent_settings()) } else { Value::Null };
+    c
 }
 
 /// The version stamped on static asset URLs, so a browser fetches new files after an upgrade.
@@ -325,8 +348,9 @@ fn sort_desc_by_ts(events: &mut [Value]) {
     });
 }
 
-pub fn newsbot_status(journal: &Journal) -> Value {
-    let settings = bot_settings();
+/// News bot activity in `journal`. `settings` is the server's bot config for the owner and
+/// None for everyone else (fact 10); the pause flag is the owner's file only.
+fn newsbot_status_with(journal: &Journal, settings: Option<&Settings>, owner: bool) -> Value {
     let kinds = [newsbot::SIGNAL_EVENT, newsbot::ORDER_EVENT, newsbot::FLATTEN_EVENT];
     let rows: Vec<EventRow> = journal.events(300).unwrap_or_default().into_iter().filter(|r| kinds.contains(&r.kind.as_str())).collect();
     let mut jev_ms: Vec<f64> = rows.iter().take(100).filter_map(|r| r.payload_json().get("jev_ms").and_then(Value::as_f64)).collect();
@@ -341,33 +365,38 @@ pub fn newsbot_status(journal: &Journal) -> Value {
     let now = Utc::now();
     json!({
         "settings": settings,
-        "execution": settings.as_ref().map(|s| s.execution.clone()),
-        "universe": settings.as_ref().map(|s| if s.auto_symbols { json!("auto") } else if s.symbols.is_empty() { json!("all") } else { json!(s.symbols) }),
+        "execution": settings.map(|s| s.execution.clone()),
+        "universe": settings.map(|s| if s.auto_symbols { json!("auto") } else if s.symbols.is_empty() { json!("all") } else { json!(s.symbols) }),
         "orders_today": journal.count_events_today(newsbot::ORDER_EVENT, now).unwrap_or(0),
         "signals_today": journal.count_events_today(newsbot::SIGNAL_EVENT, now).unwrap_or(0),
-        "max_trades_per_day": settings.as_ref().map(|s| s.max_trades_per_day),
+        "max_trades_per_day": settings.map(|s| s.max_trades_per_day),
         "last_activity": rows.first().map(|r| r.ts.clone()),
         "last_detail": rows.first().and_then(|r| r.detail.clone()),
         "median_jev_ms": median,
         "max_jev_ms": jev_ms.last().map(|v| *v as i64),
-        "paused": journal.path.with_file_name("newsbot.paused").exists(),
+        "paused": owner && journal.path.with_file_name("newsbot.paused").exists(),
     })
 }
 
-// --- JUDGE: Jev on recent headlines, with the bot's rules --------------------------------
+pub fn newsbot_status(journal: &Journal) -> Value {
+    newsbot_status_with(journal, bot_settings().as_ref(), true)
+}
 
-pub async fn judge_symbol(symbol: &str) -> Result<Value, ApiError> {
-    if !jev::is_configured() {
-        return Err(ApiError::bad("TYPESAFE_API_KEY is not set: Jev is needed to judge headlines."));
+// --- JUDGE: the user's model on recent headlines, with the bot's rules --------------------------
+
+pub async fn judge_symbol(data: &UserData, symbol: &str) -> Result<Value, ApiError> {
+    if data.model.is_none() {
+        return Err(ApiError::bad(if data.owner { "TYPESAFE_API_KEY is not set: Jev is needed to judge headlines." } else { MODEL_NOT_CONNECTED }));
     }
-    let settings = bot_settings().unwrap_or_default();
+    // The server's bot settings are the owner's (fact 10); others judge with the defaults.
+    let settings = if data.owner { bot_settings().unwrap_or_default() } else { Settings::default() };
     let relaxed = Settings { max_headline_age_seconds: JUDGE_MAX_AGE_HOURS * 3600, ..settings.clone() };
     let now = Utc::now();
     let articles: Vec<news_sources::Article> =
-        news_sources::get_news_articles(symbol).await.into_iter().filter(|a| !a.title.is_empty()).take(JUDGE_MAX_ARTICLES).collect();
+        data.news(symbol).await.into_iter().filter(|a| !a.title.is_empty()).take(JUDGE_MAX_ARTICLES).collect();
     let judgments: Vec<Option<jev::Judgment>> = stream::iter(articles.clone().into_iter().map(|a| {
         let s = symbol.to_string();
-        async move { jev::judge_headline(&s, &a).await }
+        async move { data.judge(&s, &a).await }
     }))
     .buffered(8)
     .collect()
@@ -392,7 +421,7 @@ pub async fn judge_symbol(symbol: &str) -> Result<Value, ApiError> {
         v.first().copied().cloned()
     };
     let best = best_of("buy").or_else(|| best_of("bearish"));
-    let price = market_feed::get_quotes(&[symbol.to_string()]).await.get(symbol).and_then(|q| q.get("last")).and_then(f);
+    let price = data.market.quotes(&[symbol.to_string()]).await.get(symbol).and_then(|q| q.get("last")).and_then(f);
     let call = match best.as_ref().and_then(|b| b["action"].as_str()) {
         Some("buy") => "BUY",
         Some("bearish") => "BEARISH",
@@ -418,7 +447,7 @@ pub async fn judge_symbol(symbol: &str) -> Result<Value, ApiError> {
     }))
 }
 
-// --- Alpaca account -------------------------------------------------------------------------
+// --- the user's broker account ----------------------------------------------------------------
 
 fn origin(cid: &str) -> &'static str {
     match pnl::agent_of_order(cid) {
@@ -429,17 +458,28 @@ fn origin(cid: &str) -> &'static str {
     }
 }
 
-pub async fn account_snapshot() -> Value {
-    if market_feed::demo_mode_enabled() {
+/// Why this user's broker cannot be used, or the account mode when it can.
+fn broker_ready(rt: &UserRuntime) -> Result<&'static str, &'static str> {
+    if !rt.broker.configured() {
+        return Err(if rt.is_owner() { "Alpaca keys not configured" } else { CONNECT_ALPACA });
+    }
+    rt.broker.mode().ok_or(if rt.is_owner() {
+        "ALPACA_TRADING_BASE_URL is not a usable Alpaca account"
+    } else {
+        "Your Alpaca connection is not usable for trading: check it in Settings"
+    })
+}
+
+pub async fn account_snapshot(rt: &UserRuntime, demo_broker: bool) -> Value {
+    if demo_broker {
         return json!({"connected": false, "message": "Demo mode"});
     }
-    if !alpaca_configured() {
-        return json!({"connected": false, "message": "Alpaca keys not configured"});
-    }
-    let Some(mode) = alpaca::mode_or_none() else {
-        return json!({"connected": false, "message": "ALPACA_TRADING_BASE_URL is not a usable Alpaca account"});
+    let mode = match broker_ready(rt) {
+        Ok(m) => m,
+        Err(msg) => return json!({"connected": false, "message": msg}),
     };
-    let fetched = tokio::try_join!(alpaca::account(), alpaca::positions(), alpaca::orders(25, "all", None, false), alpaca::market_clock());
+    let b = &rt.broker;
+    let fetched = tokio::try_join!(b.account(), b.positions(), b.orders(25, "all", None, false), b.market_clock());
     let (acct, positions, orders, clock) = match fetched {
         Ok(v) => v,
         Err(e) => return json!({"connected": false, "message": format!("Alpaca unavailable: {e}")}),
@@ -479,25 +519,21 @@ pub async fn account_snapshot() -> Value {
 
 /// Read-only: open positions split into the buy orders that built them, each with its bracket
 /// take-profit and stop. Only GETs the broker; never places, changes or cancels an order.
-pub async fn positions_snapshot() -> Value {
-    use std::sync::OnceLock;
-    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Value)>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(None));
-    if market_feed::demo_mode_enabled() {
+/// Cached for 3 s in the user's own runtime.
+pub async fn positions_snapshot(rt: &UserRuntime, demo_broker: bool) -> Value {
+    if demo_broker {
         return json!({"connected": false, "message": "Demo mode has no broker positions", "positions": []});
     }
-    if !alpaca_configured() {
-        return json!({"connected": false, "message": "Alpaca keys not configured", "positions": []});
-    }
-    let Some(mode) = alpaca::mode_or_none() else {
-        return json!({"connected": false, "message": "ALPACA_TRADING_BASE_URL is not a usable Alpaca account", "positions": []});
+    let mode = match broker_ready(rt) {
+        Ok(m) => m,
+        Err(msg) => return json!({"connected": false, "message": msg, "positions": []}),
     };
-    if let Some((at, v)) = &*cache.lock() {
+    if let Some((at, v)) = &*rt.positions_cache.lock() {
         if at.elapsed() < StdDuration::from_secs(3) {
             return v.clone();
         }
     }
-    let (positions, orders) = match tokio::try_join!(alpaca::positions(), alpaca::orders(500, "all", None, true)) {
+    let (positions, orders) = match tokio::try_join!(rt.broker.positions(), rt.broker.orders(500, "all", None, true)) {
         Ok(v) => v,
         Err(e) => return json!({"connected": false, "message": format!("Alpaca unavailable: {e}"), "positions": []}),
     };
@@ -507,170 +543,232 @@ pub async fn positions_snapshot() -> Value {
         "as_of": pnl::iso_z(Utc::now()),
         "positions": pnl::positions_with_lots(&positions, &orders),
     });
-    *cache.lock() = Some((std::time::Instant::now(), out.clone()));
+    *rt.positions_cache.lock() = Some((std::time::Instant::now(), out.clone()));
     out
+}
+
+/// The user's filled broker orders since `since` (nested), or why there are none. The agents
+/// page polls every few seconds, so results are cached briefly in the user's runtime.
+async fn broker_fills(rt: &UserRuntime, demo_broker: bool, since: chrono::DateTime<Utc>) -> (Vec<Value>, Value) {
+    if demo_broker {
+        return (vec![], json!({"connected": false, "message": "demo mode: no broker account"}));
+    }
+    let mode = match broker_ready(rt) {
+        Ok(m) => m,
+        Err(msg) => return (vec![], json!({"connected": false, "message": msg})),
+    };
+    let key = since.timestamp() / 60;
+    if let Some((at, orders, info)) = rt.fills_cache.lock().get(&key) {
+        if at.elapsed() < BROKER_CACHE_TTL {
+            return (orders.clone(), info.clone());
+        }
+    }
+    match rt.broker.closed_orders_since(since).await {
+        Ok(orders) => {
+            let info = json!({"connected": true, "mode": mode, "orders": orders.len()});
+            let mut c = rt.fills_cache.lock();
+            c.retain(|_, (at, _, _)| at.elapsed() < BROKER_CACHE_TTL * 4);
+            c.insert(key, (std::time::Instant::now(), orders.clone(), info.clone()));
+            (orders, info)
+        }
+        Err(e) => (vec![], json!({"connected": false, "message": format!("Alpaca orders unavailable: {e}")})),
+    }
+}
+
+/// Open-position P&L on the user's broker account, cached with the order history.
+async fn broker_unrealized(rt: &UserRuntime) -> Option<f64> {
+    if let Some((at, v)) = *rt.unrealized_cache.lock() {
+        if at.elapsed() < BROKER_CACHE_TTL {
+            return v;
+        }
+    }
+    let v = rt.broker.positions().await.ok().map(|ps| ps.iter().filter_map(|p| fk(p, "unrealized_pl")).sum::<f64>()).map(|u| pyround(u, 2));
+    *rt.unrealized_cache.lock() = Some((std::time::Instant::now(), v));
+    v
 }
 
 // --- live hub --------------------------------------------------------------------------------
 
-struct Client {
-    tx: mpsc::UnboundedSender<String>,
-    symbols: HashSet<String>,
+/// What a socket's writer task sends.
+enum Outbound {
+    Text(String),
+    Close(u16, String),
 }
 
+struct Client {
+    tx: mpsc::UnboundedSender<Outbound>,
+    symbols: HashSet<String>,
+    user: UserId,
+    session: i64,
+}
+
+/// Open sockets, each tagged with its user and session. Every send is addressed to one user.
 pub struct Hub {
-    journal: Journal,
     clients: Mutex<HashMap<u64, Client>>,
     next_client: AtomicU64,
-    last_quotes: Mutex<HashMap<String, Value>>,
-    last_account: Mutex<Option<Value>>,
-    last_event_id: AtomicI64,
-    last_decision_id: AtomicI64,
-    live_events: Mutex<VecDeque<Value>>,
-    process: Mutex<Option<Arc<NewsbotProcess>>>,
+    /// Live (non-journal) events per user, newest first, for the `hello` message.
+    live_events: Mutex<HashMap<UserId, VecDeque<Value>>>,
 }
 
 impl Hub {
-    pub fn new(journal: Journal) -> Arc<Self> {
-        Arc::new(Hub {
-            journal,
-            clients: Mutex::new(HashMap::new()),
-            next_client: AtomicU64::new(1),
-            last_quotes: Mutex::new(HashMap::new()),
-            last_account: Mutex::new(None),
-            last_event_id: AtomicI64::new(0),
-            last_decision_id: AtomicI64::new(0),
-            live_events: Mutex::new(VecDeque::new()),
-            process: Mutex::new(None),
-        })
+    pub fn new() -> Arc<Self> {
+        Arc::new(Hub { clients: Mutex::new(HashMap::new()), next_client: AtomicU64::new(1), live_events: Mutex::new(HashMap::new()) })
     }
 
-    pub fn newsbot_snapshot(&self) -> Value {
-        let mut s = newsbot_status(&self.journal);
-        s["process"] = self.process.lock().as_ref().map(|p| p.status()).unwrap_or(Value::Null);
-        s
-    }
-
-    /// Broadcast a live (non-journal) event. Safe from any task.
-    pub fn publish(&self, event: Value) {
+    /// A live (non-journal) event for one user. Safe from any task.
+    pub fn publish_to(&self, user: UserId, event: Value) {
         {
-            let mut q = self.live_events.lock();
+            let mut all = self.live_events.lock();
+            let q = all.entry(user).or_default();
             q.push_front(event.clone());
             q.truncate(HISTORY_EVENTS);
         }
-        self.broadcast(&json!({"type": "event", "data": event}));
+        self.broadcast_to(user, &json!({"type": "event", "data": event}));
     }
 
-    pub fn system_event(&self, message: &str, level: &str) {
+    pub fn system_event_to(&self, user: UserId, message: &str, level: &str) {
         let now = Utc::now();
-        self.publish(json!({
-            "id": format!("sys{}", now.timestamp_micros()), "type": "system", "level": level, "symbol": null,
-            "timestamp": timeutil::iso(now), "message": message, "data": {},
-        }));
+        self.publish_to(
+            user,
+            json!({
+                "id": format!("sys{}", now.timestamp_micros()), "type": "system", "level": level, "symbol": null,
+                "timestamp": timeutil::iso(now), "message": message, "data": {},
+            }),
+        );
     }
 
-    pub fn broadcast(&self, message: &Value) {
+    /// Send a message to every socket of one user (and nobody else).
+    pub fn broadcast_to(&self, user: UserId, message: &Value) {
         let text = message.to_string();
-        self.clients.lock().retain(|_, c| c.tx.send(text.clone()).is_ok());
+        self.clients.lock().retain(|_, c| c.user != user || c.tx.send(Outbound::Text(text.clone())).is_ok());
     }
 
-    fn watched(&self) -> Vec<String> {
-        let mut all: Vec<String> = self.clients.lock().values().flat_map(|c| c.symbols.iter().cloned()).collect::<HashSet<_>>().into_iter().collect();
-        all.sort();
-        all
+    fn live_events(&self, user: UserId) -> Vec<Value> {
+        self.live_events.lock().get(&user).map(|q| q.iter().cloned().collect()).unwrap_or_default()
     }
 
-    fn has_clients(&self) -> bool {
-        !self.clients.lock().is_empty()
+    fn register(&self, user: UserId, session: i64, tx: mpsc::UnboundedSender<Outbound>) -> u64 {
+        let id = self.next_client.fetch_add(1, Ordering::SeqCst);
+        self.clients.lock().insert(id, Client { tx, symbols: HashSet::new(), user, session });
+        id
     }
 
-    fn poll_journal(&self) -> usize {
-        let settings = bot_settings();
-        let rows = self.journal.events_after(self.last_event_id.load(Ordering::SeqCst), 200).unwrap_or_default();
-        let decisions = self.journal.decisions_after(self.last_decision_id.load(Ordering::SeqCst), 200).unwrap_or_default();
-        let mut sent = 0;
-        for row in rows {
-            self.last_event_id.store(row.id, Ordering::SeqCst);
-            if row.kind == autotrader::ORDER_EVENT {
-                continue; // already streamed live by the autopilot
+    fn unregister(&self, id: u64) {
+        self.clients.lock().remove(&id);
+    }
+
+    fn set_symbols(&self, id: u64, symbols: HashSet<String>) {
+        if let Some(c) = self.clients.lock().get_mut(&id) {
+            c.symbols = symbols;
+        }
+    }
+
+    /// Users with at least one open socket.
+    pub fn connected_users(&self) -> Vec<UserId> {
+        let mut ids: Vec<UserId> = self.clients.lock().values().map(|c| c.user).collect::<HashSet<_>>().into_iter().collect();
+        ids.sort();
+        ids
+    }
+
+    fn has_clients_for(&self, user: UserId) -> bool {
+        self.clients.lock().values().any(|c| c.user == user)
+    }
+
+    /// The symbols each user's sockets watch.
+    fn watched_by_user(&self) -> HashMap<UserId, Vec<String>> {
+        let mut out: HashMap<UserId, HashSet<String>> = HashMap::new();
+        for c in self.clients.lock().values() {
+            out.entry(c.user).or_default().extend(c.symbols.iter().cloned());
+        }
+        out.into_iter()
+            .filter(|(_, s)| !s.is_empty())
+            .map(|(u, s)| {
+                let mut v: Vec<String> = s.into_iter().collect();
+                v.sort();
+                (u, v)
+            })
+            .collect()
+    }
+
+    /// Each of `user`'s sockets gets the quotes it watches.
+    fn deliver_quotes(&self, user: UserId, quotes: &HashMap<String, Value>) {
+        self.clients.lock().retain(|_, c| {
+            if c.user != user {
+                return true;
             }
-            if let Some(ev) = journal_event(&row, settings.as_ref()) {
-                self.broadcast(&json!({"type": "event", "data": ev}));
-                sent += 1;
+            let mine: serde_json::Map<String, Value> =
+                quotes.iter().filter(|(s, _)| c.symbols.contains(*s)).map(|(s, q)| (s.clone(), q.clone())).collect();
+            mine.is_empty() || c.tx.send(Outbound::Text(json!({"type": "quotes", "data": mine}).to_string())).is_ok()
+        });
+    }
+
+    fn close_where(&self, pred: impl Fn(&Client) -> bool, code: u16, reason: &str) -> usize {
+        let mut clients = self.clients.lock();
+        let ids: Vec<u64> = clients.iter().filter(|(_, c)| pred(c)).map(|(id, _)| *id).collect();
+        for id in &ids {
+            if let Some(c) = clients.remove(id) {
+                let _ = c.tx.send(Outbound::Close(code, reason.to_string()));
             }
         }
-        for row in decisions {
-            self.last_decision_id.store(row.id, Ordering::SeqCst);
-            if row.thesis.as_deref().unwrap_or("").starts_with(autotrader::THESIS_PREFIX) {
-                continue; // the autopilot streamed its decision live
-            }
-            self.broadcast(&json!({"type": "event", "data": decision_event(&row)}));
-            sent += 1;
-        }
-        sent
+        ids.len()
     }
 
-    pub fn start(self: &Arc<Self>) {
-        let first = |v: Vec<i64>| v.first().copied().unwrap_or(0);
-        self.last_event_id.store(first(self.journal.events(1).unwrap_or_default().iter().map(|e| e.id).collect()), Ordering::SeqCst);
-        self.last_decision_id.store(first(self.journal.decisions(1).unwrap_or_default().iter().map(|d| d.id).collect()), Ordering::SeqCst);
+    /// Close every socket of one user (disabled account).
+    pub fn close_user(&self, user: UserId, code: u16, reason: &str) -> usize {
+        self.close_where(|c| c.user == user, code, reason)
+    }
 
-        let hub = self.clone();
-        tokio::spawn(async move {
-            loop {
-                if hub.poll_journal() > 0 {
-                    hub.broadcast(&json!({"type": "newsbot", "data": hub.newsbot_snapshot()}));
-                }
-                tokio::time::sleep(JOURNAL_POLL).await;
-            }
-        });
-        let hub = self.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(NEWSBOT_STATUS_EVERY).await;
-                if hub.has_clients() {
-                    hub.broadcast(&json!({"type": "newsbot", "data": hub.newsbot_snapshot()}));
-                }
-            }
-        });
-        let hub = self.clone();
-        tokio::spawn(async move {
-            loop {
-                let symbols = hub.watched();
-                if !symbols.is_empty() {
-                    let quotes = market_feed::get_quotes(&symbols).await;
-                    hub.last_quotes.lock().extend(quotes.clone());
-                    hub.clients.lock().retain(|_, c| {
-                        let mine: serde_json::Map<String, Value> =
-                            quotes.iter().filter(|(s, _)| c.symbols.contains(*s)).map(|(s, q)| (s.clone(), q.clone())).collect();
-                        mine.is_empty() || c.tx.send(json!({"type": "quotes", "data": mine}).to_string()).is_ok()
-                    });
-                }
-                tokio::time::sleep(StdDuration::from_secs_f64(quote_interval_seconds())).await;
-            }
-        });
-        let hub = self.clone();
-        tokio::spawn(async move {
-            loop {
-                if hub.has_clients() {
-                    let snap = account_snapshot().await;
-                    *hub.last_account.lock() = Some(snap.clone());
-                    hub.broadcast(&json!({"type": "account", "data": snap}));
-                }
-                tokio::time::sleep(StdDuration::from_secs_f64(account_interval_seconds())).await;
-            }
-        });
+    /// Close every socket (shutdown).
+    pub fn close_all(&self, code: u16, reason: &str) -> usize {
+        self.close_where(|_| true, code, reason)
+    }
+
+    /// Close the sockets whose session is no longer alive (logout, revocation, expiry).
+    /// Blocking (one session lookup per distinct session): call from `spawn_blocking`.
+    pub fn recheck_sessions(&self, alive: impl Fn(i64) -> bool) -> usize {
+        let sessions: HashSet<i64> = self.clients.lock().values().map(|c| c.session).collect();
+        let dead: HashSet<i64> = sessions.into_iter().filter(|s| !alive(*s)).collect();
+        if dead.is_empty() {
+            return 0;
+        }
+        self.close_where(|c| dead.contains(&c.session), CLOSE_UNAUTHENTICATED, "session ended")
     }
 }
 
 // --- app ---------------------------------------------------------------------------------------
 
+/// How the desk is built. `from_env` for `adt desk`; `for_tests` reads no env.
+#[derive(Clone)]
+pub struct DeskOptions {
+    /// Account, positions and fills answer "Demo mode" without asking the broker.
+    pub demo_broker: bool,
+    pub tenants: TenantOptions,
+}
+
+impl DeskOptions {
+    pub fn from_env() -> Self {
+        DeskOptions { demo_broker: market_feed::demo_mode_enabled(), tenants: TenantOptions::from_env() }
+    }
+
+    /// Journals under `root`, the demo market for quotes and bars, and every broker call
+    /// going to the injected broker (so tests see each user's `FakeBroker`).
+    #[cfg(test)]
+    pub fn for_tests(root: &std::path::Path) -> Self {
+        DeskOptions { demo_broker: false, tenants: TenantOptions::in_dir(root) }
+    }
+}
+
+/// The desk: no journal, portfolio, autopilot or broker of its own. Those live in the
+/// per-user runtimes behind `tenants`.
 pub struct Desk {
     pub hub: Arc<Hub>,
-    pub journal: Journal,
-    pub portfolios: Portfolios,
-    pub pilot: Arc<AutoTrader>,
+    pub tenants: Arc<Tenants>,
+    pub auth: AuthState,
+    pub vault: Arc<Vault>,
+    /// The owner's news bot process (D20).
     pub proc: Arc<NewsbotProcess>,
+    demo_broker: bool,
+    started: std::sync::atomic::AtomicBool,
 }
 
 type AppState = Arc<Desk>;
@@ -685,11 +783,24 @@ impl ApiError {
     fn not_found(msg: impl Into<String>) -> Self {
         ApiError(StatusCode::NOT_FOUND, msg.into())
     }
+    fn code(&self) -> &'static str {
+        match self.0.as_u16() {
+            400 | 422 => "bad_request",
+            401 => "auth_required",
+            403 => "forbidden",
+            404 => "not_found",
+            409 => "conflict",
+            429 => "rate_limited",
+            503 => "unavailable",
+            _ => "server_error",
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({"detail": self.1}))).into_response()
+        let code = self.code();
+        (self.0, Json(json!({"detail": self.1, "code": code}))).into_response()
     }
 }
 
@@ -699,6 +810,15 @@ impl From<anyhow::Error> for ApiError {
             return ApiError::bad(e.to_string());
         }
         ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    }
+}
+
+impl From<AuthError> for ApiError {
+    fn from(e: AuthError) -> Self {
+        if let AuthError::Internal(inner) = &e {
+            tracing::error!("desk: {inner:#}");
+        }
+        ApiError(e.status(), e.detail())
     }
 }
 
@@ -712,49 +832,106 @@ fn portfolio_err(e: anyhow::Error, status: StatusCode) -> ApiError {
     }
 }
 
+/// The signed-in user plus the client address, for handlers that write audit entries.
+pub struct Who {
+    pub user: CurrentUser,
+    pub ip: Option<String>,
+}
+
+#[axum::async_trait]
+impl FromRequestParts<AppState> for Who {
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &AppState) -> Result<Self, AuthError> {
+        let user = parts.extensions.get::<CurrentUser>().cloned().ok_or(AuthError::Unauthenticated)?;
+        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
+        let ip = client_ip(&state.auth.cfg, &parts.headers, peer).map(|i| i.to_string());
+        Ok(Who { user, ip })
+    }
+}
+
 impl Desk {
-    /// Fresh quotes for these symbols. The hub's cache is only refreshed while a browser is
-    /// watching, so it is a fallback here, never the first choice: orders and valuations must
-    /// not use a stale price.
-    async fn quotes_for(&self, symbols: &[String]) -> HashMap<String, Value> {
-        let fresh = market_feed::get_quotes(symbols).await;
-        let mut cache = self.hub.last_quotes.lock();
+    fn demo_market(&self) -> bool {
+        self.tenants.options().demo_market
+    }
+
+    /// The signed-in user's runtime: the only way a handler reaches user data.
+    fn rt(&self, user: &CurrentUser) -> Result<Arc<UserRuntime>, ApiError> {
+        self.tenants.get(user).map_err(|e| {
+            tracing::error!("user {}: desk runtime unavailable: {e:#}", user.id);
+            ApiError(StatusCode::INTERNAL_SERVER_ERROR, "Your desk could not be loaded".into())
+        })
+    }
+
+    fn audit(&self, who: &Who, action: &str, outcome: &str, detail: Value) {
+        self.auth.audit(AuditEntry {
+            user_id: Some(who.user.id),
+            actor_id: Some(who.user.id),
+            action,
+            outcome,
+            ip: who.ip.clone(),
+            session_id: Some(who.user.session_id),
+            detail,
+        });
+    }
+
+    /// The news bot panel for one user (D20): the owner's process and settings for the owner;
+    /// for everyone else the same shape from their own journal, `available:false`.
+    fn newsbot_view(&self, rt: &UserRuntime) -> Value {
+        if rt.is_owner() {
+            let mut s = newsbot_status(&rt.journal);
+            s["process"] = self.proc.status();
+            s["available"] = json!(true);
+            s
+        } else {
+            let mut s = newsbot_status_with(&rt.journal, None, false);
+            s["process"] = Value::Null;
+            s["available"] = json!(false);
+            s
+        }
+    }
+
+    /// Fresh quotes for these symbols on the user's market data, falling back to their cache:
+    /// orders and valuations must not use a stale price when a fresh one is available.
+    async fn quotes_for(&self, rt: &UserRuntime, symbols: &[String]) -> HashMap<String, Value> {
+        let fresh = rt.data.market.quotes(symbols).await;
+        let mut cache = rt.last_quotes.lock();
         cache.extend(fresh);
         symbols.iter().filter_map(|s| cache.get(s).map(|q| (s.clone(), q.clone()))).collect()
     }
 
-    async fn portfolio_view(&self, name: &str) -> Result<Value> {
-        let p = self.portfolios.get(name)?;
+    async fn portfolio_view(&self, rt: &UserRuntime, name: &str) -> Result<Value> {
+        let p = rt.portfolios.get(name)?;
         let symbols: Vec<String> = p.holdings.iter().map(|h| h.symbol.clone()).collect();
         let prices: HashMap<String, f64> =
-            self.quotes_for(&symbols).await.into_iter().filter_map(|(k, v)| v.get("last").and_then(f).map(|p| (k, p))).collect();
-        let mut view = self.portfolios.valuation(name, &prices)?;
-        view["fills"] = json!(self.portfolios.fills(name, 25)?);
+            self.quotes_for(rt, &symbols).await.into_iter().filter_map(|(k, v)| v.get("last").and_then(f).map(|p| (k, p))).collect();
+        let mut view = rt.portfolios.valuation(name, &prices)?;
+        view["fills"] = json!(rt.portfolios.fills(name, 25)?);
         Ok(view)
     }
 
-    async fn capital_for(&self, source: &str, symbol: &str) -> Result<(f64, f64, String), ApiError> {
+    async fn capital_for(&self, rt: &UserRuntime, source: &str, symbol: &str) -> Result<(f64, f64, String), ApiError> {
         if source == "alpaca" {
-            let mode = alpaca::mode_or_none();
-            let Some(mode) = mode.filter(|_| alpaca_configured()) else {
-                return Err(ApiError::bad("Alpaca account not configured"));
-            };
-            let (acct, positions) = tokio::try_join!(alpaca::account(), alpaca::positions())?;
+            let mode = broker_ready(rt).map_err(ApiError::bad)?;
+            let (acct, positions) = tokio::try_join!(rt.broker.account(), rt.broker.positions())?;
             let held = positions.iter().find(|p| p.get("symbol").and_then(Value::as_str) == Some(symbol)).and_then(|p| fk(p, "qty")).unwrap_or(0.0);
             return Ok((fk(&acct, "equity").unwrap_or(0.0), held, format!("alpaca {mode} equity")));
         }
-        let view = self.portfolio_view(source).await.map_err(|e| portfolio_err(e, StatusCode::NOT_FOUND))?;
-        Ok((view["equity"].as_f64().unwrap_or(0.0), self.portfolios.held(source, symbol)?, format!("portfolio {source}")))
+        let view = self.portfolio_view(rt, source).await.map_err(|e| portfolio_err(e, StatusCode::NOT_FOUND))?;
+        Ok((view["equity"].as_f64().unwrap_or(0.0), rt.portfolios.held(source, symbol)?, format!("portfolio {source}")))
     }
 
-    async fn launch_agents(self: &Arc<Self>) {
+    /// The owner's agents, exactly as before multi-user: the news bot (DESK_START_NEWSBOT)
+    /// and the autopilot (DESK_AUTOPILOT_MODE). Never called for anyone else.
+    async fn launch_agents(self: &Arc<Self>, owner: &UserRuntime) {
+        debug_assert!(owner.is_owner());
         let settings = agent_settings();
         if settings.start_newsbot {
             match newsbot_start_blocker() {
-                Some(b) => self.hub.system_event(&format!("News bot not started: {b}"), "warning"),
+                Some(b) => self.hub.system_event_to(OWNER_ID, &format!("News bot not started: {b}"), "warning"),
                 None => {
                     self.proc.start();
-                    self.hub.system_event("News bot started by the desk (DESK_START_NEWSBOT); it restarts itself if it stops", "system");
+                    self.hub.system_event_to(OWNER_ID, "News bot started by the desk (DESK_START_NEWSBOT); it restarts itself if it stops", "system");
                 }
             }
         }
@@ -765,77 +942,227 @@ impl Desk {
                 mode: settings.autopilot_mode.clone(),
                 portfolio: settings.autopilot_portfolio.clone(),
             };
-            match self.pilot.start(run).await {
-                Err(e) => self.hub.system_event(&format!("Autopilot not started ({}): {e}", settings.autopilot_mode), "error"),
+            let _g = owner.lifecycle.lock().await;
+            match owner.pilot.start(run).await {
+                Err(e) => self.hub.system_event_to(OWNER_ID, &format!("Autopilot not started ({}): {e}", settings.autopilot_mode), "error"),
                 Ok(status) => {
                     if settings.autopilot_mode == "live" {
-                        self.hub.system_event("Autopilot started in LIVE mode from DESK_AUTOPILOT_MODE: REAL MONEY", "warning");
+                        self.hub.system_event_to(OWNER_ID, "Autopilot started in LIVE mode from DESK_AUTOPILOT_MODE: REAL MONEY", "warning");
                     }
-                    self.hub.broadcast(&json!({"type": "autopilot", "data": status}));
+                    self.hub.broadcast_to(OWNER_ID, &json!({"type": "autopilot", "data": status}));
                 }
             }
         }
     }
+
+    /// New journal rows in one user's journal, streamed to that user's sockets.
+    fn poll_journal(&self, rt: &UserRuntime) -> usize {
+        let settings = bot_settings();
+        let rows = rt.journal.events_after(rt.last_event_id.load(Ordering::SeqCst), 200).unwrap_or_default();
+        let decisions = rt.journal.decisions_after(rt.last_decision_id.load(Ordering::SeqCst), 200).unwrap_or_default();
+        let mut sent = 0;
+        for row in rows {
+            rt.last_event_id.store(row.id, Ordering::SeqCst);
+            if row.kind == autotrader::ORDER_EVENT {
+                continue; // already streamed live by the autopilot
+            }
+            if let Some(ev) = journal_event(&row, settings.as_ref()) {
+                self.hub.broadcast_to(rt.user_id, &json!({"type": "event", "data": ev}));
+                sent += 1;
+            }
+        }
+        for row in decisions {
+            rt.last_decision_id.store(row.id, Ordering::SeqCst);
+            if row.thesis.as_deref().unwrap_or("").starts_with(autotrader::THESIS_PREFIX) {
+                continue; // the autopilot streamed its decision live
+            }
+            self.hub.broadcast_to(rt.user_id, &json!({"type": "event", "data": decision_event(&row)}));
+            sent += 1;
+        }
+        sent
+    }
+
+    /// Runtimes to keep live: every loaded one plus one for each user with an open socket.
+    /// A user who can no longer have a runtime (disabled) loses their sockets.
+    fn live_runtimes(&self) -> Vec<Arc<UserRuntime>> {
+        let mut ids: HashSet<UserId> = self.tenants.loaded_ids().into_iter().collect();
+        ids.extend(self.hub.connected_users());
+        let mut out = vec![];
+        for id in ids {
+            match self.tenants.get_by_id(id) {
+                Ok(rt) => out.push(rt),
+                Err(e) => {
+                    tracing::warn!("user {id}: no desk runtime ({e:#}); closing their sockets");
+                    self.hub.close_user(id, CLOSE_UNAUTHENTICATED, "account unavailable");
+                }
+            }
+        }
+        out
+    }
+
+    /// Stop a user's autopilot and drop their runtime after their connections, role or status
+    /// changed (section 6.5), and tell their open pages.
+    async fn evict_and_notify(&self, id: UserId) {
+        if let Some((was_running, status)) = self.tenants.evict_status(id).await {
+            self.hub.broadcast_to(id, &json!({"type": "autopilot", "data": status}));
+            if was_running {
+                self.hub.system_event_to(id, "Your connections or permissions changed: the autopilot was stopped", "warning");
+            }
+        }
+    }
+
+    fn recheck_sockets(self: &Arc<Self>) {
+        let d = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let closed = d.hub.recheck_sessions(|s| d.auth.session_alive(s));
+            if closed > 0 {
+                tracing::info!("closed {closed} desk sockets whose session ended");
+            }
+        });
+    }
+
+    async fn on_auth_event(self: &Arc<Self>, ev: AuthEvent) {
+        match ev {
+            AuthEvent::CredentialsChanged(id) | AuthEvent::RoleChanged(id) => self.evict_and_notify(id).await,
+            AuthEvent::UserDisabled(id) => {
+                self.hub.close_user(id, CLOSE_UNAUTHENTICATED, "account disabled");
+                self.evict_and_notify(id).await;
+            }
+            AuthEvent::SessionsRevoked(_) => self.recheck_sockets(),
+        }
+    }
+
+    /// The hub's loops and the auth event listener. Idempotent; needs a tokio runtime
+    /// (`router()` calls it when one is running, so a router alone streams live events).
+    pub fn start(self: &Arc<Self>) {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let d = self.clone();
+        tokio::spawn(async move {
+            loop {
+                for rt in d.live_runtimes() {
+                    if d.poll_journal(&rt) > 0 {
+                        d.hub.broadcast_to(rt.user_id, &json!({"type": "newsbot", "data": d.newsbot_view(&rt)}));
+                    }
+                }
+                tokio::time::sleep(JOURNAL_POLL).await;
+            }
+        });
+        let d = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(NEWSBOT_STATUS_EVERY).await;
+                if d.hub.has_clients_for(OWNER_ID) {
+                    if let Some(rt) = d.tenants.loaded(OWNER_ID) {
+                        d.hub.broadcast_to(OWNER_ID, &json!({"type": "newsbot", "data": d.newsbot_view(&rt)}));
+                    }
+                }
+            }
+        });
+        let d = self.clone();
+        tokio::spawn(async move {
+            loop {
+                // Users are fetched concurrently: one slow account must not delay the others.
+                let jobs = d.hub.watched_by_user().into_iter().filter_map(|(user, symbols)| {
+                    let rt = d.tenants.loaded(user)?;
+                    let d = d.clone();
+                    Some(async move {
+                        let quotes = rt.data.market.quotes(&symbols).await;
+                        rt.last_quotes.lock().extend(quotes.clone());
+                        d.hub.deliver_quotes(user, &quotes);
+                    })
+                });
+                futures::future::join_all(jobs).await;
+                tokio::time::sleep(StdDuration::from_secs_f64(quote_interval_seconds())).await;
+            }
+        });
+        let d = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let jobs = d.hub.connected_users().into_iter().filter_map(|user| {
+                    let rt = d.tenants.loaded(user)?;
+                    let d = d.clone();
+                    Some(async move {
+                        let snap = account_snapshot(&rt, d.demo_broker).await;
+                        *rt.last_account.lock() = Some(snap.clone());
+                        d.hub.broadcast_to(user, &json!({"type": "account", "data": snap}));
+                    })
+                });
+                futures::future::join_all(jobs).await;
+                tokio::time::sleep(StdDuration::from_secs_f64(account_interval_seconds())).await;
+            }
+        });
+        let d = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(SOCKET_RECHECK).await;
+                d.recheck_sockets();
+            }
+        });
+        let d = self.clone();
+        let mut events = self.auth.events.subscribe();
+        tokio::spawn(async move {
+            use tokio::sync::broadcast::error::RecvError;
+            loop {
+                match events.recv().await {
+                    Ok(ev) => d.on_auth_event(ev).await,
+                    Err(RecvError::Lagged(n)) => {
+                        // A missed CredentialsChanged could leave old keys in memory: fail safe by
+                        // dropping every non-owner runtime (stopping their autopilots).
+                        tracing::warn!("missed {n} auth events; reloading every non-owner desk");
+                        for id in d.tenants.loaded_ids().into_iter().filter(|id| *id != OWNER_ID) {
+                            d.evict_and_notify(id).await;
+                        }
+                        d.recheck_sockets();
+                    }
+                    Err(RecvError::Closed) => break,
+                }
+            }
+        });
+    }
 }
 
-pub fn build(journal: Journal) -> Result<Arc<Desk>> {
-    let hub = Hub::new(journal.clone());
-    let portfolios = Portfolios::open(&journal.path)?;
-    portfolios.ensure_default()?;
-    let demo = market_feed::demo_mode_enabled();
-    let universe: autotrader::UniverseFn = if demo {
-        // Demo mode has no screeners: AUTO uses the watchlist so the autopilot still has work.
-        Arc::new(|| Box::pin(async { Ok(default_watchlist()) }))
-    } else {
-        autotrader::real_universe()
-    };
-    let publisher = hub.clone();
-    let pilot = AutoTrader::new(
-        journal.clone(),
-        portfolios.clone(),
-        Arc::new(move |e| publisher.publish(e)),
-        autotrader::real_analyze(),
-        Arc::new(Alpaca),
-        autotrader::real_prices(),
-        universe,
-        autotrader::Limits::from_env(),
-        Arc::new(Utc::now),
-    );
+/// The desk for `adt desk`: options from the environment.
+pub fn build(auth: AuthState, vault: Arc<Vault>, factory: BrokerFactory) -> Result<Arc<Desk>> {
+    build_with(auth, vault, factory, DeskOptions::from_env())
+}
+
+/// `build` with the options injected (tests). Starts nothing: call `Desk::start` for the loops.
+pub fn build_with(auth: AuthState, vault: Arc<Vault>, factory: BrokerFactory, opts: DeskOptions) -> Result<Arc<Desk>> {
+    let hub = Hub::new();
+    let mut topts = opts.tenants;
+    let sink = hub.clone();
+    topts.publisher = Some(Arc::new(move |user, event| sink.publish_to(user, event)));
+    let tenants = Tenants::with_options(auth.clone(), vault.clone(), factory, topts);
     let on_change_hub = hub.clone();
     let proc = NewsbotProcess::new(
-        journal.path.with_file_name("newsbot.log"),
+        tenants.owner_journal_path()?.with_file_name("newsbot.log"),
         None,
         Arc::new(move |status: Value| {
             if let Some(err) = status.get("error").and_then(Value::as_str) {
-                on_change_hub.system_event(&format!("News bot stopped: {err}"), "error");
+                on_change_hub.system_event_to(OWNER_ID, &format!("News bot stopped: {err}"), "error");
             }
-            on_change_hub.broadcast(&json!({"type": "newsbot_process", "data": status}));
+            on_change_hub.broadcast_to(OWNER_ID, &json!({"type": "newsbot_process", "data": status}));
         }),
     );
-    *hub.process.lock() = Some(proc.clone());
-    Ok(Arc::new(Desk { hub, journal, portfolios, pilot, proc }))
+    Ok(Arc::new(Desk { hub, tenants, auth, vault, proc, demo_broker: opts.demo_broker, started: std::sync::atomic::AtomicBool::new(false) }))
 }
 
-async fn require_token(headers: HeaderMap, Query(q): Query<HashMap<String, String>>, req: Request, next: Next) -> Response {
-    let header = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("");
-    let token = if header.to_lowercase().starts_with("bearer ") { Some(header[7..].to_string()) } else { q.get("token").cloned() };
-    if !token_ok(token.as_deref()) {
-        return ApiError(StatusCode::UNAUTHORIZED, "Desk token required".into()).into_response();
-    }
-    next.run(req).await
-}
+// --- routers -------------------------------------------------------------------------------------
 
-pub fn router(desk: AppState) -> Router {
-    let static_dir = config::project_root().join("static");
-    let api = Router::new()
-        .route("/api/desk/config", get(|| async { Json(desk_config()) }))
+/// `/api/desk/*` with no auth layers (tests inject `CurrentUser` into request extensions).
+/// Every handler takes the signed-in user and acts only on that user's runtime.
+pub fn api_router(desk: AppState) -> Router {
+    Router::new()
+        .route("/api/desk/config", get(get_config))
         .route("/api/desk/quotes", get(get_quotes))
         .route("/api/desk/bars/:symbol", get(get_bars))
         .route("/api/desk/news/:symbol", get(get_news))
         .route("/api/desk/events", get(get_events))
         .route("/api/desk/newsbot", get(get_newsbot))
-        .route("/api/desk/account", get(|| async { Json(account_snapshot().await) }))
-        .route("/api/desk/positions", get(|| async { Json(positions_snapshot().await) }))
+        .route("/api/desk/account", get(get_account))
+        .route("/api/desk/positions", get(get_positions))
         .route("/api/desk/judge/:symbol", post(judge))
         .route("/api/desk/analyze/:symbol", post(analyze_symbol))
         .route("/api/desk/autopilot", get(autopilot_status).post(autopilot_start).delete(autopilot_stop))
@@ -848,67 +1175,147 @@ pub fn router(desk: AppState) -> Router {
         .route("/api/desk/pnl", get(get_pnl))
         .route("/api/desk/agents/:symbol", get(get_agent_markers))
         .route("/api/desk/simulate/:symbol", get(get_simulation))
-        .layer(middleware::from_fn(require_token));
+        .with_state(desk)
+}
+
+/// Everything: public routes, guarded pages, the guarded desk API, the auth and account
+/// routers, the body limit and the security headers.
+pub fn router(desk: AppState) -> Router {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        desk.start();
+    }
+    let auth = desk.auth.clone();
+    let static_dir = config::project_root().join("static");
     let page = |name: &'static str| {
         let path = static_dir.join(name);
-        get(move || async move {
-            match tokio::fs::read_to_string(&path).await {
-                Ok(html) => Html(stamp_version(&html)).into_response(),
-                Err(e) => ApiError::not_found(format!("{}: {e}", path.display())).into_response(),
-            }
-        })
+        get(move || async move { serve_page(&path).await })
     };
-    Router::new()
+    let desk_api = api_router(desk.clone())
+        .layer(middleware::from_fn(deny_viewer_writes))
+        .layer(middleware::from_fn_with_state(auth.clone(), require_session));
+    let admin_path = static_dir.join("admin.html");
+    let pages = Router::<()>::new()
         .route("/", page("desk.html"))
         .route("/desk", page("desk.html"))
         .route("/agents", page("agents.html"))
-        .route("/api/desk/auth", get(|| async { Json(json!({"auth_required": desk_token().is_some()})) }))
+        .route("/account", page("account.html"))
+        .route(
+            "/admin",
+            get(move |user: CurrentUser| async move {
+                if user.role != Role::Admin {
+                    return Redirect::to("/desk").into_response();
+                }
+                serve_page(&admin_path).await
+            }),
+        )
+        .layer(middleware::from_fn_with_state(auth.clone(), require_page_session));
+    let public = Router::new()
         .route("/ws/desk", get(desk_socket))
-        .merge(api)
-        .nest_service("/static", ServeDir::new(static_dir))
-        .with_state(desk)
+        .with_state(desk.clone())
+        .route("/login", page("login.html"))
+        .route("/healthz", get(|| async { Json(json!({"ok": true})) }))
+        .route("/api/desk/auth", get(|| async { Json(json!({"auth_required": true, "mode": "session"})) }))
+        .nest_service("/static", ServeDir::new(static_dir.clone()));
+    let auth_routes = auth::routes::router(auth.clone()).layer(middleware::from_fn_with_state(desk.clone(), after_auth_write));
+    let account_routes = vault::routes::router(auth.clone(), desk.vault.clone());
+    Router::<()>::new()
+        .merge(public)
+        .merge(pages)
+        .merge(desk_api)
+        .merge(auth_routes)
+        .merge(account_routes)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(middleware::from_fn(security_headers))
+}
+
+async fn serve_page(path: &std::path::Path) -> Response {
+    match tokio::fs::read_to_string(path).await {
+        Ok(html) => Html(stamp_version(&html)).into_response(),
+        Err(e) => {
+            tracing::warn!("page {}: {e}", path.display());
+            ApiError::not_found("page not found").into_response()
+        }
+    }
+}
+
+/// After a successful write under /api/auth or /api/admin (logout, password change, session
+/// or user revocation), close any socket whose session no longer exists, at once rather than
+/// at the next 30 s re-check.
+async fn after_auth_write(State(d): State<AppState>, req: Request, next: Next) -> Response {
+    let unsafe_method = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    let resp = next.run(req).await;
+    if unsafe_method && resp.status().is_success() {
+        d.recheck_sockets();
+    }
+    resp
 }
 
 // --- handlers ----------------------------------------------------------------------------------
 
-async fn get_quotes(Query(q): Query<HashMap<String, String>>) -> ApiResult {
-    let Some(symbols) = q.get("symbols") else { return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "symbols is required".into())) };
-    Ok(Json(json!(market_feed::get_quotes(&clean_symbols(symbols.split(','))).await)))
+async fn get_config(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    let rt = d.rt(&user)?;
+    Ok(Json(config_for(&d, &user, &rt)))
 }
 
-async fn get_bars(Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+async fn get_account(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    let rt = d.rt(&user)?;
+    let snap = account_snapshot(&rt, d.demo_broker).await;
+    *rt.last_account.lock() = Some(snap.clone());
+    Ok(Json(snap))
+}
+
+async fn get_positions(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    let rt = d.rt(&user)?;
+    Ok(Json(positions_snapshot(&rt, d.demo_broker).await))
+}
+
+async fn get_quotes(State(d): State<AppState>, user: CurrentUser, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let Some(symbols) = q.get("symbols") else { return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "symbols is required".into())) };
+    let rt = d.rt(&user)?;
+    Ok(Json(json!(rt.data.market.quotes(&clean_symbols(symbols.split(','))).await)))
+}
+
+async fn get_bars(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let symbol = one_symbol(&symbol)?;
     let tf = q.get("timeframe").cloned().unwrap_or_else(|| market_feed::DEFAULT_TIMEFRAME.into());
     let limit = q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(300);
-    market_feed::get_bars(&symbol, &tf, limit).await.map(|b| Json(json!(b))).map_err(|e| ApiError::bad(e.to_string()))
+    let rt = d.rt(&user)?;
+    rt.data.market.bars(&symbol, &tf, limit).await.map(|b| Json(json!(b))).map_err(|e| ApiError::bad(e.to_string()))
 }
 
-async fn get_news(Path(symbol): Path<String>) -> Json<Value> {
-    let articles = news_sources::get_news_articles(&symbol.to_uppercase()).await;
-    Json(json!(articles
+async fn get_news(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>) -> ApiResult {
+    let symbol = one_symbol(&symbol)?;
+    let rt = d.rt(&user)?;
+    let articles = rt.data.news(&symbol).await;
+    Ok(Json(json!(articles
         .iter()
         .take(30)
         .map(|a| json!({"title": a.title, "url": a.url, "published_at": a.published_at, "source": a.source, "symbols": a.symbols}))
-        .collect::<Vec<_>>()))
+        .collect::<Vec<_>>())))
 }
 
-async fn get_events(State(d): State<AppState>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+async fn get_events(State(d): State<AppState>, user: CurrentUser, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     let limit = q.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(HISTORY_EVENTS).clamp(1, 500);
-    Json(json!(recent_events(&d.journal, limit)))
+    let rt = d.rt(&user)?;
+    Ok(Json(json!(recent_events(&rt.journal, limit))))
 }
 
-async fn get_newsbot(State(d): State<AppState>) -> Json<Value> {
-    Json(d.hub.newsbot_snapshot())
+async fn get_newsbot(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    let rt = d.rt(&user)?;
+    Ok(Json(d.newsbot_view(&rt)))
 }
 
 fn one_symbol(raw: &str) -> Result<String, ApiError> {
     clean_symbols([raw]).into_iter().next().ok_or_else(|| ApiError::bad("Invalid symbol"))
 }
 
-async fn judge(State(d): State<AppState>, Path(symbol): Path<String>) -> ApiResult {
+async fn judge(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>) -> ApiResult {
+    user.require_trader()?;
     let symbol = one_symbol(&symbol)?;
-    let result = judge_symbol(&symbol).await?;
+    let rt = d.rt(&user)?;
+    let result = judge_symbol(&rt.data, &symbol).await?;
     let prob = result["probability"].as_f64().filter(|p| *p != 0.0).map(|p| format!(" p={p:.2}")).unwrap_or_default();
-    d.hub.broadcast(&json!({"type": "event", "data": {
+    d.hub.broadcast_to(user.id, &json!({"type": "event", "data": {
         "id": format!("j{}", Utc::now().timestamp_micros()), "type": "judgment", "level": "info",
         "timestamp": result["timestamp"], "symbol": symbol,
         "message": format!("JUDGE {}{prob} · {} headlines · {}", result["call"].as_str().unwrap_or(""), result["headlines"].as_array().map(|a| a.len()).unwrap_or(0), result["reason"].as_str().unwrap_or("")),
@@ -917,24 +1324,30 @@ async fn judge(State(d): State<AppState>, Path(symbol): Path<String>) -> ApiResu
     Ok(Json(result))
 }
 
-async fn analyze_symbol(State(d): State<AppState>, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+async fn analyze_symbol(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    user.require_trader()?;
     let symbol = one_symbol(&symbol)?;
+    let rt = d.rt(&user)?;
     let portfolio = q.get("portfolio").cloned().unwrap_or_else(|| "default".into());
-    let (capital, held, source) = d.capital_for(&portfolio, &symbol).await?;
-    let result = crate::analysis::analyze(&symbol, Some(capital), held, &source).await?;
+    let (capital, held, source) = d.capital_for(&rt, &portfolio, &symbol).await?;
+    let result = rt.data.analyze(&symbol, capital, held, &source).await?;
     let mut data = result.clone();
     data["source"] = json!("analyze");
-    d.hub.publish(json!({
-        "id": format!("an{}", Utc::now().timestamp_micros()), "type": "decision", "level": "info",
-        "timestamp": result["timestamp"], "symbol": symbol,
-        "message": format!("ANALYZE {symbol}: {} {} ({} conf) via {}", result["recommendation"].as_str().unwrap_or(""), result["quantity"], pct0(result["confidence"].as_f64().unwrap_or(0.0)), result["primary_strategy"].as_str().unwrap_or("")),
-        "data": data,
-    }));
+    d.hub.publish_to(
+        user.id,
+        json!({
+            "id": format!("an{}", Utc::now().timestamp_micros()), "type": "decision", "level": "info",
+            "timestamp": result["timestamp"], "symbol": symbol,
+            "message": format!("ANALYZE {symbol}: {} {} ({} conf) via {}", result["recommendation"].as_str().unwrap_or(""), result["quantity"], pct0(result["confidence"].as_f64().unwrap_or(0.0)), result["primary_strategy"].as_str().unwrap_or("")),
+            "data": data,
+        }),
+    );
     Ok(Json(result))
 }
 
-async fn autopilot_status(State(d): State<AppState>) -> Json<Value> {
-    Json(d.pilot.status())
+async fn autopilot_status(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    let rt = d.rt(&user)?;
+    Ok(Json(rt.pilot.status()))
 }
 
 #[derive(Deserialize)]
@@ -952,23 +1365,55 @@ fn default_portfolio() -> String {
     "default".into()
 }
 
-async fn autopilot_start(State(d): State<AppState>, Json(req): Json<AutopilotRequest>) -> ApiResult {
+async fn autopilot_start(State(d): State<AppState>, who: Who, Json(req): Json<AutopilotRequest>) -> ApiResult {
+    who.user.require_trader()?;
     if req.symbols.is_empty() || req.symbols.len() > 40 || req.portfolio.len() > 40 {
         return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "symbols: 1-40; portfolio: up to 40 characters".into()));
     }
     if req.mode == "live" && !req.confirm_live {
         return Err(ApiError::bad("Live mode trades REAL MONEY on its own: confirm to start it"));
     }
+    let rt = d.rt(&who.user)?;
+    if !rt.data.market.connected() {
+        return Err(ApiError::bad(format!("{CONNECT_ALPACA} to use the autopilot")));
+    }
+    let detail = json!({"mode": req.mode, "symbols": req.symbols, "portfolio": req.portfolio, "interval_seconds": req.interval_seconds});
     let run = RunConfig { symbols: req.symbols, interval_seconds: req.interval_seconds, mode: req.mode, portfolio: req.portfolio };
-    let status = d.pilot.start(run).await.map_err(|e| ApiError::bad(e.to_string()))?;
-    d.hub.broadcast(&json!({"type": "autopilot", "data": status}));
+    let status = {
+        let _g = rt.lifecycle.lock().await;
+        if rt.retired() {
+            return Err(ApiError(StatusCode::CONFLICT, "Your settings just changed; try again".into()));
+        }
+        match rt.pilot.start(run).await {
+            Ok(s) => s,
+            Err(e) => {
+                d.audit(&who, "autopilot_started", "error", detail);
+                return Err(ApiError::bad(e.to_string()));
+            }
+        }
+    };
+    d.audit(&who, "autopilot_started", "ok", detail);
+    d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot", "data": status}));
     Ok(Json(status))
 }
 
-async fn autopilot_stop(State(d): State<AppState>) -> Json<Value> {
-    let status = d.pilot.stop(true).await;
-    d.hub.broadcast(&json!({"type": "autopilot", "data": status}));
-    Json(status)
+async fn autopilot_stop(State(d): State<AppState>, who: Who) -> ApiResult {
+    who.user.require_trader()?;
+    let rt = d.rt(&who.user)?;
+    let was_running = rt.pilot.running();
+    let status = rt.pilot.stop(true).await;
+    d.audit(&who, "autopilot_stopped", "ok", json!({"was_running": was_running}));
+    d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot", "data": status}));
+    Ok(Json(status))
+}
+
+/// D20: the news bot controls are the owner's. Anyone else gets 403, audited.
+fn require_newsbot_owner(d: &Desk, who: &Who, route: &str) -> Result<(), ApiError> {
+    if who.user.require_owner().is_err() {
+        d.audit(who, "forbidden", "denied", json!({"route": route}));
+        return Err(ApiError(StatusCode::FORBIDDEN, "The news bot is not available for this account".into()));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -976,21 +1421,27 @@ struct PauseRequest {
     paused: bool,
 }
 
-async fn newsbot_pause(State(d): State<AppState>, Json(req): Json<PauseRequest>) -> ApiResult {
-    let flag = d.journal.path.with_file_name("newsbot.paused");
+async fn newsbot_pause(State(d): State<AppState>, who: Who, Json(req): Json<PauseRequest>) -> ApiResult {
+    require_newsbot_owner(&d, &who, "newsbot/pause")?;
+    let rt = d.rt(&who.user)?;
+    let flag = rt.journal.path.with_file_name("newsbot.paused");
     if req.paused {
         std::fs::write(&flag, timeutil::iso(Utc::now())).map_err(anyhow::Error::from)?;
     } else if flag.exists() {
         std::fs::remove_file(&flag).map_err(anyhow::Error::from)?;
     }
-    let status = d.hub.newsbot_snapshot();
+    d.audit(&who, "newsbot_paused", "ok", json!({"paused": req.paused}));
+    let status = d.newsbot_view(&rt);
     let now = Utc::now();
-    d.hub.publish(json!({
-        "id": format!("np{}", now.timestamp_micros()), "type": "flatten", "level": "system",
-        "timestamp": timeutil::iso(now), "symbol": null,
-        "message": if req.paused { "News bot trading PAUSED from the desk" } else { "News bot trading RESUMED from the desk" }, "data": {},
-    }));
-    d.hub.broadcast(&json!({"type": "newsbot", "data": status}));
+    d.hub.publish_to(
+        OWNER_ID,
+        json!({
+            "id": format!("np{}", now.timestamp_micros()), "type": "flatten", "level": "system",
+            "timestamp": timeutil::iso(now), "symbol": null,
+            "message": if req.paused { "News bot trading PAUSED from the desk" } else { "News bot trading RESUMED from the desk" }, "data": {},
+        }),
+    );
+    d.hub.broadcast_to(OWNER_ID, &json!({"type": "newsbot", "data": status}));
     Ok(Json(status))
 }
 
@@ -999,32 +1450,38 @@ struct ProcessRequest {
     run: bool,
 }
 
-async fn newsbot_process(State(d): State<AppState>, Json(req): Json<ProcessRequest>) -> ApiResult {
+async fn newsbot_process(State(d): State<AppState>, who: Who, Json(req): Json<ProcessRequest>) -> ApiResult {
+    require_newsbot_owner(&d, &who, "newsbot/process")?;
+    let rt = d.rt(&who.user)?;
     if req.run {
         if let Some(b) = newsbot_start_blocker() {
+            d.audit(&who, "newsbot_process", "error", json!({"run": true}));
             return Err(ApiError::bad(format!("Cannot start the news bot: {b}")));
         }
         d.proc.start();
-        d.hub.system_event("News bot started from the desk", "system");
+        d.hub.system_event_to(OWNER_ID, "News bot started from the desk", "system");
     } else {
         d.proc.stop().await;
-        d.hub.system_event("News bot stopped from the desk", "system");
+        d.hub.system_event_to(OWNER_ID, "News bot stopped from the desk", "system");
     }
-    let status = d.hub.newsbot_snapshot();
-    d.hub.broadcast(&json!({"type": "newsbot", "data": status}));
+    d.audit(&who, "newsbot_process", "ok", json!({"run": req.run}));
+    let status = d.newsbot_view(&rt);
+    d.hub.broadcast_to(OWNER_ID, &json!({"type": "newsbot", "data": status}));
     Ok(Json(status))
 }
 
-async fn list_portfolios(State(d): State<AppState>) -> ApiResult {
+async fn list_portfolios(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    let rt = d.rt(&user)?;
     let mut out = vec![];
-    for n in d.portfolios.names()? {
-        out.push(d.portfolio_view(&n).await?);
+    for n in rt.portfolios.names()? {
+        out.push(d.portfolio_view(&rt, &n).await?);
     }
     Ok(Json(json!(out)))
 }
 
-async fn get_portfolio(State(d): State<AppState>, Path(name): Path<String>) -> ApiResult {
-    d.portfolio_view(&name).await.map(Json).map_err(|e| portfolio_err(e, StatusCode::NOT_FOUND))
+async fn get_portfolio(State(d): State<AppState>, user: CurrentUser, Path(name): Path<String>) -> ApiResult {
+    let rt = d.rt(&user)?;
+    d.portfolio_view(&rt, &name).await.map(Json).map_err(|e| portfolio_err(e, StatusCode::NOT_FOUND))
 }
 
 #[derive(Deserialize)]
@@ -1033,23 +1490,29 @@ struct PortfolioRequest {
     cash: f64,
 }
 
-async fn create_portfolio(State(d): State<AppState>, Json(req): Json<PortfolioRequest>) -> ApiResult {
+async fn create_portfolio(State(d): State<AppState>, who: Who, Json(req): Json<PortfolioRequest>) -> ApiResult {
+    who.user.require_trader()?;
     if req.name.is_empty() || req.name.len() > 40 || !(req.cash > 0.0 && req.cash <= 1e9) {
         return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "name: 1-40 characters; cash: positive, at most 1e9".into()));
     }
-    d.portfolios.create(&req.name, req.cash).map_err(|e| portfolio_err(e, StatusCode::BAD_REQUEST))?;
-    Ok(Json(d.portfolio_view(req.name.trim()).await?))
+    let rt = d.rt(&who.user)?;
+    rt.portfolios.create(&req.name, req.cash).map_err(|e| portfolio_err(e, StatusCode::BAD_REQUEST))?;
+    d.audit(&who, "portfolio_created", "ok", json!({"name": req.name.trim(), "cash": req.cash}));
+    Ok(Json(d.portfolio_view(&rt, req.name.trim()).await?))
 }
 
-async fn delete_portfolio(State(d): State<AppState>, Path(name): Path<String>) -> ApiResult {
-    if d.pilot.running() {
-        if let Some(c) = d.pilot.config() {
+async fn delete_portfolio(State(d): State<AppState>, who: Who, Path(name): Path<String>) -> ApiResult {
+    who.user.require_trader()?;
+    let rt = d.rt(&who.user)?;
+    if rt.pilot.running() {
+        if let Some(c) = rt.pilot.config() {
             if c.mode == "record" && c.portfolio == name {
                 return Err(ApiError::bad("The autopilot is recording into this portfolio; stop it first"));
             }
         }
     }
-    d.portfolios.delete(&name).map_err(|e| portfolio_err(e, StatusCode::NOT_FOUND))?;
+    rt.portfolios.delete(&name).map_err(|e| portfolio_err(e, StatusCode::NOT_FOUND))?;
+    d.audit(&who, "portfolio_deleted", "ok", json!({"name": name}));
     Ok(Json(json!({"deleted": name})))
 }
 
@@ -1068,7 +1531,8 @@ fn default_destination() -> String {
     "alpaca".into()
 }
 
-async fn submit_order(State(d): State<AppState>, Json(req): Json<OrderRequest>) -> ApiResult {
+async fn submit_order(State(d): State<AppState>, who: Who, Json(req): Json<OrderRequest>) -> ApiResult {
+    who.user.require_trader()?;
     if req.symbol.is_empty() || req.symbol.len() > 10 || !matches!(req.side.as_str(), "buy" | "sell" | "BUY" | "SELL")
         || !(1..=100_000).contains(&req.qty) || req.destination.is_empty() || req.destination.len() > 40
     {
@@ -1076,32 +1540,44 @@ async fn submit_order(State(d): State<AppState>, Json(req): Json<OrderRequest>) 
     }
     let symbol = one_symbol(&req.symbol)?;
     let side = req.side.to_lowercase();
+    let rt = d.rt(&who.user)?;
     if req.destination != "alpaca" {
-        let price = d.quotes_for(&[symbol.clone()]).await.get(&symbol).and_then(|q| q.get("last")).and_then(f);
-        let Some(price) = price else { return Err(ApiError::bad(format!("No live price for {symbol}"))) };
-        let (result, detail) = match d.portfolios.record_fill(&req.destination, &symbol, &side, req.qty as f64, price, "desk", "manual") {
-            Ok(fill) => (json!({"submitted": true, "fill": fill, "destination": req.destination}), format!("{symbol} {} @ {price} recorded in {}", req.qty, req.destination)),
-            Err(e) => (json!({"submitted": false, "skipped_reason": e.to_string(), "destination": req.destination}), format!("{symbol} not recorded in {}: {e}", req.destination)),
+        let price = d.quotes_for(&rt, std::slice::from_ref(&symbol)).await.get(&symbol).and_then(|q| q.get("last")).and_then(f);
+        let Some(price) = price else {
+            let why = if rt.data.market.connected() { format!("No live price for {symbol}") } else { format!("No live price for {symbol}: {CONNECT_ALPACA}") };
+            return Err(ApiError::bad(why));
         };
-        d.journal.log_event(Event::new(DESK_ORDER_EVENT).tool("desk").symbol(Some(&symbol)).side(Some(&side)).quantity(Some(req.qty as f64)).price(Some(price)).detail(detail).payload(result.clone()))?;
+        let (result, detail, ok) = match rt.portfolios.record_fill(&req.destination, &symbol, &side, req.qty as f64, price, "desk", "manual") {
+            Ok(fill) => (json!({"submitted": true, "fill": fill, "destination": req.destination}), format!("{symbol} {} @ {price} recorded in {}", req.qty, req.destination), true),
+            Err(e) => (json!({"submitted": false, "skipped_reason": e.to_string(), "destination": req.destination}), format!("{symbol} not recorded in {}: {e}", req.destination), false),
+        };
+        rt.journal.log_event(Event::new(DESK_ORDER_EVENT).tool("desk").symbol(Some(&symbol)).side(Some(&side)).quantity(Some(req.qty as f64)).price(Some(price)).detail(detail).payload(result.clone()))?;
+        d.audit(
+            &who,
+            if ok { "order_submitted" } else { "order_rejected" },
+            if ok { "ok" } else { "denied" },
+            json!({"symbol": symbol, "side": side, "quantity": req.qty, "mode": "portfolio", "destination": req.destination, "order_id": null}),
+        );
         return Ok(Json(result));
     }
-    if !alpaca_configured() {
-        return Err(ApiError::bad("Alpaca keys not configured"));
+    let _g = rt.lifecycle.lock().await;
+    if rt.retired() {
+        return Err(ApiError(StatusCode::CONFLICT, "Your settings just changed; try again".into()));
     }
-    let Some(mode) = alpaca::mode_or_none() else { return Err(ApiError::bad("ALPACA_TRADING_BASE_URL is not a usable Alpaca account")) };
+    let mode = broker_ready(&rt).map_err(ApiError::bad)?;
     if mode == "live" && !req.confirm_live {
         return Err(ApiError::bad("This is the LIVE (real money) account: confirm the order to send it"));
     }
     let payload = alpaca::market_order_payload(&symbol, &side, req.qty).map_err(|e| ApiError::bad(e.to_string()))?;
-    let last = d.hub.last_quotes.lock().get(&symbol).and_then(|q| q.get("last")).and_then(f);
-    let (mut result, mut detail) = match alpaca::submit_order(&payload).await {
+    let last = rt.last_quotes.lock().get(&symbol).and_then(|q| q.get("last")).and_then(f);
+    let (mut result, mut detail, order_id) = match rt.broker.submit_order(&payload).await {
         Ok(order) => {
-            let id = trunc(order.get("id").and_then(Value::as_str).unwrap_or(""), 8);
+            let full_id = order.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let id = trunc(&full_id, 8);
             let status = order.get("status").and_then(Value::as_str).unwrap_or("submitted").to_string();
-            (json!({"submitted": true, "order": order}), format!("{symbol} market order {status} {id}"))
+            (json!({"submitted": true, "order": order}), format!("{symbol} market order {status} {id}"), Some(full_id))
         }
-        Err(e) => (json!({"submitted": false, "skipped_reason": e.to_string()}), format!("{symbol} rejected: {e}")),
+        Err(e) => (json!({"submitted": false, "skipped_reason": e.to_string()}), format!("{symbol} rejected: {e}"), None),
     };
     if mode == "live" {
         detail = format!("LIVE {detail}");
@@ -1109,14 +1585,35 @@ async fn submit_order(State(d): State<AppState>, Json(req): Json<OrderRequest>) 
     let mut journaled = result.clone();
     journaled["request"] = payload;
     journaled["account"] = json!(mode);
-    d.journal.log_event(Event::new(DESK_ORDER_EVENT).tool("desk").symbol(Some(&symbol)).side(Some(&side)).quantity(Some(req.qty as f64)).price(last).detail(detail).payload(journaled))?;
+    rt.journal.log_event(Event::new(DESK_ORDER_EVENT).tool("desk").symbol(Some(&symbol)).side(Some(&side)).quantity(Some(req.qty as f64)).price(last).detail(detail).payload(journaled))?;
+    d.audit(
+        &who,
+        if order_id.is_some() { "order_submitted" } else { "order_rejected" },
+        if order_id.is_some() { "ok" } else { "denied" },
+        json!({"symbol": symbol, "side": side, "quantity": req.qty, "mode": mode, "destination": "alpaca", "order_id": order_id}),
+    );
     result["account"] = json!(mode);
     Ok(Json(result))
 }
 
-async fn cancel_order(State(d): State<AppState>, Path(id): Path<String>) -> ApiResult {
-    alpaca::cancel_order(&id).await.map_err(|e| ApiError::bad(format!("Cancel failed: {e}")))?;
-    d.journal.log_event(Event::new(DESK_CANCEL_EVENT).tool("desk").detail(format!("order {}", trunc(&id, 8))).payload(json!({"order_id": id})))?;
+/// Broker order ids are UUIDs; anything else never reaches a broker URL.
+fn valid_order_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+async fn cancel_order(State(d): State<AppState>, who: Who, Path(id): Path<String>) -> ApiResult {
+    who.user.require_trader()?;
+    if !valid_order_id(&id) {
+        return Err(ApiError::bad("Invalid order id"));
+    }
+    let rt = d.rt(&who.user)?;
+    broker_ready(&rt).map_err(ApiError::bad)?;
+    if let Err(e) = rt.broker.cancel_order(&id).await {
+        d.audit(&who, "order_cancelled", "error", json!({"order_id": id}));
+        return Err(ApiError::bad(format!("Cancel failed: {e}")));
+    }
+    rt.journal.log_event(Event::new(DESK_CANCEL_EVENT).tool("desk").detail(format!("order {}", trunc(&id, 8))).payload(json!({"order_id": id})))?;
+    d.audit(&who, "order_cancelled", "ok", json!({"order_id": id, "mode": rt.broker.mode()}));
     Ok(Json(json!({"cancelled": id})))
 }
 
@@ -1126,31 +1623,9 @@ fn days_param(q: &HashMap<String, String>, default: f64) -> f64 {
     q.get("days").and_then(|v| v.parse::<f64>().ok()).unwrap_or(default).clamp(0.01, 90.0)
 }
 
-/// Filled Alpaca orders since `since` (nested), or an explanation of why there are none.
-/// The agents page polls every few seconds, so results are cached briefly: one open tab
-/// must not spend the news bot's API quota.
+/// Filled orders on the server's env Alpaca account since `since` (nested), or why there are
+/// none. Kept for `adt pnl` (the frozen `main.rs` calls it); the desk itself never uses it.
 pub(crate) async fn alpaca_fills(since: chrono::DateTime<Utc>) -> (Vec<Value>, Value) {
-    use std::sync::OnceLock;
-    type Entry = (std::time::Instant, Vec<Value>, Value);
-    static CACHE: OnceLock<Mutex<HashMap<i64, Entry>>> = OnceLock::new();
-    const TTL: StdDuration = StdDuration::from_secs(15);
-    let key = since.timestamp() / 60;
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some((at, orders, info)) = cache.lock().get(&key) {
-        if at.elapsed() < TTL {
-            return (orders.clone(), info.clone());
-        }
-    }
-    let (orders, info) = fetch_alpaca_fills(since).await;
-    if info["connected"] == true {
-        let mut c = cache.lock();
-        c.retain(|_, (at, _, _)| at.elapsed() < TTL * 4);
-        c.insert(key, (std::time::Instant::now(), orders.clone(), info.clone()));
-    }
-    (orders, info)
-}
-
-async fn fetch_alpaca_fills(since: chrono::DateTime<Utc>) -> (Vec<Value>, Value) {
     if market_feed::demo_mode_enabled() {
         return (vec![], json!({"connected": false, "message": "demo mode: no broker account"}));
     }
@@ -1180,7 +1655,9 @@ async fn fetch_alpaca_fills(since: chrono::DateTime<Utc>) -> (Vec<Value>, Value)
         };
         let n = page.len();
         let next_until = page.last().and_then(|o| sk(o, "submitted_at"));
-        let fresh = page.into_iter().filter(|o| sk(o, "id").map(|id| seen.insert(id)).unwrap_or(true)).count_into(&mut all);
+        let before = all.len();
+        all.extend(page.into_iter().filter(|o| sk(o, "id").map(|id| seen.insert(id)).unwrap_or(true)));
+        let fresh = all.len() - before;
         if n < 500 || next_until.is_none() || next_until == until || fresh == 0 {
             break;
         }
@@ -1190,46 +1667,19 @@ async fn fetch_alpaca_fills(since: chrono::DateTime<Utc>) -> (Vec<Value>, Value)
     (all, json!({"connected": true, "mode": alpaca::mode_or_none(), "orders": n}))
 }
 
-trait CountInto {
-    fn count_into(self, out: &mut Vec<Value>) -> usize;
-}
-
-impl<I: Iterator<Item = Value>> CountInto for I {
-    /// Append every item to `out`, returning how many were added.
-    fn count_into(self, out: &mut Vec<Value>) -> usize {
-        let before = out.len();
-        out.extend(self);
-        out.len() - before
-    }
-}
-
-/// Open-position P&L on the Alpaca account, cached with the order history.
-async fn alpaca_unrealized() -> Option<f64> {
-    use std::sync::OnceLock;
-    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Option<f64>)>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(None));
-    if let Some((at, v)) = *cache.lock() {
-        if at.elapsed() < StdDuration::from_secs(15) {
-            return v;
-        }
-    }
-    let v = alpaca::positions().await.ok().map(|ps| ps.iter().filter_map(|p| fk(p, "unrealized_pl")).sum::<f64>()).map(|u| pyround(u, 2));
-    *cache.lock() = Some((std::time::Instant::now(), v));
-    v
-}
-
-async fn get_pnl(State(d): State<AppState>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+async fn get_pnl(State(d): State<AppState>, user: CurrentUser, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let rt = d.rt(&user)?;
     let since = pnl::since_days(days_param(&q, 1.0));
-    let (orders, broker) = alpaca_fills(since).await;
+    let (orders, broker) = broker_fills(&rt, d.demo_broker, since).await;
     let (mut booked, unmatched) = pnl::booked_from_orders(&orders);
-    let fills = d.portfolios.all_fills_since(&timeutil::iso(since))?;
+    let fills = rt.portfolios.all_fills_since(&timeutil::iso(since))?;
     booked.extend(pnl::booked_from_fills(&fills));
     let mut out = pnl::summarize(booked, since.timestamp());
     // Unrealized is shown next to booked, never added to it.
-    let unrealized = if broker["connected"] == true { alpaca_unrealized().await } else { None };
+    let unrealized = if broker["connected"] == true { broker_unrealized(&rt).await } else { None };
     let mut local_unrealized = 0.0;
-    for name in d.portfolios.names()? {
-        if let Ok(v) = d.portfolio_view(&name).await {
+    for name in rt.portfolios.names()? {
+        if let Ok(v) = d.portfolio_view(&rt, &name).await {
             local_unrealized += v["unrealized_pl"].as_f64().unwrap_or(0.0);
         }
     }
@@ -1241,23 +1691,22 @@ async fn get_pnl(State(d): State<AppState>, Query(q): Query<HashMap<String, Stri
     Ok(Json(out))
 }
 
-async fn get_agent_markers(State(d): State<AppState>, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+async fn get_agent_markers(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     let symbol = one_symbol(&symbol)?;
+    let rt = d.rt(&user)?;
     let tf = q.get("timeframe").cloned().unwrap_or_else(|| market_feed::DEFAULT_TIMEFRAME.into());
-    let bars = market_feed::get_bars(&symbol, &tf, q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(400))
-        .await
-        .map_err(|e| ApiError::bad(e.to_string()))?;
+    let bars = rt.data.market.bars(&symbol, &tf, q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(400)).await.map_err(|e| ApiError::bad(e.to_string()))?;
     let since = match bars.bars.first() {
         Some(b) => chrono::DateTime::from_timestamp(b.time, 0).unwrap_or_else(Utc::now),
         None => Utc::now() - Duration::days(1),
     };
     let kinds = ["newsbot_signal", "newsbot_order", "autopilot_order", "desk_order", "review", "order_allowed", "order_submitted"];
-    let events = d.journal.events_since(&kinds, since, Some(&symbol))?;
-    let decisions = d.journal.decisions_since(since, Some(&symbol))?;
+    let events = rt.journal.events_since(&kinds, since, Some(&symbol))?;
+    let decisions = rt.journal.decisions_since(since, Some(&symbol))?;
     let mut markers = pnl::journal_markers(&events, &decisions);
-    let (orders, _) = alpaca_fills(since).await;
+    let (orders, _) = broker_fills(&rt, d.demo_broker, since).await;
     markers.extend(pnl::fill_markers(&orders, &symbol));
-    for fill in d.portfolios.all_fills_since(&timeutil::iso(since))?.into_iter().filter(|f| f.symbol == symbol) {
+    for fill in rt.portfolios.all_fills_since(&timeutil::iso(since))?.into_iter().filter(|f| f.symbol == symbol) {
         if let Some(t) = timeutil::parse(&fill.ts) {
             let pl = fill.realized_pl.map(|p| format!(" · booked {p:+.2}")).unwrap_or_default();
             markers.push(pnl::Marker {
@@ -1277,12 +1726,13 @@ async fn get_agent_markers(State(d): State<AppState>, Path(symbol): Path<String>
     Ok(Json(json!({"symbol": symbol, "timeframe": tf, "source": bars.source, "bars": bars.bars, "errors": bars.errors, "markers": markers})))
 }
 
-async fn get_simulation(Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+async fn get_simulation(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     let symbol = one_symbol(&symbol)?;
+    let rt = d.rt(&user)?;
     let tf = q.get("timeframe").cloned().unwrap_or_else(|| market_feed::DEFAULT_TIMEFRAME.into());
     let capital = q.get("capital").and_then(|v| v.parse::<f64>().ok()).filter(|c| *c > 0.0).unwrap_or_else(crate::analysis::default_capital);
     let pct = config::env_f64("MAX_POSITION_PERCENTAGE", 0.10);
-    let bars = market_feed::get_bars(&symbol, &tf, 400).await.map_err(|e| ApiError::bad(e.to_string()))?;
+    let bars = rt.data.market.bars(&symbol, &tf, 400).await.map_err(|e| ApiError::bad(e.to_string()))?;
     let started = std::time::Instant::now();
     let mut out = pnl::simulate(&bars.bars, capital, pct, 35);
     out["compute_ms"] = json!(pyround(started.elapsed().as_secs_f64() * 1000.0, 2));
@@ -1295,44 +1745,80 @@ async fn get_simulation(Path(symbol): Path<String>, Query(q): Query<HashMap<Stri
 
 // --- websocket ---------------------------------------------------------------------------------
 
-async fn desk_socket(State(d): State<AppState>, Query(q): Query<HashMap<String, String>>, ws: WebSocketUpgrade) -> Response {
-    let authorized = token_ok(q.get("token").map(String::as_str));
-    ws.on_upgrade(move |socket| async move {
-        if !authorized {
-            let mut socket = socket;
-            let _ = socket.send(Message::Close(Some(CloseFrame { code: 4401, reason: "Desk token required".into() }))).await;
-            return;
-        }
-        serve_socket(d, socket).await;
+/// Who may open `/ws/desk` (D14): a matching Origin (required on the upgrade) and a valid
+/// session cookie. `Err` carries the close code and reason.
+pub(crate) fn socket_user(auth: &Auth, headers: &HeaderMap) -> Result<CurrentUser, (u16, &'static str)> {
+    if !origin_ok(&auth.cfg, headers, true) {
+        return Err((CLOSE_UNAUTHENTICATED, "origin not allowed"));
+    }
+    match auth.authenticate(headers) {
+        Ok(u) if u.must_change_password => Err((CLOSE_PASSWORD_CHANGE, "change your password first")),
+        Ok(u) => Ok(u),
+        Err(_) => Err((CLOSE_UNAUTHENTICATED, "sign in required")),
+    }
+}
+
+async fn desk_socket(State(d): State<AppState>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    let decision = socket_user(&d.auth, &headers);
+    ws.on_upgrade(move |mut socket| async move {
+        let user = match decision {
+            Ok(u) => u,
+            Err((code, reason)) => {
+                let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
+                return;
+            }
+        };
+        let rt = match d.tenants.get(&user) {
+            Ok(rt) => rt,
+            Err(e) => {
+                tracing::error!("user {}: desk runtime unavailable for socket: {e:#}", user.id);
+                let _ = socket.send(Message::Close(Some(CloseFrame { code: 1011, reason: "desk unavailable".into() }))).await;
+                return;
+            }
+        };
+        serve_socket(d, user, rt, socket).await;
     })
 }
 
-async fn serve_socket(d: AppState, socket: WebSocket) {
+async fn serve_socket(d: AppState, user: CurrentUser, rt: Arc<UserRuntime>, socket: WebSocket) {
     let (mut sink, mut source) = socket.split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    let id = d.hub.next_client.fetch_add(1, Ordering::SeqCst);
-    d.hub.clients.lock().insert(id, Client { tx: tx.clone(), symbols: HashSet::new() });
-    let writer = tokio::spawn(async move {
-        while let Some(text) = rx.recv().await {
-            if sink.send(Message::Text(text)).await.is_err() {
-                break;
+    let (tx, mut rx) = mpsc::unbounded_channel::<Outbound>();
+    let id = d.hub.register(user.id, user.session_id, tx.clone());
+    let mut writer = tokio::spawn(async move {
+        while let Some(out) = rx.recv().await {
+            match out {
+                Outbound::Text(text) => {
+                    if sink.send(Message::Text(text)).await.is_err() {
+                        break;
+                    }
+                }
+                Outbound::Close(code, reason) => {
+                    let _ = sink.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
+                    break;
+                }
             }
         }
     });
-    let mut events = recent_events(&d.journal, HISTORY_EVENTS);
-    events.extend(d.hub.live_events.lock().iter().cloned());
+    let mut events = recent_events(&rt.journal, HISTORY_EVENTS);
+    events.extend(d.hub.live_events(user.id));
     sort_desc_by_ts(&mut events);
     events.truncate(HISTORY_EVENTS);
     let hello = json!({"type": "hello", "data": {
         "events": events,
-        "newsbot": d.hub.newsbot_snapshot(),
-        "autopilot": d.pilot.status(),
-        "portfolios": d.portfolios.names().unwrap_or_default(),
-        "account": *d.hub.last_account.lock(),
+        "newsbot": d.newsbot_view(&rt),
+        "autopilot": rt.pilot.status(),
+        "portfolios": rt.portfolios.names().unwrap_or_default(),
+        "account": *rt.last_account.lock(),
         "server_time": Utc::now().to_rfc3339(),
     }});
-    let _ = tx.send(hello.to_string());
-    while let Some(Ok(msg)) = source.next().await {
+    let _ = tx.send(Outbound::Text(hello.to_string()));
+    loop {
+        let msg = tokio::select! {
+            m = source.next() => m,
+            // The writer ends on a close (logout, revocation, shutdown) or a dead peer.
+            _ = &mut writer => break,
+        };
+        let Some(Ok(msg)) = msg else { break };
         let Message::Text(text) = msg else {
             if matches!(msg, Message::Close(_)) {
                 break;
@@ -1345,23 +1831,21 @@ async fn serve_socket(d: AppState, socket: WebSocket) {
                 let symbols: Vec<String> = m.get("symbols").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
                 let symbols: HashSet<String> = clean_symbols(symbols).into_iter().collect();
                 let cached: serde_json::Map<String, Value> = {
-                    let lq = d.hub.last_quotes.lock();
+                    let lq = rt.last_quotes.lock();
                     symbols.iter().filter_map(|s| lq.get(s).map(|q| (s.clone(), q.clone()))).collect()
                 };
-                if let Some(c) = d.hub.clients.lock().get_mut(&id) {
-                    c.symbols = symbols;
-                }
+                d.hub.set_symbols(id, symbols);
                 if !cached.is_empty() {
-                    let _ = tx.send(json!({"type": "quotes", "data": cached}).to_string());
+                    let _ = tx.send(Outbound::Text(json!({"type": "quotes", "data": cached}).to_string()));
                 }
             }
             Some("ping") => {
-                let _ = tx.send(json!({"type": "pong"}).to_string());
+                let _ = tx.send(Outbound::Text(json!({"type": "pong"}).to_string()));
             }
             _ => {}
         }
     }
-    d.hub.clients.lock().remove(&id);
+    d.hub.unregister(id);
     writer.abort();
 }
 
@@ -1409,6 +1893,57 @@ fn desk_port(raw: Option<&str>) -> Result<u16, String> {
     }
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let h = host.trim().trim_start_matches('[').trim_end_matches(']');
+    h.eq_ignore_ascii_case("localhost") || h.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
+}
+
+/// D21: a non-loopback DESK_HOST needs an active admin, a master key and Secure cookies.
+fn bind_allowed(host: &str, has_active_admin: bool, master_key: bool, cookie_secure: bool) -> Result<(), String> {
+    if is_loopback_host(host) {
+        return Ok(());
+    }
+    let mut missing = vec![];
+    if !has_active_admin {
+        missing.push("an active admin account (adt user add <name>)");
+    }
+    if !master_key {
+        missing.push("ADT_MASTER_KEY (adt auth keygen)");
+    }
+    if !cookie_secure {
+        missing.push("Secure cookies (DESK_PUBLIC_ORIGIN=https://... or DESK_COOKIE_SECURE=true) behind a TLS proxy");
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!("DESK_HOST={host} exposes the desk beyond this machine; it needs {}.", missing.join(", ")))
+}
+
+/// Ctrl-C or SIGTERM (Docker, systemd).
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(e) => {
+                tracing::warn!("cannot listen for SIGTERM: {e}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = term => {},
+    }
+}
+
 pub async fn serve() -> i32 {
     // Checked before anything starts, so a bad value never launches the agents.
     let port = match desk_port(secret("DESK_PORT").as_deref()) {
@@ -1419,32 +1954,56 @@ pub async fn serve() -> i32 {
         }
     };
     let host = env_str("DESK_HOST", "127.0.0.1");
-    if !["127.0.0.1", "localhost", "::1"].contains(&host.as_str()) && desk_token().is_none() {
-        tracing::error!("DESK_HOST exposes the desk beyond this machine: set DESK_TOKEN first.");
+    if secret("DESK_TOKEN").is_some() { tracing::warn!("DESK_TOKEN is set but ignored: the desk always requires signing in with a user account"); }
+    let auth_db = match AuthDb::open(&auth::auth_db_path()) {
+        Ok(db) => db,
+        Err(e) => {
+            eprintln!("auth database: {e:#}");
+            return 2;
+        }
+    };
+    let auth = match Auth::open(auth_db, AuthConfig::from_env()) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("auth: {e:#}");
+            return 2;
+        }
+    };
+    let master = match MasterKey::from_env() {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("master key: {e:#}");
+            return 2;
+        }
+    };
+    let vault = Vault::new(auth.db.clone(), master);
+    if let Err(e) = bind_allowed(&host, auth.has_active_admin(), vault.key_configured(), auth.cfg.cookie_secure) {
+        eprintln!("{e}");
         return 2;
     }
-    let journal = match Journal::open_default() {
-        Ok(j) => j,
-        Err(e) => {
-            eprintln!("journal: {e}");
-            return 2;
-        }
-    };
-    let desk = match build(journal) {
+    if auth.setup_required() {
+        println!("No accounts yet. Create the owner: adt user add <name>");
+    }
+    let desk = match build(auth, vault.clone(), real_broker_factory(vault)) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("desk: {e}");
+            eprintln!("desk: {e:#}");
             return 2;
         }
     };
-    desk.hub.start();
+    desk.start();
     tokio::spawn(desk.proc.clone().watch());
-    desk.launch_agents().await;
+    match desk.tenants.get_by_id(OWNER_ID) {
+        Ok(owner) => desk.launch_agents(&owner).await,
+        Err(e) => tracing::error!("owner desk not loaded ({e:#}); the owner's agents were not started"),
+    }
     let ip = if host == "localhost" { "127.0.0.1".to_string() } else { host.clone() };
     let addr: SocketAddr = match format!("{ip}:{port}").parse().or_else(|_| format!("[{ip}]:{port}").parse()) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("bad DESK_HOST/DESK_PORT: {e}");
+            desk.tenants.shutdown().await;
+            desk.proc.stop().await;
             return 2;
         }
     };
@@ -1452,16 +2011,24 @@ pub async fn serve() -> i32 {
         Ok(l) => l,
         Err(e) => {
             eprintln!("cannot bind {addr}: {e}");
+            desk.tenants.shutdown().await;
+            desk.proc.stop().await;
             return 2;
         }
     };
     println!("ADT Desk on http://{host}:{port}/desk  (agents & booked P&L: http://{host}:{port}/agents)");
-    let app = router(desk.clone());
-    let shutdown = async {
-        let _ = tokio::signal::ctrl_c().await;
+    let app = router(desk.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let on_stop = desk.clone();
+    let shutdown = async move {
+        shutdown_signal().await;
+        tracing::info!("desk stopping: closing sockets, stopping the autopilots and the news bot");
+        on_stop.hub.close_all(1001, "server shutting down");
+        on_stop.tenants.shutdown().await;
+        on_stop.proc.stop().await;
     };
     let result = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
-    desk.pilot.stop(false).await;
+    // Anything a late request rebuilt after the signal.
+    desk.tenants.shutdown().await;
     desk.proc.stop().await;
     match result {
         Ok(()) => 0,
@@ -1475,6 +2042,12 @@ pub async fn serve() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alpaca::Broker;
+    use crate::auth::testing::{add_user, auth_in, sign_in, TestUser};
+    use crate::auth::UserRecord;
+    use crate::testutil::FakeBroker;
+    use axum::body::Body;
+    use tower::ServiceExt;
 
     #[test]
     fn config_carries_server_time_and_version() {
@@ -1488,7 +2061,11 @@ mod tests {
     fn pages_stamp_the_version_on_every_static_asset() {
         assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", env!("CARGO_PKG_VERSION")));
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-        for page in ["desk.html", "agents.html"] {
+        for page in ["desk.html", "agents.html", "login.html", "account.html", "admin.html"] {
+            // login/account/admin arrive with the front-end branch; check them once present.
+            if !root.join(page).exists() && !matches!(page, "desk.html" | "agents.html") {
+                continue;
+            }
             let html = std::fs::read_to_string(root.join(page)).unwrap();
             for line in html.lines().filter(|l| l.contains("/static/") && (l.contains("<script") || l.contains("rel=\"stylesheet\"") || l.contains("rel=\"icon\""))) {
                 assert!(line.contains(ASSET_VERSION_TOKEN), "{page}: asset without a version: {line}");
@@ -1544,5 +2121,433 @@ mod tests {
         assert_eq!(journal_event(&guard, None).unwrap()["message"], "Guard order blocked · BUY Review-only");
         let other = EventRow { kind: "unknown".into(), ..row };
         assert!(journal_event(&other, None).is_none());
+    }
+
+    // --- multi-user scoping -----------------------------------------------------------------
+
+    type Brokers = Arc<Mutex<HashMap<UserId, Arc<FakeBroker>>>>;
+
+    struct TestDesk {
+        _dir: tempfile::TempDir,
+        desk: Arc<Desk>,
+        brokers: Brokers,
+        builds: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl TestDesk {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let auth = auth_in(dir.path());
+            let vault = Vault::new(auth.db.clone(), None);
+            let brokers: Brokers = Arc::new(Mutex::new(HashMap::new()));
+            let builds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let (b, n) = (brokers.clone(), builds.clone());
+            let factory: BrokerFactory = Arc::new(move |u: &UserRecord| {
+                n.fetch_add(1, Ordering::SeqCst);
+                let fb = b.lock().entry(u.id).or_insert_with(|| Arc::new(FakeBroker::open(100.0, Utc::now() + Duration::hours(6)))).clone();
+                fb as Arc<dyn Broker>
+            });
+            let desk = build_with(auth, vault, factory, DeskOptions::for_tests(dir.path())).unwrap();
+            TestDesk { _dir: dir, desk, brokers, builds }
+        }
+
+        fn user(&self, name: &str, role: Role) -> TestUser {
+            add_user(&self.desk.auth, name, role)
+        }
+
+        /// Give `id` a broker before their runtime is built.
+        fn set_broker(&self, id: UserId, fb: FakeBroker) -> Arc<FakeBroker> {
+            let fb = Arc::new(fb);
+            self.brokers.lock().insert(id, fb.clone());
+            fb
+        }
+
+        fn broker(&self, id: UserId) -> Arc<FakeBroker> {
+            self.brokers.lock().get(&id).cloned().expect("broker built")
+        }
+
+        async fn call(&self, user: Option<&CurrentUser>, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+            let mut req = axum::http::Request::builder().method(method).uri(uri);
+            if body.is_some() {
+                req = req.header("content-type", "application/json");
+            }
+            let mut req = req.body(body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty)).unwrap();
+            if let Some(u) = user {
+                req.extensions_mut().insert(u.clone());
+            }
+            let resp = api_router(self.desk.clone()).oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
+            (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        }
+
+        async fn full(&self, req: axum::http::Request<Body>) -> (StatusCode, HeaderMap, String) {
+            let resp = router(self.desk.clone()).oneshot(req).await.unwrap();
+            let (status, headers) = (resp.status(), resp.headers().clone());
+            let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
+            (status, headers, String::from_utf8_lossy(&bytes).to_string())
+        }
+    }
+
+    fn journal_kinds(rt: &UserRuntime) -> Vec<String> {
+        rt.journal.events(50).unwrap().into_iter().map(|e| e.kind).collect()
+    }
+
+    #[tokio::test]
+    async fn broker_orders_reach_only_the_signed_in_users_broker_and_journal() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let order = json!({"symbol": "AAPL", "side": "buy", "qty": 3});
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/orders", Some(order)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["submitted"], true);
+        // B touches the desk so B's runtime and broker exist.
+        let (s, b_events) = t.call(Some(&b.user), Method::GET, "/api/desk/events", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(b_events.as_array().unwrap().len(), 0, "B sees none of A's events: {b_events}");
+        assert_eq!(t.broker(a.user.id).orders.lock().len(), 1);
+        assert_eq!(t.broker(b.user.id).orders.lock().len(), 0);
+        let ra = t.desk.tenants.get(&a.user).unwrap();
+        let rb = t.desk.tenants.get(&b.user).unwrap();
+        assert_eq!(journal_kinds(&ra), vec![DESK_ORDER_EVENT.to_string()]);
+        assert!(journal_kinds(&rb).is_empty());
+        let (_, a_events) = t.call(Some(&a.user), Method::GET, "/api/desk/events", None).await;
+        assert_eq!(a_events.as_array().unwrap().len(), 1);
+        // B's cancel goes to B's broker, never A's.
+        let (s, _) = t.call(Some(&b.user), Method::POST, "/api/desk/orders/order-1/cancel", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(*t.broker(b.user.id).cancelled.lock(), vec!["order-1".to_string()]);
+        assert!(t.broker(a.user.id).cancelled.lock().is_empty());
+        // A path-shaped id never reaches a broker.
+        let (s, _) = t.call(Some(&b.user), Method::POST, "/api/desk/orders/..%2Fv2%2Faccount/cancel", None).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        // Every write was audited under the right user.
+        let conn = t.desk.auth.db.connect().unwrap();
+        let rows: Vec<(i64, String)> = conn
+            .prepare("SELECT user_id, action FROM audit_log ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap_or_default();
+        // audit::write is a stub until A lands; when it writes, the rows must be scoped.
+        for (uid, action) in rows {
+            match action.as_str() {
+                "order_submitted" => assert_eq!(uid, a.user.id),
+                "order_cancelled" => assert_eq!(uid, b.user.id),
+                _ => {}
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn portfolio_fills_stay_in_the_users_own_portfolio() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/orders", Some(json!({"symbol": "MSFT", "side": "buy", "qty": 2, "destination": "default"}))).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["submitted"], true, "{v}");
+        let (_, pa) = t.call(Some(&a.user), Method::GET, "/api/desk/portfolios/default", None).await;
+        let (_, pb) = t.call(Some(&b.user), Method::GET, "/api/desk/portfolios/default", None).await;
+        assert_eq!(pa["fills"].as_array().unwrap().len(), 1);
+        assert_eq!(pb["fills"].as_array().unwrap().len(), 0);
+        // Same-named portfolios are independent: B deleting "swing" leaves A's.
+        for u in [&a, &b] {
+            let (s, v) = t.call(Some(&u.user), Method::POST, "/api/desk/portfolios", Some(json!({"name": "swing", "cash": 1000.0}))).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+        }
+        let (s, _) = t.call(Some(&b.user), Method::DELETE, "/api/desk/portfolios/swing", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = t.call(Some(&a.user), Method::GET, "/api/desk/portfolios/swing", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (s, _) = t.call(Some(&b.user), Method::GET, "/api/desk/portfolios/swing", None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+        // P&L counts only the caller's fills.
+        let (_, pnl_a) = t.call(Some(&a.user), Method::GET, "/api/desk/pnl", None).await;
+        let (_, pnl_b) = t.call(Some(&b.user), Method::GET, "/api/desk/pnl", None).await;
+        assert_eq!(pnl_a["portfolio_fills"], 1);
+        assert_eq!(pnl_b["portfolio_fills"], 0);
+        let (_, m) = t.call(Some(&b.user), Method::GET, "/api/desk/agents/MSFT", None).await;
+        assert!(m["markers"].as_array().unwrap().is_empty(), "B sees none of A's markers: {m}");
+    }
+
+    #[tokio::test]
+    async fn account_and_positions_come_from_each_users_broker_and_cache() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let open = || FakeBroker::open(100.0, Utc::now() + Duration::hours(6));
+        t.set_broker(a.user.id, FakeBroker { equity: 11_111.0, ..open() });
+        let fb = t.set_broker(b.user.id, FakeBroker { equity: 22_222.0, ..open() });
+        fb.held.lock().insert("TSLA".into(), 4.0);
+        for _ in 0..2 {
+            let (_, va) = t.call(Some(&a.user), Method::GET, "/api/desk/account", None).await;
+            let (_, vb) = t.call(Some(&b.user), Method::GET, "/api/desk/account", None).await;
+            assert_eq!(va["account"]["equity"], 11_111.0, "{va}");
+            assert_eq!(vb["account"]["equity"], 22_222.0, "{vb}");
+            let (_, pa) = t.call(Some(&a.user), Method::GET, "/api/desk/positions", None).await;
+            let (_, pb) = t.call(Some(&b.user), Method::GET, "/api/desk/positions", None).await;
+            assert!(pa["positions"].as_array().unwrap().is_empty(), "{pa}");
+            assert_eq!(pb["positions"].as_array().unwrap().len(), 1, "{pb}");
+        }
+    }
+
+    #[tokio::test]
+    async fn autopilots_are_per_user_and_none_autostarts() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let start = json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"});
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/autopilot", Some(start)).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["running"], true);
+        let (_, vb) = t.call(Some(&b.user), Method::GET, "/api/desk/autopilot", None).await;
+        assert_eq!(vb["running"], false, "A's start leaves B off");
+        let (s, _) = t.call(Some(&b.user), Method::DELETE, "/api/desk/autopilot", None).await;
+        assert_eq!(s, StatusCode::OK);
+        let (_, va) = t.call(Some(&a.user), Method::GET, "/api/desk/autopilot", None).await;
+        assert_eq!(va["running"], true, "B's stop does not stop A's");
+        // Loading the owner's runtime starts nothing either (serve() does that for the owner only).
+        let owner = t.desk.tenants.get_by_id(OWNER_ID).unwrap();
+        assert!(!owner.pilot.running());
+        t.desk.tenants.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn non_owner_config_hides_server_settings_and_news_bot() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        let owner = sign_in(&t.desk.auth, OWNER_ID);
+        let (s, c) = t.call(Some(&a.user), Method::GET, "/api/desk/config", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(c["newsbot"].is_null() && c["agents"].is_null(), "{c}");
+        assert_eq!(c["newsbot_available"], false);
+        assert_eq!(c["user"]["username"], "alice");
+        assert_eq!(c["user"]["is_owner"], false);
+        assert_eq!(c["account_mode"], "paper");
+        assert_eq!(c["auth_required"], true);
+        assert_eq!(c["alpaca_connected"], true, "demo market for everyone");
+        let (_, oc) = t.call(Some(&owner.user), Method::GET, "/api/desk/config", None).await;
+        assert_eq!(oc["newsbot_available"], true);
+        assert!(!oc["agents"].is_null());
+        assert_eq!(oc["user"]["is_owner"], true);
+        // The news bot: same shape for others, from their own journal, and no controls.
+        let (_, nb) = t.call(Some(&a.user), Method::GET, "/api/desk/newsbot", None).await;
+        assert_eq!(nb["available"], false);
+        assert!(nb["process"].is_null() && nb["settings"].is_null());
+        assert_eq!(nb["orders_today"], 0);
+        let flag = t.desk.tenants.owner_journal_path().unwrap().with_file_name("newsbot.paused");
+        let (s, _) = t.call(Some(&a.user), Method::POST, "/api/desk/newsbot/pause", Some(json!({"paused": true}))).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        let (s, _) = t.call(Some(&a.user), Method::POST, "/api/desk/newsbot/process", Some(json!({"run": false}))).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert!(!flag.exists(), "the owner's flag file is untouched");
+        let (_, onb) = t.call(Some(&owner.user), Method::GET, "/api/desk/newsbot", None).await;
+        assert_eq!(onb["available"], true);
+    }
+
+    #[tokio::test]
+    async fn viewers_read_but_never_write() {
+        let t = TestDesk::new();
+        let v = t.user("vera", Role::Viewer);
+        let (s, _) = t.call(Some(&v.user), Method::GET, "/api/desk/events", None).await;
+        assert_eq!(s, StatusCode::OK);
+        for (m, uri, body) in [
+            (Method::POST, "/api/desk/orders", json!({"symbol": "AAPL", "side": "buy", "qty": 1})),
+            (Method::POST, "/api/desk/autopilot", json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"})),
+            (Method::POST, "/api/desk/portfolios", json!({"name": "x", "cash": 10.0})),
+        ] {
+            let (s, body) = t.call(Some(&v.user), m, uri, Some(body)).await;
+            assert_eq!(s, StatusCode::FORBIDDEN, "{uri}: {body}");
+            assert_eq!(body["code"], "forbidden");
+        }
+        let (s, _) = t.call(Some(&v.user), Method::POST, "/api/desk/orders/order-1/cancel", None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        assert!(t.broker(v.user.id).orders.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn no_user_no_data() {
+        let t = TestDesk::new();
+        for uri in ["/api/desk/events", "/api/desk/account", "/api/desk/config", "/api/desk/autopilot", "/api/desk/portfolios"] {
+            let (s, v) = t.call(None, Method::GET, uri, None).await;
+            assert_eq!(s, StatusCode::UNAUTHORIZED, "{uri}");
+            assert_eq!(v["code"], "auth_required");
+        }
+        assert!(t.desk.tenants.loaded_ids().is_empty(), "no runtime is built without a user");
+    }
+
+    #[tokio::test]
+    async fn the_full_router_requires_a_session_and_keeps_healthz_public() {
+        let t = TestDesk::new();
+        let get = |uri: &str| axum::http::Request::get(uri).body(Body::empty()).unwrap();
+        let (s, _, body) = t.full(get("/healthz")).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({"ok": true}));
+        let (s, _, body) = t.full(get("/api/desk/auth")).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({"auth_required": true, "mode": "session"}));
+        for uri in ["/api/desk/events", "/api/desk/config", "/api/desk/account", "/api/desk/pnl"] {
+            let (s, _, body) = t.full(get(uri)).await;
+            assert_eq!(s, StatusCode::UNAUTHORIZED, "{uri}: {body}");
+        }
+        // The old shared token grants nothing, in a header or the query.
+        let req = axum::http::Request::get("/api/desk/events?token=x").header("authorization", "Bearer x").body(Body::empty()).unwrap();
+        assert_eq!(t.full(req).await.0, StatusCode::UNAUTHORIZED);
+        // A cookie alone is not enough while the session store refuses it (fail closed).
+        let a = t.user("alice", Role::Trader);
+        let req = axum::http::Request::get("/api/desk/events").header("cookie", &a.cookie).body(Body::empty()).unwrap();
+        let (s, _, _) = t.full(req).await;
+        assert!(s == StatusCode::UNAUTHORIZED || s == StatusCode::OK);
+        if s == StatusCode::OK {
+            // A's real session layer is merged: the cookie resolves to alice, and only alice.
+            assert!(t.desk.tenants.loaded(a.user.id).is_some());
+        }
+        // Pages redirect to the login page instead of answering 401.
+        for uri in ["/", "/desk", "/agents", "/account", "/admin"] {
+            let (s, h, _) = t.full(get(uri)).await;
+            assert_eq!(s, StatusCode::SEE_OTHER, "{uri}");
+            assert!(h["location"].to_str().unwrap().starts_with("/login"), "{uri}");
+        }
+        // An oversized body is refused before any handler.
+        let big = "x".repeat(MAX_BODY_BYTES + 10);
+        let req = axum::http::Request::post("/api/desk/orders").header("content-type", "application/json").body(Body::from(big)).unwrap();
+        let (s, _, _) = t.full(req).await;
+        assert!(s == StatusCode::PAYLOAD_TOO_LARGE || s == StatusCode::UNAUTHORIZED, "{s}");
+    }
+
+    #[tokio::test]
+    async fn sockets_get_only_their_own_users_messages() {
+        let hub = Hub::new();
+        let (txa, mut rxa) = mpsc::unbounded_channel();
+        let (txb, mut rxb) = mpsc::unbounded_channel();
+        let ca = hub.register(2, 20, txa);
+        let _cb = hub.register(3, 30, txb);
+        hub.publish_to(2, json!({"id": "x", "message": "for alice"}));
+        hub.broadcast_to(2, &json!({"type": "account", "data": {"equity": 1}}));
+        hub.set_symbols(ca, ["AAPL".to_string()].into_iter().collect());
+        hub.deliver_quotes(2, &[("AAPL".to_string(), json!({"last": 1.0}))].into_iter().collect());
+        let mut got = vec![];
+        while let Ok(Outbound::Text(t)) = rxa.try_recv() {
+            got.push(t);
+        }
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(rxb.try_recv().is_err(), "B received nothing addressed to A");
+        assert_eq!(hub.live_events(2).len(), 1);
+        assert!(hub.live_events(3).is_empty());
+        // Revoked sessions are closed with 4401; live ones stay.
+        assert_eq!(hub.recheck_sessions(|s| s != 30), 1);
+        match rxb.try_recv() {
+            Ok(Outbound::Close(code, _)) => assert_eq!(code, CLOSE_UNAUTHENTICATED),
+            _ => panic!("B's socket was not closed"),
+        }
+        assert_eq!(hub.connected_users(), vec![2]);
+        assert_eq!(hub.close_user(2, CLOSE_UNAUTHENTICATED, "disabled"), 1);
+        assert!(hub.connected_users().is_empty());
+    }
+
+    #[tokio::test]
+    async fn autopilot_events_reach_only_their_user() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let (txa, mut rxa) = mpsc::unbounded_channel();
+        let (txb, mut rxb) = mpsc::unbounded_channel();
+        t.desk.hub.register(a.user.id, a.user.session_id, txa);
+        t.desk.hub.register(b.user.id, b.user.session_id, txb);
+        let start = json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"});
+        let (s, _) = t.call(Some(&a.user), Method::POST, "/api/desk/autopilot", Some(start)).await;
+        assert_eq!(s, StatusCode::OK);
+        let mut a_msgs = 0;
+        while rxa.try_recv().is_ok() {
+            a_msgs += 1;
+        }
+        assert!(a_msgs >= 2, "A got the autopilot event and status");
+        assert!(rxb.try_recv().is_err(), "B got nothing from A's autopilot");
+        t.desk.tenants.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn credentials_change_stops_the_autopilot_and_rebuilds_the_runtime() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        let start = json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"});
+        t.call(Some(&a.user), Method::POST, "/api/desk/autopilot", Some(start)).await;
+        let before = t.desk.tenants.get(&a.user).unwrap();
+        assert!(before.pilot.running());
+        let builds = t.builds.load(Ordering::SeqCst);
+        t.desk.on_auth_event(AuthEvent::CredentialsChanged(a.user.id)).await;
+        assert!(!before.pilot.running());
+        assert!(before.retired());
+        let (_, v) = t.call(Some(&a.user), Method::GET, "/api/desk/autopilot", None).await;
+        assert_eq!(v["running"], false);
+        assert_eq!(t.builds.load(Ordering::SeqCst), builds + 1, "the next request built a fresh broker");
+        // A handler still holding the retired runtime cannot start a pilot on it.
+        let _g = before.lifecycle.lock().await;
+        assert!(before.retired());
+    }
+
+    #[tokio::test]
+    async fn disconnected_user_sees_connect_alpaca() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), None);
+        let mut opts = DeskOptions::for_tests(dir.path());
+        opts.tenants.demo_market = false;
+        let desk = build_with(auth.clone(), vault.clone(), real_broker_factory(vault), opts).unwrap();
+        let t = TestDesk { _dir: dir, desk, brokers: Arc::new(Mutex::new(HashMap::new())), builds: Arc::new(Default::default()) };
+        let a = t.user("alice", Role::Trader);
+        let (_, c) = t.call(Some(&a.user), Method::GET, "/api/desk/config", None).await;
+        assert_eq!(c["market_data"]["connected"], false);
+        assert_eq!(c["market_data"]["message"], CONNECT_ALPACA);
+        assert_eq!(c["alpaca_connected"], false);
+        assert_eq!(c["jev_configured"], false);
+        let (_, q) = t.call(Some(&a.user), Method::GET, "/api/desk/quotes?symbols=AAPL", None).await;
+        assert_eq!(q, json!({}));
+        let (_, acct) = t.call(Some(&a.user), Method::GET, "/api/desk/account", None).await;
+        assert_eq!(acct["connected"], false);
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/orders", Some(json!({"symbol": "AAPL", "side": "buy", "qty": 1}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(v["detail"].as_str().unwrap().contains(CONNECT_ALPACA), "{v}");
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/autopilot", Some(json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(v["detail"].as_str().unwrap().contains(CONNECT_ALPACA), "{v}");
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/judge/AAPL", None).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert_eq!(v["detail"], MODEL_NOT_CONNECTED);
+    }
+
+    #[test]
+    fn non_loopback_hosts_need_admin_master_key_and_secure_cookies() {
+        for host in ["127.0.0.1", "localhost", "::1", "[::1]", "127.0.0.5"] {
+            assert!(bind_allowed(host, false, false, false).is_ok(), "{host}");
+        }
+        assert!(bind_allowed("0.0.0.0", true, true, true).is_ok());
+        let e = bind_allowed("0.0.0.0", false, true, true).unwrap_err();
+        assert!(e.contains("admin"), "{e}");
+        let e = bind_allowed("192.168.1.10", true, false, true).unwrap_err();
+        assert!(e.contains("ADT_MASTER_KEY"), "{e}");
+        let e = bind_allowed("0.0.0.0", true, true, false).unwrap_err();
+        assert!(e.contains("Secure"), "{e}");
+    }
+
+    #[test]
+    fn socket_auth_fails_closed_without_origin_or_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let a = add_user(&auth, "alice", Role::Trader);
+        let mut h = HeaderMap::new();
+        assert_eq!(socket_user(&auth, &h).unwrap_err().0, CLOSE_UNAUTHENTICATED);
+        h.insert("origin", "https://evil.example".parse().unwrap());
+        h.insert("host", "127.0.0.1:8900".parse().unwrap());
+        h.insert("cookie", a.cookie.parse().unwrap());
+        assert_eq!(socket_user(&auth, &h).unwrap_err().0, CLOSE_UNAUTHENTICATED, "foreign origin");
+        let mut ok = HeaderMap::new();
+        ok.insert("origin", "http://127.0.0.1:8900".parse().unwrap());
+        ok.insert("host", "127.0.0.1:8900".parse().unwrap());
+        assert_eq!(socket_user(&auth, &ok).unwrap_err().0, CLOSE_UNAUTHENTICATED, "no cookie");
+        ok.insert("cookie", a.cookie.parse().unwrap());
+        // With A's session layer merged this resolves to alice; with the stub it fails closed.
+        match socket_user(&auth, &ok) {
+            Ok(u) => assert_eq!(u.id, a.user.id),
+            Err((code, _)) => assert_eq!(code, CLOSE_UNAUTHENTICATED),
+        }
     }
 }

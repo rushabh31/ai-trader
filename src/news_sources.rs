@@ -10,6 +10,7 @@ use serde::{Serialize, Serializer};
 use serde_json::Value;
 use std::sync::OnceLock;
 
+use crate::alpaca::AlpacaKeys;
 use crate::config::secret;
 use crate::http::{self, alpaca_configured, alpaca_data_url, send_json};
 
@@ -119,9 +120,24 @@ pub fn normalize_alpaca(item: &Value) -> Article {
 
 /// Recent Alpaca news for `symbol`, newest first. Errors on HTTP failure so callers can fall back.
 pub async fn get_alpaca_news(symbol: &str, since: Option<DateTime<Utc>>, limit: i64) -> Result<Vec<Article>> {
+    alpaca_news(None, symbol, since, limit).await
+}
+
+/// `get_alpaca_news` with one user's Alpaca keys (never the env keys).
+pub async fn get_alpaca_news_with(keys: &AlpacaKeys, symbol: &str, since: Option<DateTime<Utc>>, limit: i64) -> Result<Vec<Article>> {
+    alpaca_news(Some(keys), symbol, since, limit).await
+}
+
+/// None = the env keys (only the two public functions above choose).
+async fn alpaca_news(keys: Option<&AlpacaKeys>, symbol: &str, since: Option<DateTime<Utc>>, limit: i64) -> Result<Vec<Article>> {
     let since = since.unwrap_or_else(|| Utc::now() - Duration::hours(LOOKBACK_HOURS));
     let start = since.format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    let req = http::alpaca(Method::GET, &alpaca_data_url(ALPACA_NEWS_PATH)).query(&[
+    let url = alpaca_data_url(ALPACA_NEWS_PATH);
+    let base = match keys {
+        Some(k) => http::alpaca_with(k, Method::GET, &url),
+        None => http::alpaca(Method::GET, &url),
+    };
+    let req = base.query(&[
         ("symbols", symbol.to_string()),
         ("start", start.clone()),
         ("limit", limit.min(ALPACA_MAX_LIMIT).to_string()),
@@ -146,13 +162,18 @@ pub async fn get_newsapi_articles(symbol: &str) -> Vec<Article> {
         tracing::info!("NEWS_API_KEY is not set; skipping NewsAPI");
         return vec![];
     };
+    get_newsapi_articles_with(&key, symbol).await
+}
+
+/// `get_newsapi_articles` with an explicit API key (a user's own `newsapi/default` connection).
+pub async fn get_newsapi_articles_with(key: &str, symbol: &str) -> Vec<Article> {
     let since = (Utc::now() - Duration::hours(LOOKBACK_HOURS)).format("%Y-%m-%dT%H:%M:%S").to_string();
     let req = http::client().get("https://newsapi.org/v2/everything").query(&[
         ("q", symbol),
         ("from", since.as_str()),
         ("sortBy", "publishedAt"),
         ("language", "en"),
-        ("apiKey", key.as_str()),
+        ("apiKey", key),
     ]);
     match send_json(req).await {
         Ok(data) => data

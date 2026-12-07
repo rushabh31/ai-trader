@@ -194,15 +194,42 @@ fn retryable(err: &anyhow::Error) -> bool {
 /// One System One call. Returns the decoded response body.
 pub async fn system_one(state: &Value) -> Result<Value> {
     let key = secret("TYPESAFE_API_KEY").ok_or_else(|| anyhow!("TYPESAFE_API_KEY is not set"))?;
-    let body = json!({"state": state, "model": model(), "questions": questions()});
-    let url = format!("{}/v1/systemone", base_url());
+    system_one_on(http::client(), &key, &base_url(), &model(), state).await
+}
+
+/// A client that never follows redirects, for a model base URL a user supplied: a redirect
+/// must not carry their key to another host. (Same policy as workstream B's
+/// `http::probe_client`; the two can be merged when both branches land.)
+fn user_endpoint_client() -> &'static reqwest::Client {
+    static C: OnceLock<reqwest::Client> = OnceLock::new();
+    C.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(10))
+            .connect_timeout(Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
+            .tcp_nodelay(true)
+            .user_agent(concat!("adt/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("HTTP client for user model endpoints")
+    })
+}
+
+/// `system_one` with explicit credentials (a user's own `model/default` connection), on a
+/// client that does not follow redirects. `base_url` has no trailing slash.
+pub async fn system_one_with(key: &str, base_url: &str, model: &str, state: &Value) -> Result<Value> {
+    system_one_on(user_endpoint_client(), key, base_url, model, state).await
+}
+
+async fn system_one_on(client: &reqwest::Client, key: &str, base_url: &str, model: &str, state: &Value) -> Result<Value> {
+    let body = json!({"state": state, "model": model, "questions": questions()});
+    let url = format!("{base_url}/v1/systemone");
     let ua = "typesafe-sdk/0.7.2";
     let mut attempt = 0;
     loop {
-        let mut req = http::client()
+        let mut req = client
             .post(&url)
             .timeout(REQUEST_TIMEOUT)
-            .bearer_auth(&key)
+            .bearer_auth(key)
             .header("Accept", "application/json")
             .header("User-Agent", ua)
             .header("X-TypeSafe-SDK", ua)
@@ -282,6 +309,40 @@ pub async fn judge_headline(symbol: &str, a: &Article) -> Option<Judgment> {
         }
         Err(e) => {
             tracing::warn!("Jev judgment failed for {symbol} article {:?}: {e}", a.title);
+            None
+        }
+    }
+}
+
+/// A judgment cache owned by one client. A user's own model endpoint must never read or
+/// write the process-wide cache above, or one user's endpoint could plant judgments that
+/// another user's (or the owner's) agents act on.
+pub struct JudgmentCache(Mutex<Lru>);
+
+impl JudgmentCache {
+    pub fn new(max: usize) -> Self {
+        JudgmentCache(Mutex::new(Lru { map: HashMap::new(), order: VecDeque::new(), max: max.max(1) }))
+    }
+}
+
+/// `judge_headline` with explicit credentials and the caller's own cache. None if the call fails.
+pub async fn judge_headline_with(key: &str, base_url: &str, model: &str, cache: &JudgmentCache, symbol: &str, a: &Article) -> Option<Judgment> {
+    let ck = cache_key(symbol, a);
+    if let Some(hit) = cache.0.lock().get(&ck) {
+        return Some(hit);
+    }
+    let result = match system_one_with(key, base_url, model, &article_state(symbol, a)).await {
+        Ok(resp) => parse_judgment(a, &resp),
+        Err(e) => Err(e),
+    };
+    match result {
+        Ok(j) => {
+            cache.0.lock().put(ck, j.clone());
+            Some(j)
+        }
+        Err(e) => {
+            // The error may echo the request; log the HTTP status only.
+            tracing::warn!("Model judgment (user key) failed for {symbol}: HTTP {:?}", http::status_of(&e));
             None
         }
     }

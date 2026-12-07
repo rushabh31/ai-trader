@@ -1,7 +1,7 @@
 //! Trade journal: every order review, guard decision, agent signal and trading decision.
 //!
-//! Same SQLite schema and timestamp format as the Python version, so both can share
-//! `data/journal.db` (the Python order guard hook keeps writing to it).
+//! Same SQLite schema and timestamp format as the Python version, so journals it wrote
+//! (`data/journal.db`) still open.
 
 use std::path::{Path, PathBuf};
 

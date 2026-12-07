@@ -1,6 +1,6 @@
 //! adt: the AI day trader, as one fast Rust binary.
 //!
-//! Subcommands mirror the old `python -m trader.<module>` commands:
+//! Subcommands (they replace the old `python -m trader.<module>` commands):
 //!   adt status | scan | news | sizing | analysis | journal | portfolios
 //!   adt newsbot run|replay|flatten      adt autopilot run|score|review|check|cron
 //!   adt desk [serve|service]            adt guard   (PreToolUse hook; reads the hook JSON on stdin)
@@ -122,6 +122,21 @@ enum Cmd {
         /// serve (default), or `service` to print a systemd user unit
         #[arg(value_parser = ["serve", "service"], default_value = "serve")]
         action: String,
+    },
+    /// Place ONE market order on the Alpaca PAPER account (refuses a live account)
+    Order {
+        symbol: String,
+        #[arg(long, value_parser = ["buy", "sell"])]
+        side: String,
+        #[arg(long, default_value_t = 1)]
+        qty: i64,
+    },
+    /// Show one Alpaca order's status with the account's cash and equity (read only)
+    OrderStatus { id: String },
+    /// Booked (realized) profit from Alpaca fills, as the /agents page computes it (read only)
+    Pnl {
+        #[arg(long, default_value_t = 1.0)]
+        days: f64,
     },
     /// Order guard hook: reads one PreToolUse event on stdin
     Guard,
@@ -289,6 +304,69 @@ async fn run_news(symbol: String, as_json: bool, sample: bool) -> Result<i32> {
     Ok(0)
 }
 
+/// One market order on the Alpaca paper account. Never touches a live account, whatever the
+/// configuration says, and is journaled like a desk-ticket order (`desk-` order id prefix).
+async fn run_order(symbol: String, side: String, qty: i64) -> Result<i32> {
+    let symbol = symbol.trim().to_uppercase();
+    match alpaca::account_mode() {
+        Ok("paper") => {}
+        Ok(other) => {
+            eprintln!("adt order places paper orders only; this account is {other}. Nothing was sent.");
+            return Ok(2);
+        }
+        Err(e) => {
+            eprintln!("Alpaca account unusable: {e}. Nothing was sent.");
+            return Ok(2);
+        }
+    }
+    let payload = alpaca::market_order_payload(&symbol, &side, qty)?;
+    let clock = alpaca::market_clock().await.ok();
+    if let Some(c) = &clock {
+        eprintln!("market open: {} (next open {})", c["is_open"], c["next_open"]);
+    }
+    let order = match alpaca::submit_order(&payload).await {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("Alpaca rejected the order: {e}");
+            return Ok(1);
+        }
+    };
+    let id = order.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let journal = Journal::open_default()?;
+    journal.log_event(
+        crate::journal::Event::new("desk_order")
+            .tool("adt order")
+            .symbol(Some(&symbol))
+            .side(Some(&side))
+            .quantity(Some(qty as f64))
+            .detail(format!("{symbol} paper market order {} {}", order["status"].as_str().unwrap_or("submitted"), util::trunc(&id, 8)))
+            .payload(json!({"submitted": true, "order": order, "request": payload, "account": "paper"})),
+    )?;
+    // Show how it settles: a fill, or still waiting (outside market hours).
+    let mut latest = order;
+    for _ in 0..10 {
+        if matches!(latest["status"].as_str(), Some("filled" | "canceled" | "rejected" | "expired")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        if let Ok(o) = alpaca::get_order(&id).await {
+            latest = o;
+        }
+    }
+    pretty(&json!({
+        "id": id,
+        "symbol": symbol,
+        "side": side,
+        "qty": qty,
+        "status": latest["status"],
+        "filled_qty": latest["filled_qty"],
+        "filled_avg_price": latest["filled_avg_price"],
+        "client_order_id": latest["client_order_id"],
+        "account": "paper",
+    }))?;
+    Ok(0)
+}
+
 async fn run_portfolios(cmd: PortfolioCmd) -> Result<i32> {
     let journal = Journal::open_default()?;
     let store = Portfolios::open(&journal.path)?;
@@ -367,6 +445,25 @@ async fn dispatch(cmd: Cmd) -> Result<i32> {
         Cmd::Analysis { symbol, capital, held } => {
             let capital = capital.unwrap_or_else(analysis::default_capital);
             pretty(&analysis::analyze(&symbol.to_uppercase(), Some(capital), held, "TRADING_CAPITAL").await?)?;
+        }
+        Cmd::Order { symbol, side, qty } => return run_order(symbol, side, qty).await,
+        Cmd::OrderStatus { id } => {
+            let o = alpaca::get_order(&id).await?;
+            let account = alpaca::account().await?;
+            pretty(&json!({
+                "order": {"symbol": o["symbol"], "side": o["side"], "qty": o["qty"], "status": o["status"],
+                          "filled_qty": o["filled_qty"], "filled_avg_price": o["filled_avg_price"], "filled_at": o["filled_at"]},
+                "account": {"cash": account["cash"], "equity": account["equity"], "long_market_value": account["long_market_value"]},
+            }))?;
+        }
+        Cmd::Pnl { days } => {
+            let since = pnl::since_days(days.clamp(0.01, 90.0));
+            let (orders, broker) = desk::alpaca_fills(since).await;
+            let (booked, unmatched) = pnl::booked_from_orders(&orders);
+            let mut out = pnl::summarize(booked, since.timestamp());
+            out["broker"] = broker;
+            out["unmatched_sell_qty"] = json!(unmatched);
+            pretty(&out)?;
         }
         Cmd::Journal { command } => return run_journal(command),
         Cmd::Portfolios { command } => return run_portfolios(command).await,

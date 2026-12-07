@@ -48,8 +48,8 @@ browser ──► adt desk ──► live view of all of the above: quotes and c
 ## Setup
 
 ```bash
-git clone https://github.com/Ap6pack/ai-day-trader-agent.git
-cd ai-day-trader-agent
+git clone -b rust-rewrite https://github.com/rushabh31/ai-trader.git
+cd ai-trader
 cargo build --release                       # one binary: target/release/adt
 export PATH="$PWD/target/release:$PATH"      # or: cargo install --path .
 cp .env.example .env                         # then add your keys; leave TRADER_MODE=review
@@ -79,7 +79,7 @@ only once the record justifies it.
 
 ## The order guard
 
-Configured in `.claude/settings.json`; logic in `trader/guard.py`. In live mode an
+Configured in `.claude/settings.json`; logic in `src/guard.rs`. In live mode an
 order passes only if:
 
 - it is an equity order (options and crypto are off unless enabled),
@@ -109,8 +109,9 @@ decisions so they are scored, but never shorted.
 
 - `NEWSBOT_EXECUTION=off` (the default) journals signals without ordering. Set it to
   `paper` to trade.
-- Order functions refuse to run unless `ALPACA_TRADING_BASE_URL` is
-  `https://paper-api.alpaca.markets` (the default). There is no live mode.
+- Paper is the default. Real money needs `NEWSBOT_EXECUTION=live`, the live host and
+  `ALPACA_LIVE_TRADING=true`, and the bot refuses to start if the mode does not match the
+  account (see [Real money](#real-money-alpaca-live)).
 - The Claude Code order guard does not see these orders; the limits live in the bot.
 - `adt newsbot replay SYMBOL --hours 24` applies the rules to recent
   headlines, never trading or journaling, for tuning thresholds.
@@ -214,6 +215,9 @@ adt desk          # then open http://127.0.0.1:8000/agents   (linked from the de
   SIMULATED / NOT REAL. It is a what-if on historical bars, not a record of orders.
 
 ## Live trading desk
+
+The desk and `/agents` use the [Ennead](https://github.com/rushabh31/ennead.ai) design system, light
+by default with a dark toggle. Amber styling appears only on a live (real money) account.
 
 ![Live trading desk](docs/images/live-desk.png)
 
@@ -355,6 +359,9 @@ the Python lines of the hook with:
 | `adt newsbot run` / `replay SYMBOL [--hours H]` / `flatten` | Autonomous Alpaca paper news bot |
 | `adt autopilot score` / `review` / `run` / `check` / `cron` | Claude's scheduled runs |
 | `adt desk` | Live trading desk at http://127.0.0.1:8000/desk |
+| `adt order SYMBOL --side buy\|sell [--qty N]` | One market order on the Alpaca **paper** account (refuses a live account); journaled as a desk order |
+| `adt order-status ID` | One order's fill with the account's cash and equity (read only) |
+| `adt pnl [--days N]` | Booked (realized) profit from Alpaca fills, as `/agents` computes it (read only; local portfolio fills not included) |
 | `adt analysis SYMBOL [--capital C] [--held N]` | Technical + sentiment + dividend analysis with sizing and risk |
 | `adt portfolios list` / `create NAME [--cash C]` / `show NAME` / `delete NAME` | Local paper portfolios |
 
@@ -363,6 +370,17 @@ the Python lines of the hook with:
 ```bash
 cargo test          # the Rust engine (55 tests, including numeric parity with the removed Python version)
 ```
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Build, first run, the order-guard hook, turning on paper automation, running as a service or with cron, real-money checklist, troubleshooting |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, its default and meaning, with recipes |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Processes, modules, data, order ownership, safety layers, what the speed numbers mean |
+| [docs/AGENTS-PAGE.md](docs/AGENTS-PAGE.md) | The agents page: how booked profit is computed and what each marker means |
+| [docs/API.md](docs/API.md) | The desk's HTTP and websocket API |
+| [docs/PLAN.md](docs/PLAN.md) | What comes next |
 
 ## Plan
 

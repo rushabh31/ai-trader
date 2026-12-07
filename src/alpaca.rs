@@ -219,6 +219,11 @@ pub async fn market_clock() -> Result<Value> {
     trading(Method::GET, "/v2/clock", &[], None).await
 }
 
+/// One order by id (status, filled quantity, average fill price).
+pub async fn get_order(id: &str) -> Result<Value> {
+    trading(Method::GET, &format!("/v2/orders/{id}"), &[], None).await
+}
+
 pub async fn latest_price(symbol: &str) -> Result<f64> {
     let feed = secret("ALPACA_DATA_FEED").unwrap_or_else(|| DEFAULT_DATA_FEED.into());
     let url = http::alpaca_data_url(&format!("/v2/stocks/{symbol}/trades/latest"));

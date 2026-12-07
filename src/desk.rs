@@ -1084,7 +1084,7 @@ fn days_param(q: &HashMap<String, String>, default: f64) -> f64 {
 /// Filled Alpaca orders since `since` (nested), or an explanation of why there are none.
 /// The agents page polls every few seconds, so results are cached briefly: one open tab
 /// must not spend the news bot's API quota.
-async fn alpaca_fills(since: chrono::DateTime<Utc>) -> (Vec<Value>, Value) {
+pub(crate) async fn alpaca_fills(since: chrono::DateTime<Utc>) -> (Vec<Value>, Value) {
     use std::sync::OnceLock;
     type Entry = (std::time::Instant, Vec<Value>, Value);
     static CACHE: OnceLock<Mutex<HashMap<i64, Entry>>> = OnceLock::new();

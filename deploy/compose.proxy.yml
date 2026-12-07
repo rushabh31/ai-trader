@@ -1,0 +1,20 @@
+# Overlay for TLS through Caddy. Use together with the proxy profile:
+#
+#   docker compose -f docker-compose.yml -f deploy/compose.proxy.yml --profile proxy up -d
+#
+# or make it sticky for the shell:
+#
+#   export COMPOSE_FILE=docker-compose.yml:deploy/compose.proxy.yml COMPOSE_PROFILES=proxy
+#
+# It stops publishing the app (only Caddy listens on 80/443), and tells the desk its public
+# origin and that X-Forwarded-For from the proxy is trustworthy. Without this overlay the
+# app would still be reachable on 127.0.0.1:8080 and would see every client as Caddy.
+services:
+  app:
+    ports: !reset []
+    environment:
+      DESK_PUBLIC_ORIGIN: https://${ADT_DOMAIN:?set ADT_DOMAIN to the public host name}
+      DESK_TRUSTED_PROXY: "true"
+  caddy:
+    environment:
+      ADT_DOMAIN: ${ADT_DOMAIN:?set ADT_DOMAIN to the public host name}

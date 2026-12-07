@@ -1,0 +1,31 @@
+# TLS reverse proxy for the adt desk (compose profile "proxy"; see deploy/README.md).
+#
+# ADT_DOMAIN: the public DNS name pointing at this host (ports 80 and 443 reachable).
+# Caddy obtains and renews the certificate itself and keeps it in the caddy-data volume.
+# WebSockets (/ws) pass through reverse_proxy without extra configuration.
+# To register the ACME account with a contact address, add `email you@example.com` to the
+# global block below.
+{
+	admin off
+}
+
+{$ADT_DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy app:8000 {
+		# Replace, never append: the desk trusts X-Forwarded-For (DESK_TRUSTED_PROXY=true)
+		# only because nothing but this proxy can reach it.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

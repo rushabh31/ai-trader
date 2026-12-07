@@ -5,10 +5,10 @@
 .ln{stroke-dasharray:100;stroke-dashoffset:0;animation:draw 5s ease-in-out infinite}
 .dot{transform-box:fill-box;transform-origin:center;animation:pop 5s ease-out infinite}
 .ring{transform-box:fill-box;transform-origin:center;opacity:0;animation:ring 5s ease-out infinite}
-@keyframes grow{0%{transform:scaleY(0);opacity:0}4%{opacity:1}18%,90%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
-@keyframes draw{0%,16%{stroke-dashoffset:100;opacity:0}18%{opacity:1}48%,90%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
-@keyframes pop{0%,44%{transform:scale(0)}52%{transform:scale(1.35)}58%,90%{transform:scale(1);opacity:1}100%{opacity:0}}
-@keyframes ring{0%,50%{transform:scale(1);opacity:0}54%{opacity:.85}80%{transform:scale(3);opacity:0}100%{opacity:0}}
+@keyframes grow{0%,66%{transform:scaleY(1)}74%{transform:scaleY(.45)}90%,100%{transform:scaleY(1)}}
+@keyframes draw{0%,66%{stroke-dashoffset:0;opacity:1}72%{stroke-dashoffset:0;opacity:0}73%{stroke-dashoffset:100;opacity:0}76%{opacity:1}96%,100%{stroke-dashoffset:0;opacity:1}}
+@keyframes pop{0%,66%{transform:scale(1)}74%,90%{transform:scale(.35)}96%{transform:scale(1.35)}100%{transform:scale(1)}}
+@keyframes ring{0%{transform:scale(1);opacity:.85}26%,100%{transform:scale(3);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .k{transform-box:fill-box;transform-origin:center;animation:bar 9s ease-out infinite both}
 .m{transform-box:fill-box;transform-origin:center;animation:mk 9s ease-out infinite both}

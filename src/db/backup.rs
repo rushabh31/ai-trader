@@ -350,9 +350,20 @@ fn open_source(path: &Path) -> Result<Connection> {
     match first {
         Ok(c) => Ok(c),
         Err(e) => {
-            let mut wal = path.as_os_str().to_owned();
-            wal.push("-wal");
-            if Path::new(&wal).exists() {
+            // Only the "cannot create the -shm in a read-only place" failure qualifies
+            // (SQLITE_READONLY_DIRECTORY and its relatives). Busy, locked or anything else is
+            // a real error: an immutable read then could copy a torn database.
+            let sibling = |suffix: &str| {
+                let mut p = path.as_os_str().to_owned();
+                p.push(suffix);
+                Path::new(&p).exists()
+            };
+            let readonly_place = matches!(
+                &e,
+                rusqlite::Error::SqliteFailure(f, _)
+                    if matches!(f.code, rusqlite::ErrorCode::ReadOnly | rusqlite::ErrorCode::CannotOpen)
+            );
+            if !readonly_place || sibling("-wal") || sibling("-journal") {
                 return Err(anyhow!("opening {} read-only: {e}", path.display()));
             }
             let uri = format!("file:{}?immutable=1", uri_escape(&path.to_string_lossy()));

@@ -84,7 +84,9 @@ says. It asks for the password twice on the terminal. For scripts:
 printf '%s\n' "$PASSWORD" | docker compose run --rm -T admin user add alice --password-stdin
 ```
 
-If no active admin exists, the desk serves only the sign-in page and says so in its log.
+In the container the desk listens on `0.0.0.0`. It refuses to start (exit 2) until an active
+admin exists, the master key is set and cookies are Secure. That is why the admin is
+created with `admin` before `docker compose up`.
 
 ## Adding and managing users
 
@@ -202,8 +204,10 @@ docker compose up -d
 
 `restore` checks every file in the snapshot against its manifest before it writes
 anything. It then copies each database over the live one and reports any user journal the
-snapshot does not have. Those journals are left in place. The snapshot directory has the
-same layout as `/data`, so copying it over a stopped volume also works. Restore needs the
+snapshot does not have. Those journals are left in place. Use `adt db restore` rather than
+copying files: a plain copy over `/data` is safe only after deleting every `*-wal`,
+`*-shm` and `*-journal` file there, because SQLite would pair a leftover one from an
+unclean stop with the copied database and corrupt it. Restore needs the
 master key that was in use when the snapshot was taken. If you rotated the key since then,
 use the old key.
 
@@ -212,8 +216,9 @@ To list snapshots: `docker compose run --rm --entrypoint ls admin -l /backups`.
 ## Master key
 
 - Generate it with `adt auth keygen`: 32 random bytes in base64.
-- Without a key the desk still runs and users can sign in. Saving a connection is refused,
-  and the response says so.
+- In Docker the key is required: the desk listens on `0.0.0.0` in the container and
+  refuses to start without it. (A desk bound to 127.0.0.1 outside Docker runs without a
+  key, but refuses to save connections.)
 - Losing the key means every user must enter their keys again. Accounts and journals are
   not affected.
 - The key never appears in logs, backups or the image.
@@ -296,13 +301,13 @@ within `stop_grace_period` (30 s).
 
 | Symptom | Cause and fix |
 |---|---|
-| `app` never starts; `migrate` exited non-zero | `docker compose logs migrate`. "newer than this adt" means the volume was used by a newer image, so run that image or restore a snapshot. A permissions error on `/data` means the volume was created by another user: `docker compose run --rm --user 0 --entrypoint chown admin -R 10001:10001 /data`. |
+| `app` never starts; `migrate` exited non-zero | `docker compose logs migrate`. "newer than this adt" means the volume was used by a newer image, so run that image or restore a snapshot. A permissions error on `/data` means the volume was created by another user. The adt services drop every capability, so fix it from a plain container: `docker run --rm -v adt_adt-data:/data debian:bookworm-slim chown -R 10001:10001 /data`. |
 | App exits with "pending migrations" | Something started the app without `migrate`. Run `docker compose run --rm migrate`, or just `docker compose up -d`. |
 | App exits 2 at start | Read the log line. The desk listens on `0.0.0.0` in the container, which it refuses without an active admin, a master key and secure cookies. Create the admin, fill `secrets/adt_master_key`, and keep `DESK_COOKIE_SECURE=true`. |
 | `unhealthy` | `docker compose exec app adt health` prints the reason. "connection refused" means the desk is not listening yet or crashed (see the logs). "answered 404" means the image is older than the `/healthz` route. |
 | Cannot sign in at `http://127.0.0.1:8080` | Session cookies are `Secure`. Chrome and Firefox accept them on `localhost`/`127.0.0.1` over plain HTTP; older Safari does not. Use another browser for the loopback port, or use the proxy with a real host name. |
 | "secret file not found" from compose | Every file under `secrets/` listed in `docker-compose.yml` must exist. Create the missing ones empty (`touch`). |
-| Saving a connection says the master key is missing | `secrets/adt_master_key` is empty or unreadable by uid 10001 (Linux: `chown 10001:10001`, `chmod 0400`). Restart the app after fixing it. |
+| App exits saying the master key is missing | `secrets/adt_master_key` is empty or unreadable by uid 10001 (Linux: `chown 10001:10001`, `chmod 0400`). Fill it with `adt auth keygen` output (see "First run") and start again. |
 | A backup failed | `docker compose logs backup`. "nothing to back up" means the data volume is empty. Each failed round is retried at the next interval. Half-written snapshots are never left as `adt-*`, only as `.adt-*.partial`, and those are cleared after a day. |
 | `database is locked` | The volume is on network storage, or two stacks share one volume. Use local disk and one app instance per volume. The agents run in-process, so a second instance would trade twice. |
 | Port 8080 already in use | Set `ADT_HTTP_PORT` in `deploy/adt.env` and pass `--env-file deploy/adt.env`. |

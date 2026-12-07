@@ -128,6 +128,7 @@ services:
     network_mode: none
     environment:
       ADT_BACKUP_DIR: /backups
+      ADT_DB_AUTO_MIGRATE: "false"
     volumes:
       - adt-data:/data:ro
       - adt-backups:/backups
@@ -147,6 +148,9 @@ services:
     entrypoint: ["adt"]
     command: ["db", "status"]
     network_mode: none
+    environment:
+      # Never migrate as a side effect of an admin command; `migrate` does that.
+      ADT_DB_AUTO_MIGRATE: "false"
     volumes:
       - adt-data:/data
       - adt-backups:/backups

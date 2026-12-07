@@ -218,11 +218,16 @@ pub async fn health() -> Result<i32> {
             return Ok(1);
         }
     };
-    match probe_healthz(port, HEALTH_TIMEOUT).await {
-        Ok(()) => Ok(0),
+    Ok(health_on(port, HEALTH_TIMEOUT).await)
+}
+
+/// The exit code for one probe of 127.0.0.1:`port`.
+async fn health_on(port: u16, timeout: Duration) -> i32 {
+    match probe_healthz(port, timeout).await {
+        Ok(()) => 0,
         Err(e) => {
             eprintln!("unhealthy: {e:#}");
-            Ok(1)
+            1
         }
     }
 }
@@ -375,7 +380,7 @@ mod tests {
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
-        assert!(probe_healthz(port, Duration::from_secs(2)).await.is_err());
+        assert_eq!(health_on(port, Duration::from_secs(2)).await, 1);
         assert!(!listening(port));
     }
 
@@ -396,7 +401,7 @@ mod tests {
     #[tokio::test]
     async fn health_accepts_only_ok_true() {
         let ok = serve_once("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\n\r\n{\"ok\":true}").await;
-        probe_healthz(ok, Duration::from_secs(2)).await.unwrap();
+        assert_eq!(health_on(ok, Duration::from_secs(2)).await, 0);
 
         let chunked =
             serve_once("HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\nb\r\n{\"ok\":true}\r\n0\r\n\r\n").await;

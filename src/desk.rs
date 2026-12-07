@@ -189,6 +189,8 @@ fn config_for(d: &Desk, user: &CurrentUser, rt: &UserRuntime) -> Value {
     c["live_limits"] = if mode == Some("live") { json!(rt.broker.live_limits()) } else { Value::Null };
     c["jev_configured"] = json!(rt.data.model.is_some());
     c["market_data"] = rt.data.market.status();
+    // True for everyone in demo mode; false for a non-owner with no Alpaca connection.
+    c["alpaca_connected"] = json!(rt.data.market.connected());
     c["user"] = json!(user.view());
     c["newsbot_available"] = json!(owner);
     c["newsbot"] = if owner { json!(bot_settings()) } else { Value::Null };
@@ -386,7 +388,8 @@ pub async fn judge_symbol(data: &UserData, symbol: &str) -> Result<Value, ApiErr
     if data.model.is_none() {
         return Err(ApiError::bad(if data.owner { "TYPESAFE_API_KEY is not set: Jev is needed to judge headlines." } else { MODEL_NOT_CONNECTED }));
     }
-    let settings = bot_settings().unwrap_or_default();
+    // The server's bot settings are the owner's (fact 10); others judge with the defaults.
+    let settings = if data.owner { bot_settings().unwrap_or_default() } else { Settings::default() };
     let relaxed = Settings { max_headline_age_seconds: JUDGE_MAX_AGE_HOURS * 3600, ..settings.clone() };
     let now = Utc::now();
     let articles: Vec<news_sources::Article> =
@@ -765,6 +768,7 @@ pub struct Desk {
     /// The owner's news bot process (D20).
     pub proc: Arc<NewsbotProcess>,
     demo_broker: bool,
+    started: std::sync::atomic::AtomicBool,
 }
 
 type AppState = Arc<Desk>;
@@ -1028,8 +1032,12 @@ impl Desk {
         }
     }
 
-    /// The hub's loops and the auth event listener. Call once, inside the runtime.
+    /// The hub's loops and the auth event listener. Idempotent; needs a tokio runtime
+    /// (`router()` calls it when one is running, so a router alone streams live events).
     pub fn start(self: &Arc<Self>) {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
         let d = self.clone();
         tokio::spawn(async move {
             loop {
@@ -1055,24 +1063,33 @@ impl Desk {
         let d = self.clone();
         tokio::spawn(async move {
             loop {
-                for (user, symbols) in d.hub.watched_by_user() {
-                    let Some(rt) = d.tenants.loaded(user) else { continue };
-                    let quotes = rt.data.market.quotes(&symbols).await;
-                    rt.last_quotes.lock().extend(quotes.clone());
-                    d.hub.deliver_quotes(user, &quotes);
-                }
+                // Users are fetched concurrently: one slow account must not delay the others.
+                let jobs = d.hub.watched_by_user().into_iter().filter_map(|(user, symbols)| {
+                    let rt = d.tenants.loaded(user)?;
+                    let d = d.clone();
+                    Some(async move {
+                        let quotes = rt.data.market.quotes(&symbols).await;
+                        rt.last_quotes.lock().extend(quotes.clone());
+                        d.hub.deliver_quotes(user, &quotes);
+                    })
+                });
+                futures::future::join_all(jobs).await;
                 tokio::time::sleep(StdDuration::from_secs_f64(quote_interval_seconds())).await;
             }
         });
         let d = self.clone();
         tokio::spawn(async move {
             loop {
-                for user in d.hub.connected_users() {
-                    let Some(rt) = d.tenants.loaded(user) else { continue };
-                    let snap = account_snapshot(&rt, d.demo_broker).await;
-                    *rt.last_account.lock() = Some(snap.clone());
-                    d.hub.broadcast_to(user, &json!({"type": "account", "data": snap}));
-                }
+                let jobs = d.hub.connected_users().into_iter().filter_map(|user| {
+                    let rt = d.tenants.loaded(user)?;
+                    let d = d.clone();
+                    Some(async move {
+                        let snap = account_snapshot(&rt, d.demo_broker).await;
+                        *rt.last_account.lock() = Some(snap.clone());
+                        d.hub.broadcast_to(user, &json!({"type": "account", "data": snap}));
+                    })
+                });
+                futures::future::join_all(jobs).await;
                 tokio::time::sleep(StdDuration::from_secs_f64(account_interval_seconds())).await;
             }
         });
@@ -1129,7 +1146,7 @@ pub fn build_with(auth: AuthState, vault: Arc<Vault>, factory: BrokerFactory, op
             on_change_hub.broadcast_to(OWNER_ID, &json!({"type": "newsbot_process", "data": status}));
         }),
     );
-    Ok(Arc::new(Desk { hub, tenants, auth, vault, proc, demo_broker: opts.demo_broker }))
+    Ok(Arc::new(Desk { hub, tenants, auth, vault, proc, demo_broker: opts.demo_broker, started: std::sync::atomic::AtomicBool::new(false) }))
 }
 
 // --- routers -------------------------------------------------------------------------------------
@@ -1164,6 +1181,9 @@ pub fn api_router(desk: AppState) -> Router {
 /// Everything: public routes, guarded pages, the guarded desk API, the auth and account
 /// routers, the body limit and the security headers.
 pub fn router(desk: AppState) -> Router {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        desk.start();
+    }
     let auth = desk.auth.clone();
     let static_dir = config::project_root().join("static");
     let page = |name: &'static str| {
@@ -2041,7 +2061,11 @@ mod tests {
     fn pages_stamp_the_version_on_every_static_asset() {
         assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", env!("CARGO_PKG_VERSION")));
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-        for page in ["desk.html", "agents.html"] {
+        for page in ["desk.html", "agents.html", "login.html", "account.html", "admin.html"] {
+            // login/account/admin arrive with the front-end branch; check them once present.
+            if !root.join(page).exists() && !matches!(page, "desk.html" | "agents.html") {
+                continue;
+            }
             let html = std::fs::read_to_string(root.join(page)).unwrap();
             for line in html.lines().filter(|l| l.contains("/static/") && (l.contains("<script") || l.contains("rel=\"stylesheet\"") || l.contains("rel=\"icon\""))) {
                 assert!(line.contains(ASSET_VERSION_TOKEN), "{page}: asset without a version: {line}");
@@ -2300,6 +2324,7 @@ mod tests {
         assert_eq!(c["user"]["is_owner"], false);
         assert_eq!(c["account_mode"], "paper");
         assert_eq!(c["auth_required"], true);
+        assert_eq!(c["alpaca_connected"], true, "demo market for everyone");
         let (_, oc) = t.call(Some(&owner.user), Method::GET, "/api/desk/config", None).await;
         assert_eq!(oc["newsbot_available"], true);
         assert!(!oc["agents"].is_null());
@@ -2472,6 +2497,7 @@ mod tests {
         let (_, c) = t.call(Some(&a.user), Method::GET, "/api/desk/config", None).await;
         assert_eq!(c["market_data"]["connected"], false);
         assert_eq!(c["market_data"]["message"], CONNECT_ALPACA);
+        assert_eq!(c["alpaca_connected"], false);
         assert_eq!(c["jev_configured"], false);
         let (_, q) = t.call(Some(&a.user), Method::GET, "/api/desk/quotes?symbols=AAPL", None).await;
         assert_eq!(q, json!({}));

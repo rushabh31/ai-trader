@@ -1,0 +1,37 @@
+# Build context for the adt image. Allow-list: only what the Dockerfile copies.
+*
+!Cargo.toml
+!Cargo.lock
+!src/
+!migrations/
+!static/
+!deploy/backup-loop.sh
+
+# Never in the context, even inside an allowed directory (later lines win).
+.env
+.env*
+**/.env
+**/.env*
+data/
+**/data/
+target/
+**/target/
+.git
+.git/
+**/.git
+.claude/
+**/.claude/
+apps/
+docs/
+secrets/
+**/secrets/
+deploy/*.env
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db.bak*
+**/*.sqlite3
+**/*.log
+**/*.pem
+**/*.key
+**/.DS_Store

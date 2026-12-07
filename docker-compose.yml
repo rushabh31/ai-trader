@@ -1,0 +1,174 @@
+# AI Day Trader (adt): multi-user desk in Docker. Read deploy/README.md first.
+#
+#   docker compose build
+#   docker compose run --rm migrate                 # create or upgrade auth.db
+#   docker compose run --rm admin user add <name>   # the first account becomes the owner/admin
+#   docker compose up -d                            # http://127.0.0.1:8080
+#
+# Profiles:
+#   proxy   Caddy with automatic TLS on 80/443. Use with deploy/compose.proxy.yml so the
+#           app is no longer published at all (see deploy/README.md, "TLS").
+#   backup  A sidecar that snapshots auth.db and every journal every
+#           ADT_BACKUP_INTERVAL_HOURS into the adt-backups volume.
+#   tools   `admin`: one-off adt commands against the data volume (users, restore).
+#
+# Settings (non-secret) live in deploy/adt.env (copy deploy/env.example). Secrets live in
+# ./secrets/<name> files and reach the app as /run/secrets/<name> via NAME_FILE.
+
+name: adt
+
+x-adt-base: &adt-base
+  image: ${ADT_IMAGE:-adt:local}
+  build:
+    context: .
+    dockerfile: Dockerfile
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  init: true
+  env_file:
+    - path: ./deploy/adt.env
+      required: false
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-adt-secrets: &adt-secrets
+  ADT_MASTER_KEY_FILE: /run/secrets/adt_master_key
+  # The owner's (user 1) own broker, model and news keys. Other users add theirs in
+  # Settings -> Connections; they are stored encrypted in auth.db under the master key.
+  ALPACA_API_KEY_FILE: /run/secrets/alpaca_api_key
+  ALPACA_SECRET_KEY_FILE: /run/secrets/alpaca_secret_key
+  TYPESAFE_API_KEY_FILE: /run/secrets/typesafe_api_key
+  NEWS_API_KEY_FILE: /run/secrets/news_api_key
+
+services:
+  # Applies pending auth.db migrations (snapshotting auth.db.bak-v<old> first), then exits.
+  migrate:
+    <<: *adt-base
+    command: ["adt", "db", "migrate"]
+    network_mode: none
+    volumes:
+      - adt-data:/data
+    restart: "no"
+
+  app:
+    <<: *adt-base
+    command: ["adt", "desk"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *adt-secrets
+      # Docker runs `migrate` first; the app refuses to start if anything is still pending.
+      ADT_DB_AUTO_MIGRATE: "false"
+      DESK_COOKIE_SECURE: "true"
+    secrets:
+      - adt_master_key
+      - alpaca_api_key
+      - alpaca_secret_key
+      - typesafe_api_key
+      - news_api_key
+    volumes:
+      - adt-data:/data
+    # Loopback only. Reach it from elsewhere through the proxy profile or an SSH/VPN tunnel.
+    ports:
+      - "127.0.0.1:${ADT_HTTP_PORT:-8080}:8000"
+    healthcheck:
+      test: ["CMD", "adt", "health"]
+      interval: 30s
+      timeout: 6s
+      start_period: 30s
+      retries: 3
+    # SIGTERM lets the autopilots and the news bot stop cleanly before Docker kills.
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    pids_limit: 512
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["proxy"]
+    image: caddy:2
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      ADT_DOMAIN: ${ADT_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,nosuid,nodev
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    restart: unless-stopped
+
+  backup:
+    <<: *adt-base
+    profiles: ["backup"]
+    entrypoint: ["/usr/local/bin/backup-loop.sh"]
+    command: []
+    network_mode: none
+    environment:
+      ADT_BACKUP_DIR: /backups
+    volumes:
+      - adt-data:/data:ro
+      - adt-backups:/backups
+    healthcheck:
+      disable: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+  # One-off commands: `docker compose run --rm admin <adt args>`, for example
+  #   docker compose run --rm admin user add alice --role trader
+  #   docker compose run --rm admin db status
+  #   docker compose run --rm admin db backup --out /backups
+  #   docker compose run --rm admin db restore --from /backups/adt-<stamp> --yes
+  admin:
+    <<: *adt-base
+    profiles: ["tools"]
+    entrypoint: ["adt"]
+    command: ["db", "status"]
+    network_mode: none
+    volumes:
+      - adt-data:/data
+      - adt-backups:/backups
+    healthcheck:
+      disable: true
+    restart: "no"
+
+# Every file must exist (an empty file means "not set"); see deploy/README.md, "First run".
+secrets:
+  adt_master_key:
+    file: ./secrets/adt_master_key
+  alpaca_api_key:
+    file: ./secrets/alpaca_api_key
+  alpaca_secret_key:
+    file: ./secrets/alpaca_secret_key
+  typesafe_api_key:
+    file: ./secrets/typesafe_api_key
+  news_api_key:
+    file: ./secrets/news_api_key
+
+volumes:
+  adt-data: {}
+  adt-backups: {}
+  caddy-data: {}
+  caddy-config: {}

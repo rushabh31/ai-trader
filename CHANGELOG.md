@@ -7,6 +7,13 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- New layout for the desk and agents page, with a top navigation bar and full-screen charts.
+- Documentation moved into a site (`apps/docs`), published to GitHub Pages.
+
+### Added
+- Animated logo and banners (`assets/`).
+
+### Changed
 - The desk and the agents page use the Ennead design system (tokens copied from
   rushabh31/ennead.ai): left rail, cards, violet accent in paper and amber on a live
   account, light theme by default with a dark toggle. Inter and Sora load from Google

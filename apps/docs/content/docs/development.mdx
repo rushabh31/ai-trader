@@ -1,0 +1,56 @@
+---
+title: "Development"
+description: "Layout, tests, isolated runs and how to work on this site."
+---
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/` | The Rust binary `adt` |
+| `static/` | The desk and Agents & P&L pages: plain HTML, CSS and JavaScript, no build step |
+| `.claude/` | Order-guard hook, project settings and the day-trader playbook |
+| `apps/docs/` | This site |
+| `assets/` | Logo and banners |
+| `docs/` | Design spec, mockups and the plan |
+
+## Tests
+
+```bash
+cargo fmt --check
+cargo clippy
+cargo test
+```
+
+## Isolated runs
+
+Never point experiments at your real journal or account:
+
+```bash
+: > /tmp/scratch.env
+ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch.db \
+DESK_DEMO_MODE=true DESK_START_NEWSBOT=false DESK_PORT=8123 adt desk
+```
+
+`ADT_ENV_FILE` is read instead of `.env`.
+
+## The docs site
+
+Built with [Fumadocs](https://fumadocs.dev) as a static export and published to GitHub Pages by
+`.github/workflows/docs-pages.yml` when `apps/docs/**` changes on `main`.
+
+```bash
+cd apps/docs
+pnpm install --frozen-lockfile
+pnpm dev            # http://localhost:3000
+pnpm build          # static export into out/
+```
+
+Pages live in `content/docs/`; each folder's `meta.json` sets the order. Put `<`, `{` and `}` in
+backticks in `.mdx` prose.
+
+## Credits and licence
+
+MIT. Based on [Ap6pack/ai-day-trader-agent](https://github.com/Ap6pack/ai-day-trader-agent); the
+`LICENSE` file keeps the original copyright notice. The interface follows the
+[Ennead](https://github.com/rushabh31/ennead.ai) design system.

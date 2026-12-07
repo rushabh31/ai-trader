@@ -1,6 +1,9 @@
-# Configuration reference
+---
+title: "Configuration"
+description: "Every setting, its default and what it does."
+---
 
-All settings come from a `.env` file in the project root (copy [.env.example](../.env.example))
+All settings come from a `.env` file in the project root (copy [.env.example](https://github.com/rushabh31/ai-trader/blob/main/.env.example))
 and the environment. Never commit `.env`.
 
 ## How settings are read
@@ -185,7 +188,7 @@ TYPESAFE_API_KEY=...
 NEWSBOT_EXECUTION=paper
 DESK_AUTOPILOT_MODE=paper
 ```
-Leave `ALPACA_TRADING_BASE_URL` unset and `ALPACA_LIVE_TRADING=false`. See [OPERATIONS.md](OPERATIONS.md).
+Leave `ALPACA_TRADING_BASE_URL` unset and `ALPACA_LIVE_TRADING=false`. See [Operations](/docs/operations).
 
 **Isolated test run (never touches your account or journal):**
 ```bash

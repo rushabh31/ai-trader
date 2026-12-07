@@ -1,8 +1,11 @@
-# Architecture
+---
+title: "Architecture"
+description: "Processes, modules, data, order ownership and safety layers."
+---
 
 This document explains how the `adt` binary is built, how data moves through it, and where
-the safety limits sit. For running it, see [OPERATIONS.md](OPERATIONS.md); for every setting,
-see [CONFIGURATION.md](CONFIGURATION.md).
+the safety limits sit. For running it, see [Operations](/docs/operations); for every setting,
+see [Configuration](/docs/getting-started/configuration).
 
 ## One binary, several roles
 
@@ -54,7 +57,7 @@ plays depends on the subcommand:
   problem (missing keys, or `NEWSBOT_EXECUTION` not matching the account); that is reported
   and not retried. Its output goes to `data/newsbot.log`.
 - **The autopilot task** (`autotrader.rs`), started from `DESK_AUTOPILOT_MODE` or the desk's
-  AUTOPILOT tab.
+  Autopilot tab.
 
 The desk stops the news bot and the autopilot before it exits.
 
@@ -79,8 +82,8 @@ has started one.
 | `journal.rs` | SQLite journal: events and decisions. |
 | `portfolios.rs` | Local paper portfolios: cash, holdings, fills (stored in the same database). |
 | `market_feed.rs` | Quotes (one multi-symbol snapshot request) and chart bars. `DESK_DEMO_MODE=true` swaps in a seeded simulator. |
-| `pnl.rs` | Booked profit per agent, chart markers, and the labeled simulation (see [AGENTS-PAGE.md](AGENTS-PAGE.md)). |
-| `desk.rs` | The web server, websocket hub and the HTTP API (see [API.md](API.md)). |
+| `pnl.rs` | Booked profit per agent, chart markers, and the labeled simulation (see [Agents & P&L](/docs/desk/agents-page)). |
+| `desk.rs` | The web server, websocket hub and the HTTP API (see [HTTP and websocket API](/docs/reference/api)). |
 | `supervisor.rs` | Keeps the news bot child process alive. |
 | `claude_run.rs` | `adt autopilot`: runs `claude -p` with a read-only allowlist and saves reports under `data/runs/`. |
 | `status.rs` | Prints mode, limits and which credentials are set, never the secrets. |
@@ -110,7 +113,7 @@ Set `TRADER_JOURNAL_PATH` to use a different file (tests and dry runs do).
 | File | Written by |
 |---|---|
 | `newsbot.log` | The supervised news bot's output. |
-| `newsbot.paused` | A flag file next to the journal. Present means the bot is paused (desk PAUSE button). |
+| `newsbot.paused` | A flag file next to the journal. Present means the bot is paused (the desk's Pause trading button). |
 | `runs/<time>-<kind>/` | Reports from `adt autopilot`. |
 
 `data/` is gitignored.

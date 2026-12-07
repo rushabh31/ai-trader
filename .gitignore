@@ -160,3 +160,13 @@ $RECYCLE.BIN/
 
 # Journal, bot logs and Claude run reports (may contain account details)
 data/
+
+# The docs site keeps its JSON config and its lib/ folder (both ignored above)
+!apps/docs/**/*.json
+!apps/docs/lib/
+!apps/docs/lib/**
+apps/docs/node_modules/
+apps/docs/.next/
+apps/docs/out/
+apps/docs/.source/
+apps/docs/next-env.d.ts

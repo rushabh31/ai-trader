@@ -1,0 +1,59 @@
+---
+title: "Claude Code and Robinhood"
+description: "Use Claude as the analyst on a Robinhood account, behind the order guard."
+---
+
+This path is optional. It needs [Claude Code](https://claude.com/claude-code) and, to place orders,
+a Robinhood account with agentic trading enabled.
+
+<Steps>
+<Step>
+
+### Build the binary first
+
+The order guard runs `target/release/adt`. If it is not built, the hook blocks every guarded order.
+
+```bash
+cargo build --release
+```
+
+</Step>
+<Step>
+
+### Start Claude Code in the project
+
+```bash
+claude
+```
+
+When it asks about the `robinhood-trading` MCP server from `.mcp.json`, enable it for this project
+and sign in to Robinhood.
+
+</Step>
+<Step>
+
+### Ask for analysis
+
+For example, "Scan my watchlist for day-trade setups" or "Analyze NVDA for a day trade". The
+playbook in `.claude/skills/day-trader` tells Claude how to analyze, size, review and journal.
+
+</Step>
+</Steps>
+
+## Stay in review mode first
+
+`TRADER_MODE=review` is the default: the guard blocks every order, and Claude records what it would
+have done. Score those decisions and read the summary before changing anything.
+
+```bash
+adt journal pending      # decisions from earlier days that are not scored yet
+adt journal outcome ...  # record the closing price
+adt journal summary      # hit rate and returns
+```
+
+Switch `.env` to `TRADER_MODE=live` yourself, and only once the record justifies it.
+
+<Callout type="warn" title="Hooks run only in Claude Code">
+Robinhood tools used from Claude Desktop or claude.ai chat are not guarded by this project. Use
+Claude Code for anything that can place an order.
+</Callout>

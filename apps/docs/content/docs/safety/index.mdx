@@ -1,0 +1,36 @@
+---
+title: "Safety model"
+description: "Safe defaults and the layers between an idea and an order."
+---
+
+## Out of the box, nothing places an order
+
+| Setting | Default |
+|---|---|
+| `TRADER_MODE` | `review`: Robinhood orders are blocked |
+| `NEWSBOT_EXECUTION` | `off` |
+| `DESK_AUTOPILOT_MODE` | `signals` |
+| Alpaca host | paper |
+| `ALPACA_LIVE_TRADING` | `false` |
+
+`adt desk` does start the news bot and the autopilot, in those no-order modes.
+
+## The layers
+
+1. **Defaults**, above.
+2. **Order guard** for Robinhood orders placed through Claude Code. [How it works](/docs/safety/order-guard).
+3. **Alpaca client gates.** Real money needs both the live host and `ALPACA_LIVE_TRADING=true`. Every
+   live buy is checked against per-order, per-day and daily-loss limits at the moment of sending.
+   Sells are never blocked.
+4. **Per-agent limits**: size, daily cap, cooldown, minimum price, entry cutoff and flatten before
+   the close.
+5. **Desk access**: local by default; a token is required for any other bind; live orders need you to
+   type `LIVE`.
+6. **Project settings** stop Claude's file tools from reading `.env` or editing the guard setup.
+
+## What this does not cover
+
+- The order guard runs only inside Claude Code, and does not see the Alpaca agents' orders. Their
+  limits live in the agents and the Alpaca client.
+- Tests use a fake broker. They do not cover a real Alpaca account, real Jev responses or live
+  trading.

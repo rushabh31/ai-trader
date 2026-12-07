@@ -1,0 +1,34 @@
+---
+title: "Autopilot"
+description: "Timed analysis of a symbol list, with caps checked before every action."
+---
+
+The desk autopilot analyzes each symbol every `DESK_AUTOPILOT_INTERVAL_SECONDS` (default 300). The
+analysis combines technicals (RSI, MACD, price against its averages), Jev sentiment on recent
+headlines, and dividend capture into **BUY**, **SELL** or **HOLD** with a confidence, a size, an
+ATR-based stop and target, and the amount at risk.
+
+## Modes
+
+| Mode | Effect |
+|---|---|
+| `off` | Not running. |
+| `signals` (default) | Analyzes and reports. No orders. |
+| `record` | Records trades in a local paper portfolio. |
+| `paper` | Alpaca paper: bracket buys at the analysis's stop and target, market sells. |
+| `live` | Real money. Also needs the live account opt-in. |
+
+## Limits checked before it acts
+
+Minimum confidence, trades per day, per-symbol cooldown, minimum price, market open and no entries
+near the close (`AUTOPILOT_*`). In `paper` and `live` it closes its own positions
+`AUTOPILOT_FLATTEN_MINUTES` before the close.
+
+## Driving it
+
+Use the **Autopilot** tab on the desk to choose symbols, interval and mode, or the commands `AP ON`
+and `AP OFF`. `DESK_AUTOPILOT_SYMBOLS=auto` picks today's in-play stocks each cycle.
+
+<Callout>
+In demo mode the autopilot cannot trade, because it needs Alpaca's market clock.
+</Callout>

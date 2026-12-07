@@ -1,0 +1,27 @@
+---
+title: "Overview"
+description: "The agents that can act, what each one may do, and how their orders are told apart."
+---
+
+| Agent | Trades on | Default | Order id prefix |
+|---|---|---|---|
+| <Agent name="newsbot">News bot</Agent> | Alpaca | `off`: journals signals only | `newsbot-` |
+| <Agent name="autopilot">Autopilot</Agent> | Alpaca or a local portfolio | `signals`: analyzes only | `autopilot-` |
+| <Agent name="claude">Claude Code</Agent> | Robinhood | `review`: orders blocked | not an Alpaca order |
+| <Agent name="you">You</Agent> | Alpaca ticket or a local portfolio | manual | `desk-` |
+
+The prefix is how the Agents & P&L page credits profit to an agent, and how agents know which shares
+are theirs: on a live account they only sell and flatten shares they bought that day.
+
+Both automatic agents are **long only**.
+
+## Starting and stopping
+
+`adt desk` starts the news bot as a supervised child process (restarted after 5 seconds if it stops,
+backing off to 5 minutes) and starts the autopilot in `DESK_AUTOPILOT_MODE`. A setup problem, such
+as missing keys or a paper/live mismatch, is shown on the desk and not retried.
+
+<Callout>
+Do not run `adt newsbot run` in a terminal while the desk is running it. Alpaca allows one news
+stream per account.
+</Callout>

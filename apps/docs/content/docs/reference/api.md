@@ -1,4 +1,7 @@
-# Desk HTTP and websocket API
+---
+title: "HTTP and websocket API"
+description: "The desk's endpoints, authentication and live stream."
+---
 
 `adt desk` serves a JSON API and a websocket. The desk page (`static/desk.html`) and the agents
 page (`static/agents.html`) use it; you can use it from scripts too. All routes are served from the

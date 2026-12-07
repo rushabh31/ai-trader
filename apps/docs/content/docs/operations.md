@@ -1,7 +1,10 @@
-# Operations guide
+---
+title: "Operations"
+description: "Build, first run, paper automation, running unattended, real money and troubleshooting."
+---
 
 How to build, run, automate, schedule and troubleshoot `adt`. Settings are explained in
-[CONFIGURATION.md](CONFIGURATION.md); internals in [ARCHITECTURE.md](ARCHITECTURE.md).
+[Configuration](/docs/getting-started/configuration); internals in [Architecture](/docs/reference/architecture).
 
 ## 1. Build
 
@@ -19,10 +22,11 @@ If you ever run `cargo clean`, rebuild before using Claude Code: the order-guard
 ## 2. First run, no keys needed
 
 ```bash
-cp .env.example .env
-adt status                       # mode, limits, which credentials are set (no secrets shown)
-DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
+ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
+
+`ADT_ENV_FILE=/dev/null` matters: settings in `.env` win over the shell, and `.env.example` sets
+`DESK_DEMO_MODE=false`. For a real setup, `cp .env.example .env`, then check it with `adt status`.
 
 Open http://127.0.0.1:8000/desk, and http://127.0.0.1:8000/agents for the agents chart. Everything is
 simulated and labeled DEMO DATA. In demo mode the autopilot cannot trade, because it needs Alpaca's
@@ -106,8 +110,8 @@ Both are long only.
 
 ### Pause, stop, flatten
 
-- Desk buttons: PAUSE the bot (creates `data/newsbot.paused`), START / STOP BOT, START / STOP the
-  autopilot.
+- Desk buttons: **Pause trading** (creates `data/newsbot.paused`), **Start bot** / **Stop bot**, and
+  **Start autopilot** / **Stop autopilot**.
 - `adt newsbot flatten`: paper closes every position; live closes only the bot's own shares.
 - Stopping `adt desk` stops the bot and the autopilot first. Open bracket orders stay at Alpaca.
   Bracket legs are day orders and expire at the close.
@@ -190,7 +194,7 @@ Real money is opt-in on three separate levels, and the project does not enable i
 
 1. The host and the flag, both required: `ALPACA_TRADING_BASE_URL=https://api.alpaca.markets` and
    `ALPACA_LIVE_TRADING=true`, with your live account's keys.
-2. Each agent opts in: `NEWSBOT_EXECUTION=live`, or the AUTOPILOT tab's live mode (you type `LIVE`),
+2. Each agent opts in: `NEWSBOT_EXECUTION=live`, or the Autopilot tab's live mode (you type `LIVE`),
    or the desk ticket (you type `LIVE` for every order).
 3. Hard limits apply to every live buy regardless of agent: `ALPACA_LIVE_MAX_ORDER_USD`,
    `ALPACA_LIVE_MAX_ORDERS_PER_DAY`, `ALPACA_LIVE_MAX_DAILY_LOSS_USD`.
@@ -214,7 +218,7 @@ the order guard.
 | Two news streams, one disconnected | Alpaca allows one stream per account. Stop the extra `newsbot run`. |
 | Autopilot does nothing in demo mode | It needs Alpaca's market clock; demo mode has none. |
 | `/agents` shows "DEMO DATA" | `DESK_DEMO_MODE=true`. Quotes and bars are simulated. |
-| `/agents` booked P&L is $0 with trades visible | Booked counts only closed trades. Open positions are shown as UNREALIZED, never added. |
+| `/agents` booked P&L is $0 with trades visible | Booked counts only closed trades. Open positions are shown as Unrealized, never added. |
 | Some Alpaca sells are missing from booked | They closed buys outside the chosen window; they are counted as unmatched, not guessed. Widen the window (10D). |
 | Browser shows a token gate | `DESK_TOKEN` is set. Sign in on `/desk` first, then open `/agents`. |
 | A bad number in `.env` stops a command | Numeric limits are strict by design. Fix the value. |

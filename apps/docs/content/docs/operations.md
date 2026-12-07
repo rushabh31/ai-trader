@@ -177,16 +177,12 @@ edits `.env`; you apply changes you agree with. `adt autopilot check` shows the 
 
 ## 6. Exposing the desk beyond localhost
 
-The desk binds to `127.0.0.1` by default. To reach it from another machine:
-
-```
-DESK_HOST=0.0.0.0
-DESK_TOKEN=a-long-random-string
-```
-
-Without `DESK_TOKEN`, a non-local bind exits with code 2. Clients send the token as a Bearer header or
-`?token=`. Put TLS in front (a reverse proxy); the desk itself serves plain HTTP. The desk can submit
-orders, so treat the token like a password.
+The desk binds to `127.0.0.1` by default and everyone signs in ([Accounts](/docs/accounts)). To
+reach it from another machine, keep that bind and put an HTTPS reverse proxy (Caddy, nginx) or a
+private network (Tailscale) in front, with `DESK_PUBLIC_ORIGIN=https://<host>` and
+`DESK_TRUSTED_PROXY=true` behind a proxy. A non-local `DESK_HOST` exits with code 2 unless an active
+admin exists, `ADT_MASTER_KEY` is set and cookies are Secure. Details, backups and Docker:
+[Security](/docs/accounts/security).
 
 ## 7. Real money
 
@@ -212,7 +208,9 @@ the order guard.
 |---|---|
 | Every Robinhood order is blocked with "Order guard exited with 1/2" | The hook cannot run `adt guard`: build the binary (`cargo build --release`) and check the hook script (section 3). |
 | "Review-only mode (TRADER_MODE=review)" | Expected: orders are never placed in review mode. |
-| `adt desk` exits with code 2 on start | A non-local `DESK_HOST` without `DESK_TOKEN`. |
+| `adt desk` exits with code 2 on start | A non-local `DESK_HOST` without an active admin, `ADT_MASTER_KEY` and Secure cookies; or pending migrations with `ADT_DB_AUTO_MIGRATE=false` (run `adt db migrate`). |
+| Sign-in page only shows a command | No owner yet: run `adt user add <name>` on the server. |
+| "Too many attempts; try again in N s" | Five wrong passwords lock the account briefly. Wait, or ask an admin. |
 | News bot exits with code 2 and is not restarted | Setup problem: missing Alpaca keys, or `NEWSBOT_EXECUTION` does not match the account (paper vs live). Read `data/newsbot.log`. |
 | News bot connects but never trades | Normal on quiet days. Run `adt newsbot replay SYMBOL --hours 24` to see which rule rejects headlines (relevance, materiality, probability, age, roundup, cooldown, cutoff). |
 | Two news streams, one disconnected | Alpaca allows one stream per account. Stop the extra `newsbot run`. |
@@ -220,7 +218,7 @@ the order guard.
 | `/agents` shows "DEMO DATA" | `DESK_DEMO_MODE=true`. Quotes and bars are simulated. |
 | `/agents` booked P&L is $0 with trades visible | Booked counts only closed trades. Open positions are shown as Unrealized, never added. |
 | Some Alpaca sells are missing from booked | They closed buys outside the chosen window; they are counted as unmatched, not guessed. Widen the window (10D). |
-| Browser shows a token gate | `DESK_TOKEN` is set. Sign in on `/desk` first, then open `/agents`. |
+| "Connect Alpaca in Settings" for a user | That user has no Alpaca connection yet: Account → Connections. |
 | A bad number in `.env` stops a command | Numeric limits are strict by design. Fix the value. |
 
 Use `adt status` first for any setup question; it never prints secrets.

@@ -1,0 +1,65 @@
+---
+title: "Settings and connections"
+description: "Add your own broker, model and news keys, and switch your account to live."
+---
+
+Open **Account → Connections**. Each card is one provider:
+
+| Card | You paste | Used for |
+|---|---|---|
+| Alpaca paper | key ID, secret key | paper orders, account, positions, your quotes and Alpaca news |
+| Alpaca live (real money) | key ID, secret key | live orders, only after you switch to live (below) |
+| Model | API key; optional base URL and model name | judging headlines |
+| NewsAPI | API key | extra headlines |
+
+Viewers can see this page but not change it.
+
+## Adding a key
+
+Paste the values and choose **Save**. The desk checks them with one cheap call to the provider
+first. If the check fails, nothing is saved and you see the provider's error. In demo mode there is
+no check; the card says **not verified**.
+
+After saving, the card shows only the last 4 characters of the key and when it was saved and
+checked. The full key is never shown again, not to you and not to an admin. To change it, paste a new
+one. **Delete** removes it. **Check again** re-runs the provider check.
+
+Saving or deleting any connection stops your autopilot, so it never runs on keys you just replaced.
+
+## Without a connection
+
+- No Alpaca: the desk shows "Connect Alpaca in Settings" in place of quotes. Orders and the
+  autopilot are off.
+- No model: headline judgments show "not connected". Technical signals still work.
+- No NewsAPI: only Alpaca news is used.
+
+The server can let people without their own model or NewsAPI key use its keys
+(`ADT_SHARE_SERVER_KEYS=true`). Broker keys are never shared.
+
+The owner's cards say **managed by the server environment**: the owner uses the keys in `.env`.
+
+## Switching to live (real money)
+
+Your account starts on paper. It trades real money only when all three are true:
+
+1. The server allows live trading (`ALPACA_LIVE_TRADING=true`). The page shows whether it does.
+2. You saved Alpaca live keys and the check passed.
+3. You chose **Switch to live**, typed `LIVE` and entered your password.
+
+Switching back to paper needs nothing. Every live order still asks you to type `LIVE`.
+
+You can save live keys while the server switch is off; they just cannot be used yet. Your account
+drops back to paper on its own whenever the live connection is deleted, replaced, or fails a check
+again. Going live after that needs your password and `LIVE` again.
+
+## Live limits
+
+The server sets the most a live buy may cost, how many live buys a day, and how much you may lose in
+a day before live buys stop. Under **Live limits** you can set lower numbers for yourself, never
+higher. Sells are never blocked.
+
+## How keys are kept
+
+Keys are encrypted on the server with its master key, separately for each person and each card. They
+never reach the browser or the logs. If the server loses its master key, everyone pastes their keys
+again. See [Security](/docs/accounts/security).

@@ -1,0 +1,110 @@
+---
+title: "Security"
+description: "For whoever runs the server: the master key, reaching the desk safely, backups."
+---
+
+## What protects an account
+
+- **Passwords** are stored as argon2id hashes, never in clear.
+- **Sessions** live on the server. The browser holds a random cookie the page's scripts cannot read
+  (`HttpOnly`), that other sites cannot send (`SameSite=Strict`), and that only travels over HTTPS
+  when the desk is behind one (`Secure`). The server stores only a hash of it.
+- **Every change** (orders, settings, sign-out) needs a second token from the page and must come
+  from the desk's own address, so another website cannot act for you.
+- **Wrong passwords** slow down: a short lock per account, a limit per address.
+- **The activity log** records sign-ins, changes, orders and autopilot starts. It never holds a
+  password, key or token.
+- **The browser** gets strict security headers: no framing, no third-party scripts.
+
+## The master key
+
+Users' saved keys are encrypted with `ADT_MASTER_KEY`, 32 random bytes in base64:
+
+```bash
+adt auth keygen                          # prints a new key
+adt auth keygen --out secrets/adt_master_key   # or writes it to a new file (mode 0600)
+```
+
+Put it in `.env`, or in a file named by `ADT_MASTER_KEY_FILE` (better in Docker). Without it the desk
+runs, but nobody can save connections.
+
+Each saved key is tied to its user and provider: copied to another account, it no longer decrypts.
+
+Back the master key up **somewhere other than** the data backups. One without the other is useless,
+which is the point. If it is lost, people paste their keys again.
+
+To change it, **stop the desk first** (a running desk keeps the old key in memory). Set the new key
+in `ADT_MASTER_KEY`, the old one in `ADT_MASTER_KEY_OLD` (or `ADT_MASTER_KEY_OLD_FILE`), run
+`adt auth rotate-key`, remove the old key, and start the desk.
+
+## Reaching the desk from elsewhere
+
+The desk speaks plain HTTP and listens on `127.0.0.1`. Keep it that way and put one of these in front:
+
+- **A reverse proxy with HTTPS** (Caddy or nginx) on the same machine. Then set:
+
+  ```ini
+  DESK_PUBLIC_ORIGIN=https://desk.example.com
+  DESK_TRUSTED_PROXY=true
+  ```
+
+  Cookies become `Secure` on their own (`DESK_COOKIE_SECURE=auto`).
+- **A private network** such as Tailscale, so the desk is never on the open internet.
+
+Any other `DESK_HOST` is refused (exit 2) unless an active admin exists, `ADT_MASTER_KEY` is set and
+cookies are `Secure`.
+
+Running it in Docker: see the [deployment guide](https://github.com/rushabh31/ai-trader/blob/main/deploy/README.md).
+On Linux, secret files mounted into the container must be owned by `10001:10001`. Keep them in
+`secrets/`, which git ignores.
+
+## Backups
+
+Everything is in the data folder (next to `TRADER_JOURNAL_PATH`, `data/` by default):
+
+| File | Holds |
+|---|---|
+| `journal.db` | the owner's journal and portfolios |
+| `users/<id>/journal.db` | each other user's journal and portfolios |
+| `auth.db` | accounts, sessions, encrypted keys, settings, activity log |
+
+Back them up together, while the desk runs:
+
+```bash
+adt db backup --out backups/$(date +%Y%m%d-%H%M)
+```
+
+It takes a consistent copy of every file and keeps the newest `ADT_BACKUP_KEEP` (14; `--keep N`
+overrides). To restore, stop the desk and run `adt db restore --from <snapshot> --yes`, then start it.
+`adt health` exits 0 when the desk answers.
+
+## Upgrades
+
+New versions upgrade `auth.db` when they open it, after copying it to `auth.db.bak-v<old>`. To
+upgrade by hand instead (Docker does), set `ADT_DB_AUTO_MIGRATE=false`; the desk then refuses to
+start until you run `adt db migrate`. `adt db status` shows where it stands, `adt db check` exits 1
+when an upgrade is pending, and `adt db downgrade --to N` steps back.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ADT_MASTER_KEY` / `ADT_MASTER_KEY_FILE` | none | Encrypts users' saved keys. |
+| `ADT_MASTER_KEY_OLD` / `ADT_MASTER_KEY_OLD_FILE` | none | The previous key, only for `adt auth rotate-key`. |
+| `DESK_PUBLIC_ORIGIN` | none | The HTTPS address people use, behind a proxy. |
+| `DESK_COOKIE_SECURE` | `auto` | `auto` (Secure when the public origin is https), `true`, `false`. |
+| `DESK_TRUSTED_PROXY` | `false` | Take the visitor's address from `X-Forwarded-For`. Only behind your own proxy. |
+| `DESK_SESSION_IDLE_HOURS` | `24` | Sign-in ends after this long unused. |
+| `DESK_SESSION_MAX_DAYS` | `14` | Sign-in ends after this long in any case. |
+| `ADT_SHARE_SERVER_KEYS` | `false` | Let users without their own model or NewsAPI key use the server's. |
+| `ADT_AUTH_DB` | `auth.db` next to the journal | Where accounts live. |
+| `ADT_DB_AUTO_MIGRATE` | `true` | Upgrade `auth.db` on open. |
+| `ADT_BACKUP_KEEP` | `14` | Snapshots `adt db backup` keeps. |
+| `ADT_BACKUP_INTERVAL_HOURS` | `6` | Hours between snapshots in Docker's backup profile. |
+
+Any setting can come from a file: `NAME_FILE=/path` instead of `NAME`.
+
+## Real money
+
+Accounts change nothing about the live gates. `ALPACA_LIVE_TRADING` is still the switch for the whole
+server, and the `ALPACA_LIVE_*` limits are ceilings for everyone. See [Real money](/docs/safety/live-money).

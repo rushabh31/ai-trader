@@ -36,6 +36,8 @@ One Rust binary, `adt`, that runs on your own machine:
 - **A live desk** to watch, pause and stop the agents, and to trade yourself.
 - **Agents & P&L**: what each agent did on the candles, and the profit it actually booked.
 - **A trade journal** that records every decision and scores it against the close.
+- **Accounts** for the people you invite: each signs in and has their own journal, portfolios,
+  autopilot and broker keys. Nobody, admins included, sees anyone else's.
 
 Out of the box **nothing places an order**: Robinhood is review-only, the news bot is off, the
 autopilot only reports, and Alpaca points at the paper account.
@@ -71,10 +73,14 @@ cargo build --release
 export PATH="$PWD/target/release:$PATH"
 
 # Demo: simulated market, no keys. /dev/null stands in for .env, so nothing of yours is read.
-ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
+export ADT_ENV_FILE=/dev/null TRADER_JOURNAL_PATH=/tmp/adt-demo/journal.db
+adt user add yourname                      # the first account is the owner; asks for a password
+DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
 
-Open http://127.0.0.1:8000/desk. To connect a paper account, copy `.env.example` to `.env` and follow
+Open http://127.0.0.1:8000/desk and sign in. The desk always asks for a password, also on your own
+machine. Add other people with `adt user add <name> --role trader` or the Admin page; they connect
+their own Alpaca and model keys in Settings. To connect a paper account, copy `.env.example` to `.env` and follow
 the [quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/).
 
 ## How it fits together
@@ -99,16 +105,19 @@ browser ─────► adt desk ──────► /desk and /agents: eve
 | [Configuration](https://rushabh.info/ai-trader/docs/getting-started/configuration/) | Every setting and its default |
 | [Agents](https://rushabh.info/ai-trader/docs/agents/) | News bot, autopilot, Claude's scheduled runs |
 | [Desk](https://rushabh.info/ai-trader/docs/desk/) | The screens, commands and booked-profit rules |
+| [Accounts](https://rushabh.info/ai-trader/docs/accounts/) | Signing in, users and roles, connections, security and backups |
 | [Safety](https://rushabh.info/ai-trader/docs/safety/) | Defaults, order guard, real money |
 | [Operations](https://rushabh.info/ai-trader/docs/operations/) | Paper automation, services, troubleshooting |
 | [Reference](https://rushabh.info/ai-trader/docs/reference/cli/) | Commands, API, architecture |
 
-The sources are in [apps/docs/content/docs](apps/docs/content/docs).
+The sources are in [apps/docs/content/docs](apps/docs/content/docs). Running it in Docker:
+[deploy/README.md](deploy/README.md).
 
 ## Development
 
 ```bash
-cargo test                                   # 55 tests
+cargo test                                   # unit, route and isolation tests
+node scripts/smoke-multiuser.mjs 8930        # end-to-end: two users, isolation, CSRF, logout
 cd apps/docs && pnpm install && pnpm dev     # the docs site
 ```
 

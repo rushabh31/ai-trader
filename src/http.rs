@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::config::secret;
 
 static CLIENT: OnceLock<Client> = OnceLock::new();
+static PROBE_CLIENT: OnceLock<Client> = OnceLock::new();
 
 pub fn client() -> &'static Client {
     CLIENT.get_or_init(|| {
@@ -25,6 +26,21 @@ pub fn client() -> &'static Client {
             .user_agent(concat!("adt/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("HTTP client")
+    })
+}
+
+/// A client that never follows redirects, for credential checks against a URL a user
+/// supplied (the model base URL): a redirect must not carry the key to another host.
+pub fn probe_client() -> &'static Client {
+    PROBE_CLIENT.get_or_init(|| {
+        Client::builder()
+            .timeout(Duration::from_secs(10))
+            .connect_timeout(Duration::from_secs(5))
+            .redirect(reqwest::redirect::Policy::none())
+            .tcp_nodelay(true)
+            .user_agent(concat!("adt/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .expect("HTTP probe client")
     })
 }
 
@@ -85,7 +101,6 @@ pub fn alpaca(method: Method, url: &str) -> RequestBuilder {
 /// Takes the keys by reference, not `Option`: a non-owner account without keys must never
 /// fall back to the env keys, so "no keys" is handled by the caller refusing the call.
 /// The env account keeps using `alpaca()`.
-#[allow(dead_code)] // Phase 0 contract, used by workstream B
 pub fn alpaca_with(keys: &crate::alpaca::AlpacaKeys, method: Method, url: &str) -> RequestBuilder {
     client()
         .request(method, url)

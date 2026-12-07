@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 
-use crate::alpaca::{Broker, Owned};
+use crate::alpaca::{Broker, LiveLimits, Owned};
 use crate::timeutil;
 
 pub struct FakeBroker {
@@ -22,6 +22,10 @@ pub struct FakeBroker {
     pub mode: &'static str,
     /// Order ids passed to `cancel_order`.
     pub cancelled: Mutex<Vec<String>>,
+    /// What `closed_orders_since` returns (filled orders for P&L tests).
+    pub closed: Mutex<Vec<Value>>,
+    /// The effective live limits this fake reports (never read from env).
+    pub limits: LiveLimits,
 }
 
 impl FakeBroker {
@@ -36,6 +40,8 @@ impl FakeBroker {
             held: Mutex::new(BTreeMap::new()),
             mode: "paper",
             cancelled: Mutex::new(vec![]),
+            closed: Mutex::new(vec![]),
+            limits: LiveLimits { max_order_usd: 500.0, max_orders_per_day: 3, max_daily_loss_usd: 200.0 },
         }
     }
 }
@@ -80,7 +86,7 @@ impl Broker for FakeBroker {
         Ok(())
     }
     fn max_live_qty(&self, price: f64) -> i64 {
-        (500.0 / price).floor() as i64
+        crate::alpaca::max_live_qty(price, &self.limits)
     }
     fn configured(&self) -> bool {
         true
@@ -88,12 +94,28 @@ impl Broker for FakeBroker {
     fn mode(&self) -> Option<&'static str> {
         Some(self.mode)
     }
+    fn live_limits(&self) -> LiveLimits {
+        self.limits.clone()
+    }
     async fn orders(&self, limit: i64, _status: &str, _after: Option<&str>, _nested: bool) -> Result<Vec<Value>> {
         let o = self.orders.lock();
         Ok(o.iter().rev().take(limit.max(0) as usize).cloned().collect())
     }
-    async fn closed_orders_since(&self, _since: DateTime<Utc>) -> Result<Vec<Value>> {
-        Ok(vec![])
+    async fn closed_orders_since(&self, since: DateTime<Utc>) -> Result<Vec<Value>> {
+        // Orders without a parsable submitted_at are kept (fixtures often omit it).
+        Ok(self
+            .closed
+            .lock()
+            .iter()
+            .filter(|o| {
+                o.get("submitted_at")
+                    .and_then(Value::as_str)
+                    .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+                    .map(|t| t.with_timezone(&Utc) >= since)
+                    .unwrap_or(true)
+            })
+            .cloned()
+            .collect())
     }
     async fn get_order(&self, id: &str) -> Result<Value> {
         let n: usize = id.strip_prefix("order-").and_then(|n| n.parse().ok()).unwrap_or(0);

@@ -1,10 +1,7 @@
 //! Per-user connections: encrypted provider credentials, the active account and live
 //! limits (design 6.4 as generalised by Amendment 2).
 //!
-//! Owner: workstream B. Phase 0 lands the contract: the `Provider`/`Env` enums with the
-//! per-provider field spec (real), `MasterKey` (real), `ConnectionInfo`, `Secret`, and the
-//! `Vault` method signatures with fail-closed stub bodies (nothing is stored, nothing is
-//! returned, every broker is unconfigured except the owner's env account).
+//! Owner: workstream B.
 //!
 //! Encryption (D15, amended): XChaCha20-Poly1305, random 24-byte nonce per row, AAD
 //! `adt:cred:v1|<user_id>|<provider>|<env>`, plaintext = JSON object of the SECRET fields.
@@ -22,11 +19,15 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
 use base64::Engine;
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use rand::RngCore;
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use crate::alpaca::{AlpacaAccount, AlpacaEnv, AlpacaKeys, Broker, UserLiveLimits};
-use crate::auth::{AuthDb, UserId, UserRecord};
+use crate::alpaca::{live_opt_in, AlpacaAccount, AlpacaEnv, AlpacaKeys, Broker, LiveLimits, UserLiveLimits};
+use crate::auth::{now_ts, AuthDb, UserId, UserRecord};
 use crate::config;
 
 // --- providers and their field spec ------------------------------------------------------
@@ -268,6 +269,130 @@ impl MasterKey {
     }
 }
 
+// --- errors -------------------------------------------------------------------------------
+
+/// Typed failures the routes map to status codes. Messages never contain a secret.
+#[derive(Debug, thiserror::Error)]
+pub enum VaultError {
+    /// No `ADT_MASTER_KEY`: nothing can be stored or read (503).
+    #[error("No master key is configured on the server (ADT_MASTER_KEY), so connections cannot be stored.")]
+    NoMasterKey,
+    #[error("connection not found")]
+    NotFound,
+    /// The request is malformed (400).
+    #[error("{0}")]
+    Invalid(String),
+    /// The provider could not be reached or answered with an error other than 401/403
+    /// (400). Already scrubbed. Says nothing about the credential itself.
+    #[error("{0}")]
+    Check(String),
+    /// The provider answered 401/403: the credential is wrong (400). Already scrubbed.
+    #[error("{0}")]
+    Rejected(String),
+    /// The request is valid but the state does not allow it (409).
+    #[error("{0}")]
+    Conflict(String),
+    /// A stored row failed authentication: wrong master key, or the row was moved.
+    #[error("A stored credential could not be decrypted with the current master key. Save it again.")]
+    Decrypt,
+}
+
+// --- encryption ----------------------------------------------------------------------------
+
+const NONCE_LEN: usize = 24;
+/// Longest accepted field value (characters).
+const MAX_FIELD_LEN: usize = 1024;
+
+/// Binds a ciphertext to its row: moving it to another user, provider or env fails to decrypt.
+fn aad(user: UserId, provider: &str, env: &str) -> String {
+    format!("adt:cred:v1|{user}|{provider}|{env}")
+}
+
+fn seal(key: &MasterKey, aad: &str, plaintext: &[u8]) -> Result<([u8; NONCE_LEN], Vec<u8>)> {
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key.bytes()));
+    let mut nonce = [0u8; NONCE_LEN];
+    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    let ct = cipher
+        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad: aad.as_bytes() })
+        .map_err(|_| anyhow!("encryption failed"))?;
+    Ok((nonce, ct))
+}
+
+fn open_sealed(key: &MasterKey, aad: &str, nonce: &[u8], ct: &[u8]) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    if nonce.len() != NONCE_LEN {
+        return Err(VaultError::Decrypt);
+    }
+    let cipher = XChaCha20Poly1305::new(Key::from_slice(key.bytes()));
+    cipher
+        .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: aad.as_bytes() })
+        .map(Zeroizing::new)
+        .map_err(|_| VaultError::Decrypt)
+}
+
+// --- field rules -----------------------------------------------------------------------------
+
+/// The last characters of the hint field, shown in Settings. Short values show less (or
+/// nothing) so a hint never reveals most of a key. Counted in characters, not bytes.
+fn key_hint(value: &str) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let n = match chars.len() {
+        0..=7 => 0,
+        8..=11 => 2,
+        _ => 4,
+    };
+    chars[chars.len() - n..].iter().collect()
+}
+
+fn valid_model_name(s: &str) -> bool {
+    (1..=100).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "._:/@-".contains(c))
+}
+
+/// Check and clean the PUT body against the provider's field spec. Returns every field
+/// (trimmed; empty optional fields dropped) as a `Secret`. Unknown fields, missing required
+/// fields, control characters and over-long values are refused. Never echoes a value.
+pub fn normalize(provider: Provider, env: Env, fields: &Fields) -> Result<Secret, VaultError> {
+    if !provider.supports(env) {
+        return Err(VaultError::Invalid(format!("{} has no {} connection", provider.as_str(), env.as_str())));
+    }
+    let spec = provider.fields();
+    for name in fields.keys() {
+        if !spec.iter().any(|f| f.name == name) {
+            return Err(VaultError::Invalid(format!("unknown field {name:?} for {}", provider.as_str())));
+        }
+    }
+    let mut out: BTreeMap<String, Zeroizing<String>> = BTreeMap::new();
+    for f in spec {
+        let value = fields.get(f.name).map(|v| v.trim()).unwrap_or("");
+        if value.is_empty() {
+            if f.required {
+                return Err(VaultError::Invalid(format!("{} is required", f.label)));
+            }
+            continue;
+        }
+        if value.chars().count() > MAX_FIELD_LEN {
+            return Err(VaultError::Invalid(format!("{} is too long", f.label)));
+        }
+        if value.chars().any(char::is_control) {
+            return Err(VaultError::Invalid(format!("{} contains control characters", f.label)));
+        }
+        let value = match (provider, f.name) {
+            (Provider::Model, "base_url") => verify::check_base_url(value)?,
+            (Provider::Model, "model") if !valid_model_name(value) => {
+                return Err(VaultError::Invalid(
+                    "Model name may only use letters, digits and . _ : / @ - (at most 100)".into(),
+                ))
+            }
+            _ => value.to_string(),
+        };
+        out.insert(f.name.to_string(), Zeroizing::new(value));
+    }
+    Ok(Secret { provider, env, fields: out })
+}
+
+fn is_secret_field(provider: Provider, name: &str) -> bool {
+    provider.fields().iter().any(|f| f.name == name && f.secret)
+}
+
 // --- the vault --------------------------------------------------------------------------
 
 pub struct Vault {
@@ -275,8 +400,51 @@ pub struct Vault {
     key: Option<MasterKey>,
 }
 
-fn not_yet() -> anyhow::Error {
-    anyhow!("connections are not implemented yet (workstream B)")
+impl std::fmt::Debug for Vault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Vault").field("db", &self.db.path).field("key_configured", &self.key.is_some()).finish()
+    }
+}
+
+/// One stored row, still sealed.
+struct Row {
+    provider: String,
+    env: String,
+    key_hint: String,
+    nonce: Vec<u8>,
+    ciphertext: Vec<u8>,
+    extra_json: String,
+    verified_at: Option<String>,
+    updated_at: String,
+}
+
+fn info_of(provider: Provider, env: Env, key_hint: String, extra_json: &str, verified_at: Option<String>, updated_at: String) -> ConnectionInfo {
+    let extra = serde_json::from_str::<serde_json::Value>(extra_json)
+        .ok()
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    ConnectionInfo { provider, env, key_hint, extra, verified_at, updated_at }
+}
+
+/// Insert or update the user's trading_settings row, setting only `active_env`.
+fn put_active_env(conn: &rusqlite::Connection, user: UserId, env: AlpacaEnv) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO trading_settings (user_id, active_env, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(user_id) DO UPDATE SET active_env = excluded.active_env, updated_at = excluded.updated_at",
+        params![user, env.as_str(), now_ts()],
+    )?;
+    Ok(())
+}
+
+/// When the live connection stops being a verified, step-up-approved one (deleted, replaced
+/// unverified, failed a re-check, or freshly added), the account goes back to paper so live
+/// can only resume through the password step-up and the typed confirmation.
+fn back_to_paper(conn: &rusqlite::Connection, user: UserId) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE trading_settings SET active_env = 'paper', updated_at = ?2 WHERE user_id = ?1 AND active_env = 'live'",
+        params![user, now_ts()],
+    )?;
+    Ok(())
 }
 
 impl Vault {
@@ -289,87 +457,412 @@ impl Vault {
         self.key.is_some()
     }
 
+    fn key(&self) -> Result<&MasterKey, VaultError> {
+        self.key.as_ref().ok_or(VaultError::NoMasterKey)
+    }
+
+    fn row(&self, user: UserId, provider: Provider, env: Env) -> Result<Option<Row>> {
+        let conn = self.db.connect()?;
+        Ok(conn
+            .query_row(
+                "SELECT provider, env, key_hint, nonce, ciphertext, extra_json, verified_at, updated_at
+                 FROM credentials WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+                params![user, provider.as_str(), env.as_str()],
+                |r| {
+                    Ok(Row {
+                        provider: r.get(0)?,
+                        env: r.get(1)?,
+                        key_hint: r.get(2)?,
+                        nonce: r.get(3)?,
+                        ciphertext: r.get(4)?,
+                        extra_json: r.get(5)?,
+                        verified_at: r.get(6)?,
+                        updated_at: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    fn unseal(&self, user: UserId, provider: Provider, env: Env, row: &Row) -> Result<Secret> {
+        let key = self.key()?;
+        let plain = open_sealed(key, &aad(user, &row.provider, &row.env), &row.nonce, &row.ciphertext)?;
+        let secret_fields: BTreeMap<String, String> = serde_json::from_slice(&plain).map_err(|_| VaultError::Decrypt)?;
+        let mut fields: BTreeMap<String, Zeroizing<String>> =
+            secret_fields.into_iter().map(|(k, v)| (k, Zeroizing::new(v))).collect();
+        if let Ok(serde_json::Value::Object(extra)) = serde_json::from_str::<serde_json::Value>(&row.extra_json) {
+            for (k, v) in extra {
+                if let serde_json::Value::String(s) = v {
+                    if !is_secret_field(provider, &k) {
+                        fields.entry(k).or_insert_with(|| Zeroizing::new(s));
+                    }
+                }
+            }
+        }
+        Ok(Secret { provider, env, fields })
+    }
+
     /// Encrypt and store one connection (replacing any existing one). `fields` are checked
     /// against `provider.fields()`; `verified` sets `verified_at` (false in demo mode).
     /// The provider check itself (`verify::check`) runs before this, in the route.
     pub fn save(&self, user: UserId, provider: Provider, env: Env, fields: &Fields, verified: bool) -> Result<ConnectionInfo> {
-        let _ = (user, provider, env, fields, verified);
-        Err(not_yet())
+        let secret = normalize(provider, env, fields)?;
+        self.save_secret(user, &secret, verified)
     }
 
-    /// Decrypt one connection. A row that fails to decrypt is an error, not `None`.
+    /// `save` for fields already normalized (the route checks the same `Secret` it stores).
+    pub fn save_secret(&self, user: UserId, secret: &Secret, verified: bool) -> Result<ConnectionInfo> {
+        let (provider, env) = (secret.provider, secret.env);
+        let key = self.key()?;
+        let hint = key_hint(secret.get(provider.hint_field()).unwrap_or(""));
+        let mut sealed_fields: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut extra = serde_json::Map::new();
+        for (name, value) in &secret.fields {
+            if is_secret_field(provider, name) {
+                sealed_fields.insert(name.as_str(), value.as_str());
+            } else {
+                extra.insert(name.clone(), serde_json::Value::String(value.to_string()));
+            }
+        }
+        let plaintext = Zeroizing::new(serde_json::to_vec(&sealed_fields)?);
+        let (nonce, ct) = seal(key, &aad(user, provider.as_str(), env.as_str()), &plaintext)?;
+        let extra_json = serde_json::Value::Object(extra).to_string();
+        let now = now_ts();
+        let verified_at = verified.then(|| now.clone());
+
+        let mut conn = self.db.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existed: bool = tx
+            .query_row(
+                "SELECT 1 FROM credentials WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+                params![user, provider.as_str(), env.as_str()],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        tx.execute(
+            "INSERT INTO credentials (user_id, provider, env, key_hint, nonce, ciphertext, extra_json, key_version,
+                                      verified_at, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT COALESCE(MAX(key_version), 1) FROM credentials), ?8, ?9, ?9)
+             ON CONFLICT(user_id, provider, env) DO UPDATE SET
+                key_hint = excluded.key_hint, nonce = excluded.nonce, ciphertext = excluded.ciphertext,
+                extra_json = excluded.extra_json, key_version = excluded.key_version,
+                verified_at = excluded.verified_at, updated_at = excluded.updated_at",
+            params![user, provider.as_str(), env.as_str(), hint, &nonce[..], ct, extra_json, verified_at, now],
+        )?;
+        if provider == Provider::Alpaca && env == Env::Live && (!verified || !existed) {
+            back_to_paper(&tx, user)?;
+        }
+        tx.commit()?;
+        Ok(info_of(provider, env, hint, &extra_json, verified_at, now))
+    }
+
+    /// Decrypt one connection. No row is `Ok(None)` (also without a master key); a row
+    /// that fails to decrypt is an error, not `None`.
     pub fn load(&self, user: UserId, provider: Provider, env: Env) -> Result<Option<Secret>> {
-        let _ = (user, provider, env);
-        Ok(None)
+        match self.row(user, provider, env)? {
+            None => Ok(None),
+            Some(row) => self.unseal(user, provider, env, &row).map(Some),
+        }
     }
 
-    /// One `ConnectionInfo` per stored row of this user.
+    /// One `ConnectionInfo` per stored row of this user, in card order.
     pub fn list(&self, user: UserId) -> Result<Vec<ConnectionInfo>> {
-        let _ = user;
-        Ok(vec![])
+        let conn = self.db.connect()?;
+        let mut stmt = conn.prepare(
+            "SELECT provider, env, key_hint, extra_json, verified_at, updated_at FROM credentials WHERE user_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![user], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (p, e, hint, extra, verified_at, updated_at) = row?;
+            match (Provider::parse(&p), Env::parse(&e)) {
+                (Some(p), Some(e)) if p.supports(e) => out.push(info_of(p, e, hint, &extra, verified_at, updated_at)),
+                _ => tracing::warn!("user {user}: ignoring a stored connection with an unknown provider or env"),
+            }
+        }
+        out.sort_by_key(|c| (c.provider, c.env));
+        Ok(out)
+    }
+
+    /// The stored info for one connection, if any.
+    pub fn info(&self, user: UserId, provider: Provider, env: Env) -> Result<Option<ConnectionInfo>> {
+        Ok(self
+            .row(user, provider, env)?
+            .map(|r| info_of(provider, env, r.key_hint, &r.extra_json, r.verified_at, r.updated_at)))
+    }
+
+    /// True when the connection exists and passed a provider check.
+    pub fn is_verified(&self, user: UserId, provider: Provider, env: Env) -> Result<bool> {
+        Ok(self.row(user, provider, env)?.map(|r| r.verified_at.is_some()).unwrap_or(false))
     }
 
     pub fn delete(&self, user: UserId, provider: Provider, env: Env) -> Result<bool> {
-        let _ = (user, provider, env);
-        Ok(false)
+        let mut conn = self.db.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute(
+            "DELETE FROM credentials WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+            params![user, provider.as_str(), env.as_str()],
+        )?;
+        if provider == Provider::Alpaca && env == Env::Live {
+            back_to_paper(&tx, user)?;
+        }
+        tx.commit()?;
+        Ok(n > 0)
     }
 
-    /// Every connection of this user (admin password reset).
+    /// Every connection of this user (admin password reset). The account goes back to paper.
     pub fn delete_all(&self, user: UserId) -> Result<usize> {
-        let _ = user;
-        Ok(0)
+        let mut conn = self.db.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let n = tx.execute("DELETE FROM credentials WHERE user_id = ?1", params![user])?;
+        back_to_paper(&tx, user)?;
+        tx.commit()?;
+        Ok(n)
     }
 
     /// Re-check a stored connection with `verify::check` and set `verified_at` on success.
     pub async fn verify(&self, user: UserId, provider: Provider, env: Env) -> Result<ConnectionInfo> {
-        let _ = (user, provider, env);
-        Err(not_yet())
+        self.verify_with(&verify::HttpTransport, user, provider, env).await
+    }
+
+    /// `verify` over an injected transport (tests use a fake). When the provider rejects
+    /// the credential (401/403) the row loses `verified_at` and a live account goes back to
+    /// paper. When the provider is unreachable or failing (timeout, 5xx) the row is left as
+    /// it was, so an outage plus a click on "check" does not stop a live account. Either
+    /// failure returns the scrubbed provider error.
+    pub async fn verify_with(&self, transport: &dyn verify::Transport, user: UserId, provider: Provider, env: Env) -> Result<ConnectionInfo> {
+        if !provider.supports(env) {
+            return Err(VaultError::NotFound.into());
+        }
+        let secret = self.load(user, provider, env)?.ok_or(VaultError::NotFound)?;
+        let outcome = verify::check_with(transport, provider, env, &secret).await;
+        let rejected = matches!(outcome.as_ref().err().and_then(|e| e.downcast_ref::<VaultError>()), Some(VaultError::Rejected(_)));
+        if outcome.is_ok() || rejected {
+            let mut conn = self.db.connect()?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let verified_at = outcome.is_ok().then(now_ts);
+            let n = tx.execute(
+                "UPDATE credentials SET verified_at = ?4 WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+                params![user, provider.as_str(), env.as_str(), verified_at],
+            )?;
+            if n == 0 {
+                return Err(VaultError::NotFound.into());
+            }
+            if rejected && provider == Provider::Alpaca && env == Env::Live {
+                back_to_paper(&tx, user)?;
+            }
+            tx.commit()?;
+        }
+        outcome?;
+        self.info(user, provider, env)?.ok_or_else(|| VaultError::NotFound.into())
     }
 
     /// The user's chosen account; default Paper.
     pub fn active_env(&self, user: UserId) -> Result<AlpacaEnv> {
-        let _ = user;
-        Ok(AlpacaEnv::Paper)
+        let conn = self.db.connect()?;
+        let v: Option<String> = conn
+            .query_row("SELECT active_env FROM trading_settings WHERE user_id = ?1", params![user], |r| r.get(0))
+            .optional()?;
+        Ok(v.as_deref().and_then(AlpacaEnv::parse).unwrap_or(AlpacaEnv::Paper))
     }
 
     /// Switching to Live requires a verified `alpaca/live` connection (checked here) and
-    /// the password step-up plus `confirm_live` (checked by the route).
+    /// the server switch, the password step-up and the typed confirmation (checked by the route).
     pub fn set_active_env(&self, user: UserId, env: AlpacaEnv) -> Result<()> {
-        let _ = (user, env);
-        Err(not_yet())
+        let mut conn = self.db.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if env == AlpacaEnv::Live {
+            let verified: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT verified_at FROM credentials WHERE user_id = ?1 AND provider = 'alpaca' AND env = 'live'",
+                    params![user],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if !matches!(verified, Some(Some(_))) {
+                return Err(VaultError::Conflict("Connect and verify your Alpaca live keys before switching to live.".into()).into());
+            }
+        }
+        put_active_env(&tx, user, env)?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn user_limits(&self, user: UserId) -> Result<UserLiveLimits> {
-        let _ = user;
-        Ok(UserLiveLimits::default())
+        let conn = self.db.connect()?;
+        Ok(conn
+            .query_row(
+                "SELECT live_max_order_usd, live_max_orders_per_day, live_max_daily_loss_usd FROM trading_settings WHERE user_id = ?1",
+                params![user],
+                |r| Ok(UserLiveLimits { max_order_usd: r.get(0)?, max_orders_per_day: r.get(1)?, max_daily_loss_usd: r.get(2)? }),
+            )
+            .optional()?
+            .unwrap_or_default())
     }
 
-    /// Values above the server ceiling are refused.
+    /// Values above the server ceiling (`ALPACA_LIVE_*`) are refused.
     pub fn set_user_limits(&self, user: UserId, limits: &UserLiveLimits) -> Result<()> {
-        let _ = (user, limits);
-        Err(not_yet())
+        self.set_user_limits_within(user, limits, &LiveLimits::from_env())
+    }
+
+    /// `set_user_limits` against explicit ceilings. Each value must be finite, not negative
+    /// and at most the ceiling; `None` means "use the server value".
+    pub fn set_user_limits_within(&self, user: UserId, limits: &UserLiveLimits, ceiling: &LiveLimits) -> Result<()> {
+        let check_f = |name: &str, v: Option<f64>, max: f64| -> Result<(), VaultError> {
+            match v {
+                Some(x) if !x.is_finite() || x < 0.0 => Err(VaultError::Invalid(format!("{name} must be a number of at least 0"))),
+                Some(x) if x > max => Err(VaultError::Invalid(format!("{name} {x} is above the server limit {max}"))),
+                _ => Ok(()),
+            }
+        };
+        check_f("max_order_usd", limits.max_order_usd, ceiling.max_order_usd)?;
+        check_f("max_daily_loss_usd", limits.max_daily_loss_usd, ceiling.max_daily_loss_usd)?;
+        match limits.max_orders_per_day {
+            Some(n) if n < 0 => return Err(VaultError::Invalid("max_orders_per_day must be at least 0".into()).into()),
+            Some(n) if n > ceiling.max_orders_per_day => {
+                return Err(VaultError::Invalid(format!(
+                    "max_orders_per_day {n} is above the server limit {}",
+                    ceiling.max_orders_per_day
+                ))
+                .into())
+            }
+            _ => {}
+        }
+        let conn = self.db.connect()?;
+        conn.execute(
+            "INSERT INTO trading_settings (user_id, live_max_order_usd, live_max_orders_per_day, live_max_daily_loss_usd, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(user_id) DO UPDATE SET live_max_order_usd = excluded.live_max_order_usd,
+                live_max_orders_per_day = excluded.live_max_orders_per_day,
+                live_max_daily_loss_usd = excluded.live_max_daily_loss_usd, updated_at = excluded.updated_at",
+            params![user, limits.max_order_usd, limits.max_orders_per_day, limits.max_daily_loss_usd, now_ts()],
+        )?;
+        Ok(())
     }
 
     /// The broker for this user right now. Owner: `AlpacaAccount::from_env()`. Others: the
-    /// stored keys for the active env (live only with a verified live connection), or an
-    /// unconfigured account. A decryption failure yields an unconfigured account and an error log.
+    /// stored keys for the active env (live only with a verified live connection and the
+    /// server switch), or an unconfigured account. A decryption failure yields an
+    /// unconfigured account and an error log. Never the env keys for a non-owner.
     pub fn broker_for(&self, user: &UserRecord) -> Arc<dyn Broker> {
         if user.is_owner() {
             return Arc::new(AlpacaAccount::from_env());
         }
-        Arc::new(AlpacaAccount::for_user(None, AlpacaEnv::Paper, false, UserLiveLimits::default()))
+        Arc::new(self.account_for(user.id, user.is_active(), live_opt_in(), &LiveLimits::from_env()))
+    }
+
+    /// `broker_for` for a non-owner with the server switch and ceilings injected (tests).
+    pub fn account_for(&self, user: UserId, active: bool, server_live_switch: bool, ceilings: &LiveLimits) -> AlpacaAccount {
+        let unconfigured = || AlpacaAccount::with_parts(None, AlpacaEnv::Paper, false, false, ceilings, &UserLiveLimits::default());
+        if !active {
+            return unconfigured();
+        }
+        let built = (|| -> Result<AlpacaAccount> {
+            let env = self.active_env(user)?;
+            let limits = self.user_limits(user)?;
+            let (keys, verified) = match self.row(user, Provider::Alpaca, env.into())? {
+                None => (None, false),
+                Some(row) => {
+                    let secret = self.unseal(user, Provider::Alpaca, env.into(), &row)?;
+                    (secret.alpaca_keys(), row.verified_at.is_some())
+                }
+            };
+            Ok(AlpacaAccount::with_parts(keys, env, verified, server_live_switch, ceilings, &limits))
+        })();
+        match built {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::error!("user {user}: Alpaca connection unusable, trading disabled: {e}");
+                unconfigured()
+            }
+        }
     }
 
     /// Re-encrypt every row under the current key; `old` decrypts. Returns rows rewritten.
+    /// All or nothing (one immediate transaction). Rows that already open under the current
+    /// key are left alone, so a re-run after an interruption is safe.
     pub fn rotate(&self, old: &MasterKey) -> Result<usize> {
-        let _ = old;
-        Err(not_yet())
+        let new = self.key()?;
+        if bool::from(new.bytes().ct_eq(old.bytes())) {
+            bail!("the old and new master keys are the same");
+        }
+        let mut conn = self.db.connect()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        type SealedRow = (i64, String, String, Vec<u8>, Vec<u8>);
+        let rows: Vec<SealedRow> = {
+            let mut stmt = tx.prepare("SELECT user_id, provider, env, nonce, ciphertext FROM credentials")?;
+            let it = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+            it.collect::<rusqlite::Result<_>>()?
+        };
+        let mut rewritten = 0;
+        for (user, provider, env, nonce, ct) in rows {
+            let a = aad(user, &provider, &env);
+            let plain = match open_sealed(old, &a, &nonce, &ct) {
+                Ok(p) => p,
+                Err(_) if open_sealed(new, &a, &nonce, &ct).is_ok() => continue,
+                Err(_) => bail!(
+                    "a stored connection (user {user}, {provider}/{env}) opens with neither key; nothing was changed"
+                ),
+            };
+            let (n2, ct2) = seal(new, &a, &plain)?;
+            tx.execute(
+                "UPDATE credentials SET nonce = ?4, ciphertext = ?5, key_version = key_version + 1
+                 WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+                params![user, provider, env, &n2[..], ct2],
+            )?;
+            rewritten += 1;
+        }
+        tx.commit()?;
+        Ok(rewritten)
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::auth::testing::{add_user, auth_in};
+    use crate::auth::{AuthState, Role};
+
+    pub const TEST_KEY_ID: &str = "PKTESTKEYID0042ABCD";
+    pub const TEST_SECRET: &str = "sk-very-secret-value-0xDEADBEEF";
+
+    pub fn alpaca_fields() -> Fields {
+        let mut f = Fields::new();
+        f.insert("key_id".into(), TEST_KEY_ID.into());
+        f.insert("secret".into(), TEST_SECRET.into());
+        f
+    }
+
+    pub fn test_key() -> MasterKey {
+        MasterKey::from_base64(&MasterKey::generate_base64()).unwrap()
+    }
+
+    pub fn key_copy(k: &MasterKey) -> MasterKey {
+        MasterKey::from_base64(&base64::engine::general_purpose::STANDARD.encode(k.bytes())).unwrap()
+    }
+
+    /// An auth db with two non-owner traders, and a vault over it.
+    pub fn setup(dir: &std::path::Path, key: Option<MasterKey>) -> (AuthState, Arc<Vault>, UserId, UserId) {
+        let auth = auth_in(dir);
+        let a = add_user(&auth, "alice", Role::Trader).user.id;
+        let b = add_user(&auth, "bob", Role::Trader).user.id;
+        let vault = Vault::new(auth.db.clone(), key);
+        (auth, vault, a, b)
+    }
+
+    fn server() -> LiveLimits {
+        LiveLimits { max_order_usd: 500.0, max_orders_per_day: 3, max_daily_loss_usd: 200.0 }
+    }
 
     #[test]
     fn provider_spec_is_complete_and_serializes() {
@@ -389,15 +882,244 @@ mod tests {
 
     #[test]
     fn secrets_and_keys_never_print() {
-        let mut f = Fields::new();
-        f.insert("key_id".into(), "PKVISIBLE1234".into());
-        f.insert("secret".into(), "very-secret-value".into());
-        let s = Secret::new(Provider::Alpaca, Env::Paper, &f);
-        assert_eq!(s.alpaca_keys().unwrap().key_id.as_str(), "PKVISIBLE1234");
+        let s = Secret::new(Provider::Alpaca, Env::Paper, &alpaca_fields());
+        assert_eq!(s.alpaca_keys().unwrap().key_id.as_str(), TEST_KEY_ID);
         let dbg = format!("{s:?}");
-        assert!(!dbg.contains("very-secret") && !dbg.contains("PKVISIBLE"), "{dbg}");
+        assert!(!dbg.contains("very-secret") && !dbg.contains(TEST_KEY_ID), "{dbg}");
         let k = MasterKey::from_base64(&MasterKey::generate_base64()).unwrap();
         assert_eq!(format!("{k:?}"), "MasterKey(<redacted>)");
         assert!(MasterKey::from_base64("c2hvcnQ=").is_err());
+        assert!(MasterKey::from_base64("not base64 at all!").is_err());
+    }
+
+    #[test]
+    fn round_trip_keeps_extra_and_never_stores_plaintext() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, vault, a, _) = setup(dir.path(), Some(test_key()));
+        let info = vault.save(a, Provider::Alpaca, Env::Paper, &alpaca_fields(), true).unwrap();
+        assert_eq!(info.key_hint, "ABCD");
+        assert!(info.verified_at.is_some());
+        let s = vault.load(a, Provider::Alpaca, Env::Paper).unwrap().unwrap();
+        let k = s.alpaca_keys().unwrap();
+        assert_eq!((k.key_id.as_str(), k.secret.as_str()), (TEST_KEY_ID, TEST_SECRET));
+
+        let mut m = Fields::new();
+        m.insert("api_key".into(), "model-key-123456789".into());
+        m.insert("base_url".into(), "https://models.example.com/".into());
+        m.insert("model".into(), "jev-2".into());
+        let info = vault.save(a, Provider::Model, Env::Default, &m, false).unwrap();
+        assert_eq!(info.extra, serde_json::json!({"base_url": "https://models.example.com", "model": "jev-2"}));
+        assert!(info.verified_at.is_none());
+        let s = vault.load(a, Provider::Model, Env::Default).unwrap().unwrap();
+        assert_eq!(s.get("api_key"), Some("model-key-123456789"));
+        assert_eq!(s.get("base_url"), Some("https://models.example.com"));
+        assert_eq!(s.get("model"), Some("jev-2"));
+
+        // The database file never holds a secret in clear.
+        let conn = auth.db.connect().unwrap();
+        let mut stmt = conn.prepare("SELECT key_hint, ciphertext, extra_json FROM credentials").unwrap();
+        let rows: Vec<(String, Vec<u8>, String)> =
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(|r| r.unwrap()).collect();
+        for (hint, ct, extra) in rows {
+            let all = format!("{hint}{}{extra}", String::from_utf8_lossy(&ct));
+            for s in [TEST_KEY_ID, TEST_SECRET, "model-key-123456789"] {
+                assert!(!all.contains(s));
+            }
+        }
+        let list = vault.list(a).unwrap();
+        assert_eq!(list.iter().map(|c| (c.provider, c.env)).collect::<Vec<_>>(), vec![(Provider::Alpaca, Env::Paper), (Provider::Model, Env::Default)]);
+        let json = serde_json::to_string(&list).unwrap();
+        assert!(!json.contains(TEST_SECRET) && !json.contains(TEST_KEY_ID) && !json.contains("model-key"), "{json}");
+    }
+
+    #[test]
+    fn ciphertext_moved_to_another_user_provider_or_env_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, vault, a, b) = setup(dir.path(), Some(test_key()));
+        vault.save(a, Provider::Alpaca, Env::Paper, &alpaca_fields(), true).unwrap();
+        let conn = auth.db.connect().unwrap();
+        let copy = |user: UserId, provider: &str, env: &str| {
+            conn.execute(
+                "INSERT OR REPLACE INTO credentials (user_id, provider, env, key_hint, nonce, ciphertext, extra_json, verified_at, created_at, updated_at)
+                 SELECT ?1, ?2, ?3, key_hint, nonce, ciphertext, extra_json, verified_at, created_at, updated_at
+                 FROM credentials WHERE user_id = ?4 AND provider = 'alpaca' AND env = 'paper'",
+                params![user, provider, env, a],
+            )
+            .unwrap();
+        };
+        copy(b, "alpaca", "paper");
+        copy(a, "alpaca", "live");
+        copy(a, "newsapi", "default");
+        for (u, p, e) in [(b, Provider::Alpaca, Env::Paper), (a, Provider::Alpaca, Env::Live), (a, Provider::Newsapi, Env::Default)] {
+            let err = vault.load(u, p, e).unwrap_err();
+            assert!(matches!(err.downcast_ref::<VaultError>(), Some(VaultError::Decrypt)), "{err}");
+        }
+        // The original still opens.
+        assert!(vault.load(a, Provider::Alpaca, Env::Paper).unwrap().is_some());
+        // A moved row never becomes B's broker keys.
+        let acct = vault.account_for(b, true, true, &server());
+        assert!(!acct.configured());
+        assert_eq!(acct.mode(), None);
+    }
+
+    #[test]
+    fn wrong_master_key_fails_and_no_key_is_503_material() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, vault, a, _) = setup(dir.path(), Some(test_key()));
+        vault.save(a, Provider::Newsapi, Env::Default, &Fields::from([("api_key".to_string(), "newsapi-key-0000111".to_string())]), true).unwrap();
+        let other = Vault::new(auth.db.clone(), Some(test_key()));
+        let err = other.load(a, Provider::Newsapi, Env::Default).unwrap_err();
+        assert!(matches!(err.downcast_ref::<VaultError>(), Some(VaultError::Decrypt)));
+        let keyless = Vault::new(auth.db.clone(), None);
+        assert!(!keyless.key_configured());
+        let err = keyless.save(a, Provider::Alpaca, Env::Paper, &alpaca_fields(), false).unwrap_err();
+        assert!(matches!(err.downcast_ref::<VaultError>(), Some(VaultError::NoMasterKey)));
+        let err = keyless.load(a, Provider::Newsapi, Env::Default).unwrap_err();
+        assert!(matches!(err.downcast_ref::<VaultError>(), Some(VaultError::NoMasterKey)));
+        // No row, no key: just None (clients.rs relies on this).
+        assert!(keyless.load(a, Provider::Model, Env::Default).unwrap().is_none());
+        // Listing and deleting need no key.
+        assert_eq!(keyless.list(a).unwrap().len(), 1);
+        assert!(keyless.delete(a, Provider::Newsapi, Env::Default).unwrap());
+    }
+
+    #[test]
+    fn fields_are_validated() {
+        let bad = |p: Provider, e: Env, pairs: &[(&str, &str)]| {
+            let f: Fields = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            normalize(p, e, &f).unwrap_err()
+        };
+        assert!(matches!(bad(Provider::Alpaca, Env::Paper, &[("key_id", "PK1234567890")]), VaultError::Invalid(_)));
+        assert!(matches!(bad(Provider::Alpaca, Env::Default, &[("key_id", "a"), ("secret", "b")]), VaultError::Invalid(_)));
+        assert!(matches!(bad(Provider::Newsapi, Env::Default, &[("api_key", "k"), ("evil", "x")]), VaultError::Invalid(_)));
+        assert!(matches!(bad(Provider::Newsapi, Env::Default, &[("api_key", "line\nbreak")]), VaultError::Invalid(_)));
+        for url in ["http://models.example.com", "https://localhost", "https://127.0.0.1", "https://[::1]/", "https://u:p@h.example.com", "https://169.254.169.254", "https://x.internal", "not a url"] {
+            let e = bad(Provider::Model, Env::Default, &[("api_key", "k123456789012"), ("base_url", url)]);
+            assert!(matches!(e, VaultError::Invalid(_)), "{url}");
+        }
+        assert!(matches!(bad(Provider::Model, Env::Default, &[("api_key", "k"), ("model", "a b")]), VaultError::Invalid(_)));
+        // Error messages never echo a value.
+        let e = bad(Provider::Newsapi, Env::Default, &[("api_key", "SECRETVALUE\u{7}")]);
+        assert!(!e.to_string().contains("SECRETVALUE"));
+        // Hints count characters and stay short for short keys.
+        assert_eq!(key_hint("ééééééééééééABCD"), "ABCD");
+        assert_eq!(key_hint("short"), "");
+        assert_eq!(key_hint("12345678"), "78");
+    }
+
+    #[test]
+    fn rotation_re_encrypts_every_row_and_is_rerunnable() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = test_key();
+        let (auth, vault, a, b) = setup(dir.path(), Some(key_copy(&old)));
+        vault.save(a, Provider::Alpaca, Env::Paper, &alpaca_fields(), true).unwrap();
+        vault.save(b, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        vault.save(b, Provider::Newsapi, Env::Default, &Fields::from([("api_key".to_string(), "newsapi-key-0000111".to_string())]), false).unwrap();
+        let before: Vec<Vec<u8>> = {
+            let c = auth.db.connect().unwrap();
+            let mut s = c.prepare("SELECT ciphertext FROM credentials ORDER BY user_id, provider, env").unwrap();
+            let v = s.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+            v
+        };
+        let new = test_key();
+        let rotated = Vault::new(auth.db.clone(), Some(key_copy(&new)));
+        assert_eq!(rotated.rotate(&old).unwrap(), 3);
+        assert_eq!(rotated.rotate(&old).unwrap(), 0, "a re-run skips rows already under the new key");
+        let c = auth.db.connect().unwrap();
+        let after: Vec<(Vec<u8>, i64)> = {
+            let mut s = c.prepare("SELECT ciphertext, key_version FROM credentials ORDER BY user_id, provider, env").unwrap();
+            let v = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect();
+            v
+        };
+        for ((ct, ver), old_ct) in after.iter().zip(&before) {
+            assert_ne!(ct, old_ct);
+            assert_eq!(*ver, 2);
+        }
+        assert!(rotated.load(a, Provider::Alpaca, Env::Paper).unwrap().is_some());
+        assert!(rotated.load(b, Provider::Newsapi, Env::Default).unwrap().is_some());
+        assert!(vault.load(a, Provider::Alpaca, Env::Paper).is_err(), "the old key no longer opens");
+        // Same key twice is refused; a row under neither key aborts the whole rotation.
+        assert!(rotated.rotate(&key_copy(&new)).is_err());
+        let third = Vault::new(auth.db.clone(), Some(test_key()));
+        assert!(third.rotate(&test_key()).is_err());
+        assert!(rotated.load(a, Provider::Alpaca, Env::Paper).unwrap().is_some(), "an aborted rotation changes nothing");
+    }
+
+    #[test]
+    fn active_env_and_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_auth, vault, a, b) = setup(dir.path(), Some(test_key()));
+        assert_eq!(vault.active_env(a).unwrap(), AlpacaEnv::Paper);
+        // Live needs a verified live connection.
+        assert!(vault.set_active_env(a, AlpacaEnv::Live).is_err());
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), false).unwrap();
+        let err = vault.set_active_env(a, AlpacaEnv::Live).unwrap_err();
+        assert!(matches!(err.downcast_ref::<VaultError>(), Some(VaultError::Conflict(_))));
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        vault.set_active_env(a, AlpacaEnv::Live).unwrap();
+        assert_eq!(vault.active_env(a).unwrap(), AlpacaEnv::Live);
+        assert_eq!(vault.active_env(b).unwrap(), AlpacaEnv::Paper);
+        // A verified re-save keeps live; an unverified one drops back to paper.
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        assert_eq!(vault.active_env(a).unwrap(), AlpacaEnv::Live);
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), false).unwrap();
+        assert_eq!(vault.active_env(a).unwrap(), AlpacaEnv::Paper);
+        // Deleting the live connection drops back to paper too.
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        vault.set_active_env(a, AlpacaEnv::Live).unwrap();
+        assert!(vault.delete(a, Provider::Alpaca, Env::Live).unwrap());
+        assert_eq!(vault.active_env(a).unwrap(), AlpacaEnv::Paper);
+        // Keys removed behind the vault's back (the admin reset statement), then re-added:
+        // a fresh insert never resumes live without the step-up.
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        vault.set_active_env(a, AlpacaEnv::Live).unwrap();
+        _auth.db.connect().unwrap().execute("DELETE FROM credentials WHERE user_id = ?1", params![a]).unwrap();
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        assert_eq!(vault.active_env(a).unwrap(), AlpacaEnv::Paper);
+        assert_eq!(vault.delete_all(a).unwrap(), 1);
+
+        let ceiling = server();
+        let tight = UserLiveLimits { max_order_usd: Some(100.0), max_orders_per_day: Some(1), max_daily_loss_usd: None };
+        vault.set_user_limits_within(a, &tight, &ceiling).unwrap();
+        assert_eq!(vault.user_limits(a).unwrap(), tight);
+        assert_eq!(vault.user_limits(b).unwrap(), UserLiveLimits::default());
+        for over in [
+            UserLiveLimits { max_order_usd: Some(501.0), ..Default::default() },
+            UserLiveLimits { max_orders_per_day: Some(4), ..Default::default() },
+            UserLiveLimits { max_daily_loss_usd: Some(f64::INFINITY), ..Default::default() },
+            UserLiveLimits { max_order_usd: Some(-1.0), ..Default::default() },
+        ] {
+            let err = vault.set_user_limits_within(a, &over, &ceiling).unwrap_err();
+            assert!(matches!(err.downcast_ref::<VaultError>(), Some(VaultError::Invalid(_))), "{over:?}");
+        }
+        assert_eq!(vault.user_limits(a).unwrap(), tight, "a refused change leaves the limits as they were");
+    }
+
+    #[test]
+    fn broker_for_follows_the_live_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, vault, a, b) = setup(dir.path(), Some(test_key()));
+        let ceiling = server();
+        // No keys: unconfigured, never the env keys.
+        let acct = vault.account_for(a, true, true, &ceiling);
+        assert!(!acct.configured() && acct.mode().is_none());
+        // Paper keys: paper.
+        vault.save(a, Provider::Alpaca, Env::Paper, &alpaca_fields(), false).unwrap();
+        assert_eq!(vault.account_for(a, true, true, &ceiling).mode(), Some("paper"));
+        // Live chosen with a verified live connection: live only with the server switch.
+        vault.save(a, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        vault.set_active_env(a, AlpacaEnv::Live).unwrap();
+        assert_eq!(vault.account_for(a, true, true, &ceiling).mode(), Some("live"));
+        let off = vault.account_for(a, true, false, &ceiling);
+        assert_eq!(off.mode(), None, "switch off: not live and not paper");
+        // User limits tighten the live account.
+        vault.set_user_limits_within(a, &UserLiveLimits { max_order_usd: Some(50.0), ..Default::default() }, &ceiling).unwrap();
+        assert_eq!(vault.account_for(a, true, true, &ceiling).live_limits().max_order_usd, 50.0);
+        // Inactive users and other users get nothing.
+        assert!(!vault.account_for(a, false, true, &ceiling).configured());
+        assert!(!vault.account_for(b, true, true, &ceiling).configured());
+        // Undecryptable keys: unconfigured.
+        let wrong = Vault::new(auth.db.clone(), Some(test_key()));
+        assert!(!wrong.account_for(a, true, true, &ceiling).configured());
     }
 }

@@ -23,11 +23,14 @@ export PATH="$PWD/target/release:$PATH"      # or: cargo install --path .
 ### Try it with no keys
 
 ```bash
-ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
+export ADT_ENV_FILE=/dev/null TRADER_JOURNAL_PATH=/tmp/adt-demo/journal.db
+adt user add yourname        # your account; asks for a password (12+ characters)
+DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
 
-Open [http://127.0.0.1:8000/desk](http://127.0.0.1:8000/desk). Quotes and bars are simulated and
-labeled **DEMO DATA**.
+Open [http://127.0.0.1:8000/desk](http://127.0.0.1:8000/desk) and sign in. Quotes and bars are
+simulated and labeled **DEMO DATA**. The desk always asks for a password; see
+[Signing in](/docs/accounts).
 
 <Callout>
 Settings in `.env` win over variables you set in the shell, and `.env.example` sets
@@ -51,7 +54,9 @@ ALPACA_SECRET_KEY=...
 TYPESAFE_API_KEY=...
 ```
 
-Check the setup with `adt status` (it never prints secrets), then run `adt desk`. With the defaults, both agents report what they would do and place **no
+Check the setup with `adt status` (it never prints secrets), create your account once with
+`adt user add yourname`, then run `adt desk` and sign in. The first account is the owner and trades
+with the keys in `.env`. With the defaults, both agents report what they would do and place **no
 orders**.
 
 </Step>

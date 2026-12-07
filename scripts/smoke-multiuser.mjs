@@ -181,9 +181,9 @@ function socket(cookie, origin) {
       clearTimeout(timer);
       resolveP({ status: 0, error: e.message });
     });
-    req.on('upgrade', (res, sock) => {
+    req.on('upgrade', (res, sock, head) => {
       let buf = Buffer.alloc(0);
-      sock.on('data', (chunk) => {
+      const feed = (chunk) => {
         buf = Buffer.concat([buf, chunk]);
         // One unmasked server frame: opcode, length (7/16/64-bit), payload.
         if (buf.length < 2) return;
@@ -205,7 +205,10 @@ function socket(cookie, origin) {
         sock.destroy();
         if (opcode === 0x8) resolveP({ status: 101, closeCode: payload.length >= 2 ? payload.readUInt16BE(0) : 1005 });
         else resolveP({ status: 101, first: payload.toString('utf8') });
-      });
+      };
+      // The first frame may arrive together with the 101 response.
+      if (head && head.length) feed(head);
+      sock.on('data', feed);
       sock.on('close', () => {
         clearTimeout(timer);
         resolveP({ status: 101, closeCode: 1006 });

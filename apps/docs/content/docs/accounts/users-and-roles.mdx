@@ -48,6 +48,9 @@ at the broker; do that first if you need to.
 **Resetting a password** signs the person out, stops their autopilot and deletes every key they saved.
 They add their keys again after choosing a new password.
 
+Admins cannot change their own role or status, or reset their own password from the Admin page
+(use Account → Password). Only the owner can sign the owner out.
+
 Accounts are never deleted, only disabled, and user numbers are never reused, so a new account can
 never pick up an old one's data. To remove a disabled user's files, delete their folder under
 `data/users/` by hand.

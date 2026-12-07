@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::harness::{equity_of, eventually, held_symbol, run, Call};
+use super::harness::{equity_of, eventually, held_symbol, run, run_opts, Call, Opts};
 use crate::auth::{Role, OWNER_ID};
 
 fn kinds(w: &super::harness::World, id: i64, kind: &str) -> usize {
@@ -121,7 +121,8 @@ fn events_are_per_user_and_ignore_user_id_hints() {
 #[test]
 #[ignore = "needs merge: A, C"]
 fn account_and_positions_come_from_each_users_broker_even_back_to_back() {
-    run(|w| async move {
+    // Demo mode answers account and positions without a broker; this test needs the broker path.
+    run_opts(Opts::default().env("DESK_DEMO_MODE", "false"), |w| async move {
         let a = w.add("alice", Role::Trader);
         let b = w.add("bob", Role::Trader);
         let (ea, eb) = (format!("{}", equity_of(a.user.id) as i64), format!("{}", equity_of(b.user.id) as i64));

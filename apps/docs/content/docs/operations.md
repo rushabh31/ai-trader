@@ -22,7 +22,9 @@ If you ever run `cargo clean`, rebuild before using Claude Code: the order-guard
 ## 2. First run, no keys needed
 
 ```bash
-ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
+export ADT_ENV_FILE=/dev/null TRADER_JOURNAL_PATH=/tmp/adt-demo/journal.db
+adt user add yourname        # once: the owner account
+DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
 
 `ADT_ENV_FILE=/dev/null` matters: settings in `.env` win over the shell, and `.env.example` sets
@@ -228,8 +230,11 @@ Use `adt status` first for any setup question; it never prints secrets.
 Never point experiments at your real journal or account:
 
 ```bash
-ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch.db \
+export ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch/journal.db
+echo 'a long scratch password' | adt user add tester --password-stdin
 DESK_DEMO_MODE=true DESK_START_NEWSBOT=false DESK_PORT=8123 adt desk
 ```
 
-`ADT_ENV_FILE` is read instead of `.env` (an empty file is fine).
+`ADT_ENV_FILE` is read instead of `.env` (an empty file is fine). `auth.db` and `users/` are created
+next to `TRADER_JOURNAL_PATH`, so a scratch journal keeps accounts out of your real `data/` too.
+`node scripts/smoke-multiuser.mjs <port>` runs a full two-user check this way.

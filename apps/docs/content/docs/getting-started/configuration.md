@@ -215,6 +215,7 @@ Leave `ALPACA_TRADING_BASE_URL` unset and `ALPACA_LIVE_TRADING=false`. See [Oper
 
 **Isolated test run (never touches your account or journal):**
 ```bash
-ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch.db \
+export ADT_ENV_FILE=/tmp/scratch.env TRADER_JOURNAL_PATH=/tmp/scratch/journal.db
+echo 'a long scratch password' | adt user add tester --password-stdin
 DESK_DEMO_MODE=true DESK_START_NEWSBOT=false DESK_PORT=8123 adt desk
 ```

@@ -93,7 +93,7 @@ when an upgrade is pending, and `adt db downgrade --to N` steps back.
 | `ADT_MASTER_KEY_OLD` / `ADT_MASTER_KEY_OLD_FILE` | none | The previous key, only for `adt auth rotate-key`. |
 | `DESK_PUBLIC_ORIGIN` | none | The HTTPS address people use, behind a proxy. |
 | `DESK_COOKIE_SECURE` | `auto` | `auto` (Secure when the public origin is https), `true`, `false`. |
-| `DESK_TRUSTED_PROXY` | `false` | Take the visitor's address from `X-Forwarded-For`. Only behind your own proxy. |
+| `DESK_TRUSTED_PROXY` | `false` | Take the visitor's address from the last `X-Forwarded-For` entry (the one your proxy adds). Only behind your own proxy. |
 | `DESK_SESSION_IDLE_HOURS` | `24` | Sign-in ends after this long unused. |
 | `DESK_SESSION_MAX_DAYS` | `14` | Sign-in ends after this long in any case. |
 | `ADT_SHARE_SERVER_KEYS` | `false` | Let users without their own model or NewsAPI key use the server's. |

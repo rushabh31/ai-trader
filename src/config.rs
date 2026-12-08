@@ -17,24 +17,30 @@ pub const MODES: [&str; 2] = ["review", "live"];
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 /// The project directory: `ADT_PROJECT_ROOT`, else the nearest ancestor of the current
-/// directory (then of the executable) that holds `static/desk.html`, else the current directory.
+/// directory (then of the executable) that holds `static/home.html`, else the current directory.
 pub fn project_root() -> &'static Path {
     ROOT.get_or_init(|| {
         if let Some(root) = std::env::var_os("ADT_PROJECT_ROOT") {
             return PathBuf::from(root);
         }
-        let has_desk = |p: &Path| p.join("static").join("desk.html").is_file();
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        if let Some(found) = cwd.ancestors().find(|p| has_desk(p)) {
-            return found.to_path_buf();
-        }
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(found) = exe.ancestors().find(|p| has_desk(p)) {
-                return found.to_path_buf();
-            }
-        }
-        cwd
+        find_root(&cwd, std::env::current_exe().ok().as_deref())
     })
+}
+
+/// The marker page that identifies the project root (v5: the Home page).
+const ROOT_MARKER: &str = "home.html";
+
+/// The nearest ancestor of `cwd`, then of `exe`, that holds `static/home.html`; else `cwd`.
+fn find_root(cwd: &Path, exe: Option<&Path>) -> PathBuf {
+    let has_marker = |p: &Path| p.join("static").join(ROOT_MARKER).is_file();
+    if let Some(found) = cwd.ancestors().find(|p| has_marker(p)) {
+        return found.to_path_buf();
+    }
+    if let Some(found) = exe.and_then(|e| e.ancestors().find(|p| has_marker(p))) {
+        return found.to_path_buf();
+    }
+    cwd.to_path_buf()
 }
 
 pub fn env_path() -> PathBuf {
@@ -247,6 +253,26 @@ pub fn journal_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_root_is_found_from_a_subdirectory_by_the_home_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let sub = root.join("apps").join("docs");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(root.join("static")).unwrap();
+        // The retired v4 page no longer marks the root.
+        std::fs::write(root.join("static").join("desk.html"), "").unwrap();
+        assert_eq!(find_root(&sub, None), sub, "desk.html must not mark the root");
+        std::fs::write(root.join("static").join("home.html"), "").unwrap();
+        assert_eq!(find_root(&sub, None), root);
+        assert_eq!(find_root(&root, None), root);
+        // Elsewhere, the executable's ancestors are tried next, then the current directory.
+        let other = tempfile::tempdir().unwrap();
+        let exe = root.join("target").join("release").join("adt");
+        assert_eq!(find_root(other.path(), Some(&exe)), root);
+        assert_eq!(find_root(other.path(), None), other.path());
+    }
 
     #[test]
     fn parses_env_lines() {

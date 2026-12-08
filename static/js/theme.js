@@ -1,4 +1,16 @@
-/** Shared by the desk and the agents page: light/dark, the logo, chart colours (Ennead design). */
+/**
+ * Theme: light and dark, the logo and wordmark, chart colours and actor glyphs (Ennead design).
+ * Loaded on every page after brand.js. Owner: workstream D.
+ *
+ *   Theme.toggle()              switch light/dark, remember it, fire `themechange` on window
+ *   Theme.set('light'|'dark')   the same with an explicit theme
+ *   Theme.color(token, alpha?)  a CSS token resolved to rgba() for canvas charts
+ *   Theme.chartOptions(extra), Theme.candleOptions()   lightweight-charts options
+ *   Theme.glyph(agent, size?), Theme.neutralGlyph(size?)   actor glyph HTML
+ *   Theme.tidy(msg, tag?), Theme.rich(msg, tag?), Theme.esc, Theme.usd   plain wording helpers
+ * [data-brand] gets the logo and wordmark; [data-theme-toggle] buttons switch the theme.
+ * The full-screen chart ("Expand", F, Esc) is for the pre-v5 pages that still carry it.
+ */
 (() => {
   'use strict';
   const root = document.documentElement;
@@ -16,6 +28,14 @@
   // The browser's own chrome follows the page theme, whatever the system says.
   const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#090B10' : '#F5F6F8'));
   syncChrome();
+
+  function set(theme) {
+    root.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+    try { localStorage.setItem('adt_theme', root.dataset.theme); } catch { /* private window: not remembered */ }
+    syncChrome();
+    window.dispatchEvent(new Event('themechange'));
+  }
+  const toggle = () => set(root.dataset.theme === 'dark' ? 'light' : 'dark');
 
   // Canvas charts need concrete colours, so resolve a token through a probe element.
   let probe;
@@ -71,12 +91,7 @@
     });
     // Static glyphs in the markup (tabs, crew cells).
     document.querySelectorAll('[data-glyph]').forEach((el) => { el.outerHTML = glyph(el.dataset.glyph, el.dataset.size); });
-    document.querySelectorAll('[data-theme-toggle]').forEach((button) => button.addEventListener('click', () => {
-      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-      try { localStorage.setItem('adt_theme', root.dataset.theme); } catch { /* private window: not remembered */ }
-      syncChrome();
-      window.dispatchEvent(new Event('themechange'));
-    }));
+    document.querySelectorAll('[data-theme-toggle]').forEach((button) => button.addEventListener('click', toggle));
     restoreExpanded();
   });
 
@@ -150,5 +165,5 @@
     card.querySelector('[data-expand]').focus();
   });
 
-  window.Theme = { color, chartOptions, candleOptions, glyph, neutralGlyph, tidy, rich, esc, usd };
+  window.Theme = { set, toggle, color, chartOptions, candleOptions, glyph, neutralGlyph, tidy, rich, esc, usd };
 })();

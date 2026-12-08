@@ -180,7 +180,7 @@ impl Provider {
         match (self, env) {
             (Provider::Alpaca, Env::Live) => "Alpaca live (real money)",
             (Provider::Alpaca, _) => "Alpaca paper",
-            (Provider::Model, _) => "Model (headline judgments)",
+            (Provider::Model, _) => "Typesafe (Jev)",
             (Provider::Newsapi, _) => "NewsAPI",
             (Provider::Anthropic, _) => "Anthropic (Claude)",
             (Provider::Openai, _) => "OpenAI-compatible",
@@ -458,13 +458,62 @@ impl MasterKey {
     /// v5 decision 4 (section 2.10): `ADT_MASTER_KEY` / `ADT_MASTER_KEY_FILE` when set;
     /// otherwise, when `ADT_MASTER_KEY_AUTOGEN` is not false, `<data_dir>/master.key`
     /// (created with mode 0600 on first use, with one warning). `Ok(None)` when unset and
-    /// auto-create is off.
-    ///
-    /// Phase 0 contract stub: reads the env only (`from_env`); workstream A adds the file.
+    /// auto-create is off. A `master.key` that is not a valid key is an error, never
+    /// overwritten.
     pub fn from_env_or_file(data_dir: &std::path::Path) -> Result<Option<Self>> {
-        let _ = data_dir;
-        Self::from_env()
+        if let Some(k) = Self::from_env()? {
+            return Ok(Some(k));
+        }
+        if !autogen_enabled(config::secret("ADT_MASTER_KEY_AUTOGEN").as_deref())? {
+            return Ok(None);
+        }
+        Self::load_or_create(&data_dir.join(MASTER_KEY_FILE)).map(Some)
     }
+
+    /// Read `path`, or create it (mode 0600, `create_new`, so a concurrent start never
+    /// overwrites a key another process just wrote).
+    pub fn load_or_create(path: &std::path::Path) -> Result<Self> {
+        use std::io::Write;
+        let read = |path: &std::path::Path| -> Result<Self> {
+            let text = Zeroizing::new(std::fs::read_to_string(path).map_err(|e| anyhow!("cannot read {}: {e}", path.display()))?);
+            warn_if_readable_by_others(path);
+            Self::from_base64(&text).map_err(|_| {
+                anyhow!("{} is not a valid master key (32 bytes, base64); fix or remove it. It was not changed.", path.display())
+            })
+        };
+        if path.exists() {
+            return read(path);
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| anyhow!("cannot create {}: {e}", dir.display()))?;
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = match opts.open(path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return read(path),
+            Err(e) => bail!("cannot create {}: {e}", path.display()),
+        };
+        let encoded = Zeroizing::new(Self::generate_base64());
+        file.write_all(format!("{}\n", encoded.as_str()).as_bytes())
+            .and_then(|_| file.sync_all())
+            .map_err(|e| anyhow!("cannot write {}: {e}", path.display()))?;
+        let msg = format!(
+            "Created a master key for stored connections at {} (mode 0600). Keep a copy of this file: `adt db backup` \
+             does not include it, and without it keys saved in Settings must be entered again. Set ADT_MASTER_KEY or \
+             ADT_MASTER_KEY_FILE to use your own, or ADT_MASTER_KEY_AUTOGEN=false to turn this off.",
+            path.display()
+        );
+        tracing::warn!("{msg}");
+        eprintln!("warning: {msg}");
+        Self::from_base64(&encoded)
+    }
+
     pub fn generate_base64() -> String {
         let mut key = Zeroizing::new([0u8; 32]);
         rand::rngs::OsRng.fill_bytes(key.as_mut());
@@ -473,6 +522,35 @@ impl MasterKey {
     pub(crate) fn bytes(&self) -> &[u8; 32] {
         &self.0
     }
+}
+
+/// The file `from_env_or_file` reads or creates next to `auth.db`.
+pub const MASTER_KEY_FILE: &str = "master.key";
+
+/// `ADT_MASTER_KEY_AUTOGEN`: unset or empty = true (decision 4); anything that is not a clear
+/// yes or no is an error, so a typo never silently creates (or skips) a key.
+fn autogen_enabled(v: Option<&str>) -> Result<bool> {
+    match v.map(|s| s.trim().to_ascii_lowercase()) {
+        None => Ok(true),
+        Some(s) if s.is_empty() => Ok(true),
+        Some(s) if ["1", "true", "yes", "on"].contains(&s.as_str()) => Ok(true),
+        Some(s) if ["0", "false", "no", "off"].contains(&s.as_str()) => Ok(false),
+        Some(_) => bail!("ADT_MASTER_KEY_AUTOGEN must be true or false"),
+    }
+}
+
+fn warn_if_readable_by_others(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(path) {
+            if m.permissions().mode() & 0o077 != 0 {
+                tracing::warn!("{} can be read by other users; run: chmod 600 {}", path.display(), path.display());
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 // --- errors -------------------------------------------------------------------------------
@@ -557,6 +635,11 @@ fn valid_model_name(s: &str) -> bool {
 /// (trimmed; empty optional fields dropped) as a `Secret`. Unknown fields, missing required
 /// fields, control characters and over-long values are refused. Never echoes a value.
 pub fn normalize(provider: Provider, env: Env, fields: &Fields) -> Result<Secret, VaultError> {
+    normalize_opts(provider, env, fields, false)
+}
+
+/// `normalize` with the admin opt-in for private model hosts (`ADT_ALLOW_PRIVATE_MODEL_HOSTS`).
+pub fn normalize_opts(provider: Provider, env: Env, fields: &Fields, allow_private: bool) -> Result<Secret, VaultError> {
     if !provider.supports(env) {
         return Err(VaultError::Invalid(format!("{} has no {} connection", provider.as_str(), env.as_str())));
     }
@@ -582,7 +665,7 @@ pub fn normalize(provider: Provider, env: Env, fields: &Fields) -> Result<Secret
             return Err(VaultError::Invalid(format!("{} contains control characters", f.label)));
         }
         let value = match (provider, f.name) {
-            (Provider::Model | Provider::Openai, "base_url") => verify::check_base_url(value)?,
+            (Provider::Model | Provider::Openai, "base_url") => verify::check_base_url_opts(value, allow_private)?,
             (Provider::Model | Provider::Anthropic | Provider::Openai, "model") if !valid_model_name(value) => {
                 return Err(VaultError::Invalid(
                     "Model name may only use letters, digits and . _ : / @ - (at most 100)".into(),
@@ -956,15 +1039,29 @@ impl Vault {
         Ok(())
     }
 
-    /// The broker for this user right now. Owner: `AlpacaAccount::from_env()`. Others: the
-    /// stored keys for the active env (live only with a verified live connection and the
-    /// server switch), or an unconfigured account. A decryption failure yields an
-    /// unconfigured account and an error log. Never the env keys for a non-owner.
+    /// The broker for this user right now. Owner without a stored Alpaca connection:
+    /// `AlpacaAccount::from_env()`, unchanged. Everyone else, the owner with stored Alpaca
+    /// keys included (v5 2.3): the stored keys for the active env (live only with a verified
+    /// live connection and the server switch), or an unconfigured account. A decryption
+    /// failure yields an unconfigured account and an error log. Never the env keys for a
+    /// non-owner, and never stored keys mixed with the env's paper/live decision.
     pub fn broker_for(&self, user: &UserRecord) -> Arc<dyn Broker> {
-        if user.is_owner() {
+        if user.is_owner() && !self.owner_uses_stored_alpaca(user.id) {
             return Arc::new(AlpacaAccount::from_env());
         }
         Arc::new(self.account_for(user.id, user.is_active(), live_opt_in(), &LiveLimits::from_env()))
+    }
+
+    /// For the owner: true once a stored Alpaca connection exists. A database error keeps
+    /// today's env account (logged).
+    pub fn owner_uses_stored_alpaca(&self, owner: UserId) -> bool {
+        match self.has_alpaca_row(owner) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!("user {owner}: cannot read stored connections, keeping the server account: {e:#}");
+                false
+            }
+        }
     }
 
     /// `broker_for` for a non-owner with the server switch and ceilings injected (tests).
@@ -1033,24 +1130,193 @@ impl Vault {
     }
 }
 
-// --- v5 selection (Phase 0 contract; bodies are workstream A's) ----------------------------
+// --- v5: server environment keys (section 2.3) ---------------------------------------------
+
+/// The server environment's provider keys, read once (`from_env`) or built by a test. The
+/// second step of the resolution order: the owner's fallback, and what
+/// `ADT_SHARE_SERVER_KEYS=true` lends to others for the model and news kinds.
+#[derive(Clone, Debug, Default)]
+pub struct ServerKeys {
+    /// `ALPACA_API_KEY` / `ALPACA_SECRET_KEY` are set; `ALPACA_TRADING_BASE_URL` decides which env.
+    pub alpaca_env: Option<AlpacaEnv>,
+    /// `TYPESAFE_API_KEY` (+ `TYPESAFE_BASE_URL`, `TYPESAFE_MODEL`) as a `model/default` secret.
+    pub typesafe: Option<Secret>,
+    /// `NEWS_API_KEY`.
+    pub newsapi: Option<Secret>,
+    /// `ANTHROPIC_API_KEY` (+ `ADT_ANTHROPIC_MODEL`).
+    pub anthropic: Option<Secret>,
+    /// `OPENAI_API_KEY` (+ `OPENAI_BASE_URL`, `ADT_OPENAI_MODEL`).
+    pub openai: Option<Secret>,
+}
+
+fn env_secret(provider: Provider, pairs: &[(&str, Option<String>)]) -> Option<Secret> {
+    let fields: Fields = pairs.iter().filter_map(|(k, v)| v.clone().map(|v| (k.to_string(), v))).collect();
+    fields.contains_key("api_key").then(|| Secret::new(provider, Env::Default, &fields))
+}
+
+impl ServerKeys {
+    pub fn from_env() -> Self {
+        let s = config::secret;
+        ServerKeys {
+            alpaca_env: crate::http::alpaca_configured().then(|| if crate::alpaca::is_live() { AlpacaEnv::Live } else { AlpacaEnv::Paper }),
+            typesafe: env_secret(
+                Provider::Model,
+                &[
+                    ("api_key", s("TYPESAFE_API_KEY")),
+                    ("base_url", s("TYPESAFE_BASE_URL")),
+                    ("model", s("TYPESAFE_MODEL").or_else(|| s("TYPESAFE_DEFAULT_MODEL"))),
+                ],
+            ),
+            newsapi: env_secret(Provider::Newsapi, &[("api_key", s("NEWS_API_KEY"))]),
+            anthropic: env_secret(Provider::Anthropic, &[("api_key", s("ANTHROPIC_API_KEY")), ("model", s("ADT_ANTHROPIC_MODEL"))]),
+            openai: env_secret(
+                Provider::Openai,
+                &[("api_key", s("OPENAI_API_KEY")), ("base_url", s("OPENAI_BASE_URL")), ("model", s("ADT_OPENAI_MODEL"))],
+            ),
+        }
+    }
+
+    /// The env secret of a model or news provider (never Alpaca: its keys stay in `alpaca.rs`).
+    pub fn secret(&self, provider: Provider) -> Option<&Secret> {
+        match provider {
+            Provider::Alpaca => None,
+            Provider::Model => self.typesafe.as_ref(),
+            Provider::Newsapi => self.newsapi.as_ref(),
+            Provider::Anthropic => self.anthropic.as_ref(),
+            Provider::Openai => self.openai.as_ref(),
+        }
+    }
+
+    /// True when the environment configures this slot.
+    pub fn has(&self, provider: Provider, env: Env) -> bool {
+        match provider {
+            Provider::Alpaca => self.alpaca_env.map(Env::from) == Some(env),
+            p => self.secret(p).is_some(),
+        }
+    }
+
+    /// True when any provider is configured in the environment.
+    pub fn any(&self) -> bool {
+        self.alpaca_env.is_some() || Provider::ALL.into_iter().any(|p| self.secret(p).is_some())
+    }
+}
+
+/// The model ids to offer for a slot: the stored list (OpenAI-compatible, after a check),
+/// the configured model first, then the provider's suggestions; no duplicates.
+fn offered_models(provider: Provider, configured: Option<&str>, stored: Option<&serde_json::Value>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |m: &str| {
+        if crate::judge::valid_model_id(m) && !out.iter().any(|x| x == m) {
+            out.push(m.to_string());
+        }
+    };
+    if let Some(m) = configured {
+        push(m);
+    }
+    if let Some(serde_json::Value::Array(a)) = stored {
+        for m in a.iter().filter_map(serde_json::Value::as_str) {
+            push(m);
+        }
+    }
+    for m in provider.models() {
+        push(m);
+    }
+    out
+}
+
+// --- v5 selection (section 2.3, 2.4, 2.8) -------------------------------------------------------
+
+fn parse_chain(raw: &str, user: UserId) -> Vec<crate::judge::JudgeRef> {
+    match serde_json::from_str::<Vec<crate::judge::JudgeRef>>(raw) {
+        Ok(c) if crate::judge::check_chain(&c).is_ok() => c,
+        _ => {
+            tracing::warn!("user {user}: stored judge chain is not valid; using automatic selection");
+            vec![]
+        }
+    }
+}
+
+fn parse_sources(raw: &str) -> Vec<NewsSource> {
+    let mut got: Vec<NewsSource> = serde_json::from_str::<Vec<String>>(raw)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| NewsSource::parse(s))
+        .collect();
+    got.sort();
+    got.dedup();
+    if got.is_empty() {
+        NewsSource::ALL.to_vec()
+    } else {
+        got
+    }
+}
 
 impl Vault {
-    /// The user's `user_prefs` row, or `UserPrefs::default()` when there is none.
-    ///
-    /// Phase 0 contract stub: always the defaults (no row is read yet).
+    /// The user's `user_prefs` row, or `UserPrefs::default()` when there is none. A stored
+    /// value that does not parse falls back to its default (logged, never fatal).
     pub fn prefs(&self, user: UserId) -> Result<UserPrefs> {
-        let _ = user;
-        Ok(UserPrefs::default())
+        let conn = self.db.connect()?;
+        let row = conn
+            .query_row(
+                "SELECT active_broker, judge_chain, news_sources, newsbot_allow_any_model, onboarding_done_at, updated_at
+                 FROM user_prefs WHERE user_id = ?1",
+                params![user],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, String>(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((broker, chain, sources, allow_any, onboarding, updated)) = row else {
+            return Ok(UserPrefs::default());
+        };
+        let active_broker = Provider::parse(&broker).filter(|p| p.kind() == ProviderKind::Trading).unwrap_or(Provider::Alpaca);
+        Ok(UserPrefs {
+            active_broker,
+            judge_chain: parse_chain(&chain, user),
+            news_sources: parse_sources(&sources),
+            newsbot_allow_any_model: allow_any != 0,
+            onboarding_done_at: onboarding,
+            updated_at: Some(updated),
+        })
     }
 
     /// Insert or replace the user's `user_prefs` row (sets `updated_at`). Validation of the
-    /// chain and the sources is the caller's (the selection route), not this store's.
-    ///
-    /// Phase 0 contract stub: an error, nothing is stored.
+    /// chain and the sources is the caller's (the selection route), not this store's; a
+    /// chain longer than `MAX_JUDGE_CHAIN` is still refused here as a last guard.
     pub fn set_prefs(&self, user: UserId, prefs: &UserPrefs) -> Result<()> {
-        let _ = (user, prefs);
-        bail!("saving the provider selection is not implemented in this build yet")
+        if prefs.judge_chain.len() > MAX_JUDGE_CHAIN {
+            return Err(VaultError::Invalid(format!("at most {MAX_JUDGE_CHAIN} judges")).into());
+        }
+        let chain = serde_json::to_string(&prefs.judge_chain)?;
+        let mut sources = prefs.news_sources.clone();
+        sources.sort();
+        sources.dedup();
+        let sources = serde_json::to_string(&sources.iter().map(|s| s.as_str()).collect::<Vec<_>>())?;
+        let conn = self.db.connect()?;
+        conn.execute(
+            "INSERT INTO user_prefs (user_id, active_broker, judge_chain, news_sources, newsbot_allow_any_model, onboarding_done_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(user_id) DO UPDATE SET active_broker = excluded.active_broker, judge_chain = excluded.judge_chain,
+                news_sources = excluded.news_sources, newsbot_allow_any_model = excluded.newsbot_allow_any_model,
+                onboarding_done_at = excluded.onboarding_done_at, updated_at = excluded.updated_at",
+            params![
+                user,
+                prefs.active_broker.as_str(),
+                chain,
+                sources,
+                prefs.newsbot_allow_any_model as i64,
+                prefs.onboarding_done_at,
+                now_ts()
+            ],
+        )?;
+        Ok(())
     }
 
     /// Every provider slot this user can use, in catalogue order, after the resolution
@@ -1058,11 +1324,71 @@ impl Vault {
     /// is true, for a non-owner's model and news kinds; trading never falls back for a
     /// non-owner). Slots that resolve to nothing are left out. The single implementation of
     /// that order: routes, `JudgeChain::for_user` and onboarding all call this.
-    ///
-    /// Phase 0 contract stub: nothing resolves yet.
     pub fn resolved(&self, user: &UserRecord, share: bool) -> Result<Vec<ResolvedConnection>> {
-        let _ = (user, share);
-        Ok(vec![])
+        self.resolved_with(user, share, &ServerKeys::from_env())
+    }
+
+    /// `resolved` against explicit server keys (tests never read the process environment).
+    ///
+    /// The owner's Alpaca slots fall back to the environment only while the owner has no
+    /// Alpaca row at all, which is the same rule `broker_for` and `clients::MarketData`
+    /// use, so quotes, orders and this list always name the same account.
+    pub fn resolved_with(&self, user: &UserRecord, share: bool, keys: &ServerKeys) -> Result<Vec<ResolvedConnection>> {
+        let rows = self.list(user.id)?;
+        let owner = user.is_owner();
+        let owner_alpaca_rows = rows.iter().any(|c| c.provider == Provider::Alpaca);
+        let mut out = Vec::new();
+        for spec in provider_specs() {
+            let (p, e) = (spec.provider, spec.env);
+            if let Some(info) = rows.iter().find(|c| c.provider == p && c.env == e) {
+                let models = offered_models(p, info.extra.get("model").and_then(serde_json::Value::as_str), info.extra.get("models"));
+                out.push(ResolvedConnection { provider: p, env: e, kind: p.kind(), source: ConnectionSource::Vault, info: Some(info.clone()), models });
+                continue;
+            }
+            let source = match p.kind() {
+                ProviderKind::Trading if owner && !owner_alpaca_rows && keys.has(p, e) => Some(ConnectionSource::Env),
+                ProviderKind::Trading => None,
+                _ if !keys.has(p, e) => None,
+                _ if owner => Some(ConnectionSource::Env),
+                _ if share => Some(ConnectionSource::Shared),
+                _ => None,
+            };
+            if let Some(source) = source {
+                let configured = keys.secret(p).and_then(|s| s.get("model"));
+                out.push(ResolvedConnection { provider: p, env: e, kind: p.kind(), source, info: None, models: offered_models(p, configured, None) });
+            }
+        }
+        Ok(out)
+    }
+
+    /// True when this user has any stored Alpaca connection. For the owner this switches
+    /// trading and market data from the server environment to the stored keys (2.3).
+    pub fn has_alpaca_row(&self, user: UserId) -> Result<bool> {
+        Ok(self.list(user)?.iter().any(|c| c.provider == Provider::Alpaca))
+    }
+
+    /// Store the model ids a check returned (`extra_json.models`, OpenAI-compatible) without
+    /// touching the sealed fields. No row is `NotFound`.
+    pub fn set_models(&self, user: UserId, provider: Provider, env: Env, models: &[String]) -> Result<()> {
+        let conn = self.db.connect()?;
+        let extra: Option<String> = conn
+            .query_row(
+                "SELECT extra_json FROM credentials WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+                params![user, provider.as_str(), env.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let extra = extra.ok_or(VaultError::NotFound)?;
+        let mut obj = match serde_json::from_str::<serde_json::Value>(&extra) {
+            Ok(serde_json::Value::Object(m)) => m,
+            _ => serde_json::Map::new(),
+        };
+        obj.insert("models".into(), serde_json::json!(models));
+        conn.execute(
+            "UPDATE credentials SET extra_json = ?4 WHERE user_id = ?1 AND provider = ?2 AND env = ?3",
+            params![user, provider.as_str(), env.as_str(), serde_json::Value::Object(obj).to_string()],
+        )?;
+        Ok(())
     }
 }
 

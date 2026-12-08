@@ -306,9 +306,39 @@ impl JudgmentCache {
     pub fn new(max: usize) -> Self {
         JudgmentCache(Mutex::new(Lru { map: HashMap::new(), order: VecDeque::new(), max: max.max(1) }))
     }
+
+    /// v5 (additive): a cached judgment, refreshing its place in the LRU order.
+    pub fn get(&self, key: &str) -> Option<Judgment> {
+        self.0.lock().get(key)
+    }
+
+    /// v5 (additive): store a judgment.
+    pub fn put(&self, key: String, j: Judgment) {
+        self.0.lock().put(key, j)
+    }
 }
 
+/// v5 (additive): the `POST /v1/systemone` body `system_one` sends, for callers that send
+/// it through their own transport (the per-user Typesafe judge in `judge/typesafe.rs`).
+pub fn system_one_body(model: &str, state: &Value) -> Value {
+    json!({"state": state, "model": model, "questions": questions()})
+}
+
+/// v5 (additive): the env model id `system_one` uses (`TYPESAFE_MODEL`, default `jev-latest`).
+pub fn env_model() -> String {
+    model()
+}
+
+/// v5 (additive): the retry rule of `system_one` (408, 429, 5xx), for an HTTP status.
+pub fn retryable_status(status: u16) -> bool {
+    status == 408 || status == 429 || (500..600).contains(&status)
+}
+
+/// v5 (additive): how many times `system_one` retries.
+pub const RETRIES: u32 = MAX_RETRIES;
+
 /// `judge_headline` with explicit credentials and the caller's own cache. None if the call fails.
+#[allow(dead_code)] // v5: the desk judges through `judge::typesafe`; kept for other callers.
 pub async fn judge_headline_with(key: &str, base_url: &str, model: &str, cache: &JudgmentCache, symbol: &str, a: &Article) -> Option<Judgment> {
     let ck = cache_key(symbol, a);
     if let Some(hit) = cache.0.lock().get(&ck) {

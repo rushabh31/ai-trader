@@ -2,9 +2,10 @@
 //! and the per-user chain that tries them in order (docs/design/v5.md, section 2.6).
 //!
 //! Owner: workstream A (after the v5 Phase 0 contract commit). The signatures in this file
-//! are frozen; the bodies marked "Phase 0 contract stub" are A's to replace. Planned files:
-//! `typesafe.rs` (wraps `jev::system_one_with`), `anthropic.rs`, `openai.rs`, `prompt.rs`
-//! (the shared rubric prompt, JSON schema and the mapping to `jev::Judgment`), `chain.rs`.
+//! are frozen. Files: `typesafe.rs` (Jev: env `jev::judge_headline`, or the System One wire
+//! format on a pinned host), `anthropic.rs`, `openai.rs`, `prompt.rs` (the shared rubric
+//! prompt, JSON schema and the mapping to `jev::Judgment`), `chain.rs` (building a user's
+//! chain from their selection and resolved connections), `wire.rs` (retry and rejection marks).
 //!
 //! Who calls what:
 //! - `clients::ModelClient` holds an `Arc<JudgeChain>` (A).
@@ -12,15 +13,34 @@
 //! - The selection test route judges one sample headline through each entry (A).
 #![allow(dead_code)]
 
+pub mod anthropic;
+pub mod chain;
+pub mod openai;
+pub mod prompt;
+pub mod typesafe;
+pub mod wire;
+
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::sync::Semaphore;
 
 use crate::auth::UserRecord;
 use crate::clients::KeySource;
 use crate::jev;
 use crate::news_sources::Article;
 use crate::vault::{Provider, ProviderKind, UserPrefs, Vault, MAX_JUDGE_CHAIN};
+
+pub use chain::JudgeDeps;
+
+/// The whole chain's budget per headline (2.6).
+pub const CHAIN_DEADLINE: Duration = Duration::from_secs(30);
+/// Concurrent calls per provider per user: 4 for chat models, Jev keeps `jev::MAX_WORKERS`.
+pub const LLM_CONCURRENCY: usize = 4;
+/// Judgments one chain keeps.
+pub const CHAIN_CACHE_SIZE: usize = 500;
 
 /// One entry of a judge chain: a provider of kind `Model` and a model id
 /// (`^[A-Za-z0-9._:/@-]{1,100}$`). Serialized as `{"provider":"anthropic","model":"claude-haiku-5-5"}`.
@@ -92,6 +112,10 @@ pub struct Judged {
 /// Never empty (constructors return `None` instead).
 pub struct JudgeChain {
     judges: Vec<Arc<dyn HeadlineJudge>>,
+    /// Keyed by provider, model and `jev::cache_key`, so switching judge never serves another
+    /// model's answer, and per chain (per user), so one user's endpoint never feeds another's.
+    cache: jev::JudgmentCache,
+    limits: HashMap<Provider, Arc<Semaphore>>,
 }
 
 impl std::fmt::Debug for JudgeChain {
@@ -104,20 +128,24 @@ impl JudgeChain {
     /// A chain from ready judges (tests use fakes). `None` when `judges` is empty.
     pub fn new(judges: Vec<Arc<dyn HeadlineJudge>>) -> Option<Self> {
         if judges.is_empty() {
-            None
-        } else {
-            Some(JudgeChain { judges })
+            return None;
         }
+        let limits = judges
+            .iter()
+            .map(|j| {
+                let p = j.id().provider;
+                let n = if p == Provider::Model { jev::MAX_WORKERS } else { LLM_CONCURRENCY };
+                (p, Arc::new(Semaphore::new(n)))
+            })
+            .collect();
+        Some(JudgeChain { judges, cache: jev::JudgmentCache::new(CHAIN_CACHE_SIZE), limits })
     }
 
     /// Build the user's chain from `prefs.judge_chain` (or, when it is empty, every
     /// connected model provider in catalogue order) over `vault.resolved(user, share)`.
     /// `Ok(None)` = no model connected (technical signals still work).
-    ///
-    /// Phase 0 contract stub: no judge resolves yet, so this is always `Ok(None)`.
     pub fn for_user(vault: &Vault, user: &UserRecord, prefs: &UserPrefs, share_server_keys: bool) -> anyhow::Result<Option<Self>> {
-        let _ = (vault, user, prefs, share_server_keys);
-        Ok(None)
+        chain::build(vault, user, prefs, share_server_keys, &crate::vault::ServerKeys::from_env(), &JudgeDeps::live())
     }
 
     pub fn primary(&self) -> &JudgeRef {
@@ -138,21 +166,38 @@ impl JudgeChain {
         self.primary().provider == Provider::Model
     }
 
-    /// First judge that answers. Cached per (provider, model, `jev::cache_key`).
-    ///
-    /// Phase 0 contract: tries each judge in order without a cache or the 30 s chain
-    /// deadline; workstream A adds both.
+    /// First judge that answers. Cached per (provider, model, `jev::cache_key`). The whole
+    /// chain has `CHAIN_DEADLINE`; each call has its judge's own timeout.
     pub async fn judge(&self, symbol: &str, a: &Article) -> Option<Judged> {
-        for (i, j) in self.judges.iter().enumerate() {
-            match j.judge(symbol, a).await {
-                Ok(judgment) => return Some(Judged { judgment, by: j.id().clone(), fallback_used: i > 0 }),
-                Err(e) => {
-                    // The error may echo a request; log the judge only.
-                    tracing::warn!("judge {} {} failed for {symbol}: {}", j.id().provider.as_str(), j.id().model, crate::http::status_of(&e).map(|s| s.to_string()).unwrap_or_else(|| "error".into()));
+        let walk = async {
+            for (i, j) in self.judges.iter().enumerate() {
+                let id = j.id();
+                let key = format!("{}|{}|{}", id.provider.as_str(), id.model, jev::cache_key(symbol, a));
+                if let Some(hit) = self.cache.get(&key) {
+                    return Some(Judged { judgment: hit, by: id.clone(), fallback_used: i > 0 });
+                }
+                let _permit = match self.limits.get(&id.provider) {
+                    Some(s) => s.clone().acquire_owned().await.ok(),
+                    None => None,
+                };
+                match j.judge(symbol, a).await {
+                    Ok(judgment) => {
+                        self.cache.put(key, judgment.clone());
+                        return Some(Judged { judgment, by: id.clone(), fallback_used: i > 0 });
+                    }
+                    // Judge errors are built without request contents or host bodies.
+                    Err(e) => tracing::warn!("judge {} {} failed for {symbol}: {e:#}", id.provider.as_str(), id.model),
                 }
             }
+            None
+        };
+        match tokio::time::timeout(CHAIN_DEADLINE, walk).await {
+            Ok(r) => r,
+            Err(_) => {
+                tracing::warn!("judging a {symbol} headline took longer than {}s; skipped", CHAIN_DEADLINE.as_secs());
+                None
+            }
         }
-        None
     }
 }
 

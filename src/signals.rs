@@ -415,7 +415,7 @@ fn rule_of(reason: &str) -> Option<SkipRule> {
     Some(rule)
 }
 
-/// The "Why" rows from `analysis::combine`'s `all_signals` (technical, sentiment, dividend
+/// The "Why" rows from `analysis::combine_with`'s `all_signals` (technical, sentiment, dividend
 /// first, then anything else by name).
 fn reasons_from(all: &Value) -> Vec<Reason> {
     let Some(obj) = all.as_object() else { return vec![] };
@@ -1307,7 +1307,7 @@ pub fn signal_id(agent: Agent, is_order: bool, id: &str) -> String {
 }
 
 /// The payload of one `SIGNAL_EVENT` journal row (B writes, C reads). Field names are the
-/// JSON keys; `risk_parameters` and `all_signals` are the `analysis::combine` objects as-is.
+/// JSON keys; `risk_parameters` and `all_signals` are the `analysis::combine_with` objects as-is.
 // Written by the autopilot (stream B); `build` reads the rows field by field so older or
 // partial payloads still draw.
 #[allow(dead_code)]

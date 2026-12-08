@@ -478,7 +478,7 @@ impl UserData {
         if !picked.is_empty() && judgments.is_empty() {
             return StrategySignal::hold("Sentiment unavailable: All Jev article judgments failed");
         }
-        analysis::sentiment_from_score(&jev::aggregate(judgments, Utc::now()))
+        analysis::sentiment_from_score_with(&jev::aggregate(judgments, Utc::now()), &self.analysis_params())
     }
 
     /// The analysis on this user's data and rules. The owner on the env path runs
@@ -502,7 +502,7 @@ impl UserData {
         }
         let sentiment = self.sentiment(&symbol).await;
         let dividend = StrategySignal::hold("Dividend: not available on per-user market data");
-        Ok(analysis::combine(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source))
+        Ok(analysis::combine_with(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &params))
     }
 
     /// The autopilot's analysis hook for this user. Always `analyze` (v5): headlines on the

@@ -37,12 +37,8 @@ pub fn timeframe() -> String {
     }
 }
 
-/// Sentiment from an aggregate score (pure part of the sentiment strategy).
-pub fn sentiment_from_score(agg: &jev::Aggregate) -> StrategySignal {
-    sentiment_from_score_with(agg, &AnalysisParams::from_env())
-}
-
-/// `sentiment_from_score` with the user's `sentiment_threshold` (v5 4.2).
+/// Sentiment from an aggregate score (pure part of the sentiment strategy), with the
+/// user's `sentiment_threshold` (v5 4.2).
 pub fn sentiment_from_score_with(agg: &jev::Aggregate, params: &AnalysisParams) -> StrategySignal {
     let score = agg.score;
     let threshold = params.sentiment_threshold;
@@ -232,24 +228,8 @@ pub fn default_capital() -> f64 {
     env_f64("TRADING_CAPITAL", 5000.0)
 }
 
-/// Fuse precomputed strategy signals into the analysis result (pure).
-#[allow(clippy::too_many_arguments)]
-pub fn combine(
-    symbol: &str,
-    bars_tf: &str,
-    technical: StrategySignal,
-    ind: technicals::Indicators,
-    sentiment: StrategySignal,
-    dividend: StrategySignal,
-    price: Option<f64>,
-    capital: f64,
-    held: f64,
-    capital_source: &str,
-) -> Value {
-    combine_with(symbol, bars_tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &AnalysisParams::from_env())
-}
-
-/// `combine` with the user's sizing and exit rules.
+/// Fuse precomputed strategy signals into the analysis result (pure), with the user's
+/// sizing and exit rules.
 #[allow(clippy::too_many_arguments)]
 pub fn combine_with(
     symbol: &str,
@@ -388,7 +368,7 @@ mod tests {
     #[test]
     fn combine_long_only_note() {
         let (t, ind) = technicals::technical_signal(&crate::technicals::tests::series(80));
-        let out = combine("X", "15Min", sig("SELL", 0.8), ind, sig("HOLD", 0.0), sig("HOLD", 0.0), Some(100.0), 5000.0, 0.0, "test");
+        let out = combine_with("X", "15Min", sig("SELL", 0.8), ind, sig("HOLD", 0.0), sig("HOLD", 0.0), Some(100.0), 5000.0, 0.0, "test", &AnalysisParams::from_env());
         assert_eq!(out["recommendation"], "SELL");
         assert_eq!(out["quantity"], 0);
         assert!(out["reason"].as_str().unwrap().ends_with("long only: nothing held to sell"));

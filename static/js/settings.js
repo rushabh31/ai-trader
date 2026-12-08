@@ -62,31 +62,12 @@ const Settings = (() => {
     return err.message || fallback;
   }
 
+  // Dates, ages and browser names are the shared ones (UI.fmt, UI.browser); Settings' numbers
+  // stay unsigned (a rule value, not a change), so they keep their own formatters.
   const fmt = {
-    when(iso) {
-      const t = Date.parse(iso || '');
-      if (!Number.isFinite(t)) return '—';
-      return new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    },
-    ago(iso) {
-      const t = Date.parse(iso || '');
-      if (!Number.isFinite(t)) return '—';
-      const s = Math.max(0, Math.round((API.now() - t) / 1000));
-      if (s < 60) return 'just now';
-      if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-      if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-      return `${Math.floor(s / 86400)} d ago`;
-    },
-    // "Chrome on macOS" from a user-agent string.
-    browser(ua) {
-      const s = String(ua || '');
-      if (!s) return 'Unknown browser';
-      const name = /Edg\//.test(s) ? 'Edge' : /OPR\//.test(s) ? 'Opera' : /Firefox\//.test(s) ? 'Firefox'
-        : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : /curl\//i.test(s) ? 'curl' : 'Browser';
-      const os = /iPhone|iPad/.test(s) ? 'iOS' : /Android/.test(s) ? 'Android' : /Mac OS X|Macintosh/.test(s) ? 'macOS'
-        : /Windows/.test(s) ? 'Windows' : /Linux/.test(s) ? 'Linux' : '';
-      return os ? `${name} on ${os}` : name;
-    },
+    when: (iso) => UI.fmt.when(iso),
+    ago: (iso) => UI.fmt.ago(iso),
+    browser: (ua) => UI.browser(ua),
     num(v, max = 2) { return Number.isFinite(+v) && v !== null && v !== '' ? (+v).toLocaleString('en-US', { maximumFractionDigits: max }) : '—'; },
     usd(v) { return Number.isFinite(+v) && v !== null && v !== '' ? `$${(+v).toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '—'; },
     pct(v, max = 2) { return Number.isFinite(+v) && v !== null && v !== '' ? `${(+v).toLocaleString('en-US', { maximumFractionDigits: max })}%` : '—'; },
@@ -128,21 +109,8 @@ const Settings = (() => {
   }
   function setSelection(sel) { S.sel = sel; emit('selection', sel); }
 
-  /* ── confirm dialog (a sheet on a phone) ── */
-  function confirm({ title, text = '', ok = 'OK', danger = false, cancel = 'Cancel' }) {
-    return new Promise((resolve) => {
-      let answer = false;
-      const body = el('div', 'st-confirm');
-      body.innerHTML = `<p class="st-confirm-text"></p><div class="st-sheet-actions"><button type="button" class="btn st-btn-cancel"></button><button type="button" class="btn ${danger ? 'btn-stop' : 'btn-go'} st-btn-ok"></button></div>`;
-      body.querySelector('.st-confirm-text').textContent = text;
-      body.querySelector('.st-btn-cancel').textContent = cancel;
-      body.querySelector('.st-btn-ok').textContent = ok;
-      const sh = UI.sheet({ title, body, onClose: () => resolve(answer) });
-      body.querySelector('.st-btn-cancel').addEventListener('click', () => sh.close());
-      body.querySelector('.st-btn-ok').addEventListener('click', () => { answer = true; sh.close(); });
-      body.querySelector('.st-btn-cancel').focus();
-    });
-  }
+  /* ── confirm dialog: the shared sheet ── */
+  const confirm = (opts) => UI.confirm(opts);
 
   /* ── router ── */
   function parse(hash) {

@@ -179,6 +179,18 @@ impl AutoTrader {
         self.state.lock().task.as_ref().map(|t| !t.is_finished()).unwrap_or(false)
     }
 
+    /// v5 4.7: swap in a user's new trading rules on a live autopilot. Replaces the gate
+    /// `Limits` and the new `TradeGates` under their locks, so the next symbol evaluated uses
+    /// them and an in-flight order finishes under the old ones. Run defaults (mode, symbols,
+    /// interval, portfolio) belong to the running `RunConfig` and are not touched.
+    ///
+    /// Frozen signature (v5 Phase 0). Phase 0 contract stub: does nothing yet (workstream B
+    /// adds the `gates` field and the swap); nothing emits `TradeParamsChanged` until then.
+    pub fn set_params(&self, params: &crate::params::TradeParams) {
+        let _ = params;
+        tracing::debug!("autopilot rules update received; applying rules lands with workstream B");
+    }
+
     pub fn config(&self) -> Option<RunConfig> {
         self.state.lock().config.clone()
     }

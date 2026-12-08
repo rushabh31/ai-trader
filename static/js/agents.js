@@ -1297,7 +1297,7 @@
   // After the desk was away: if the server was upgraded meanwhile, this page is the old version.
   function checkVersion() {
     API.getDeskConfig().then((c) => {
-      if (S.config.version && c.version && c.version !== S.config.version) toast('AI Day Trader was updated. Reload this page to use the new version.', 10000);
+      if (S.config.version && c.version && c.version !== S.config.version) toast(Brand.updatedMessage, 10000);
     }).catch(() => { /* the next refresh reports it */ });
   }
   function toast(msg, ms = 4000) {

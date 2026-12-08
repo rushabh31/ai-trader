@@ -20,15 +20,21 @@ use rusqlite_migration::{Migrations, SchemaVersion, M};
 
 const AUTH_0001_UP: &str = include_str!("../../migrations/auth/0001_initial.up.sql");
 const AUTH_0001_DOWN: &str = include_str!("../../migrations/auth/0001_initial.down.sql");
+// v5 (docs/design/v5.md, section 2.8): user_prefs and trade_params.
+const AUTH_0002_UP: &str = include_str!("../../migrations/auth/0002_providers_params.up.sql");
+const AUTH_0002_DOWN: &str = include_str!("../../migrations/auth/0002_providers_params.down.sql");
 
 /// Every `auth.db` migration, oldest first. Version n = the first n entries applied.
 fn auth_migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(AUTH_0001_UP).down(AUTH_0001_DOWN)])
+    Migrations::new(vec![
+        M::up(AUTH_0001_UP).down(AUTH_0001_DOWN),
+        M::up(AUTH_0002_UP).down(AUTH_0002_DOWN),
+    ])
 }
 
 /// Number of migrations compiled into this binary.
 pub fn latest() -> usize {
-    1
+    2
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -115,18 +121,20 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         auth_migrations().validate().unwrap();
-        assert_eq!(latest(), 1, "latest() must equal the number of registered migrations");
+        // docs/design/v5.md 7.5: migration 0002 makes latest() 2.
+        assert_eq!(latest(), 2, "latest() must equal the number of registered migrations");
     }
 
     #[test]
     fn up_then_down_on_an_empty_database() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("auth.db")).unwrap();
-        assert_eq!(status(&conn).unwrap(), MigrationStatus { current: 0, latest: 1 });
+        // docs/design/v5.md 7.5: latest() is 2 since migration 0002.
+        assert_eq!(status(&conn).unwrap(), MigrationStatus { current: 0, latest: 2 });
         assert!(user_tables(&conn).is_empty());
 
         let s = migrate(&mut conn).unwrap();
-        assert_eq!(s, MigrationStatus { current: 1, latest: 1 });
+        assert_eq!(s, MigrationStatus { current: 2, latest: 2 });
         let tables = user_tables(&conn);
         for t in ["users", "sessions", "credentials", "trading_settings", "audit_log"] {
             assert!(tables.iter().any(|n| n == t), "missing {t}: {tables:?}");
@@ -139,14 +147,14 @@ mod tests {
         assert!(conn.prepare("SELECT live_enabled FROM users").is_err());
 
         // Idempotent.
-        assert_eq!(migrate(&mut conn).unwrap().current, 1);
+        assert_eq!(migrate(&mut conn).unwrap().current, 2);
 
         let s = downgrade(&mut conn, 0).unwrap();
         assert_eq!(s.current, 0);
         assert!(user_tables(&conn).is_empty(), "down left {:?}", user_tables(&conn));
 
         // And back up again.
-        assert_eq!(migrate(&mut conn).unwrap().current, 1);
+        assert_eq!(migrate(&mut conn).unwrap().current, 2);
     }
 
     #[test]
@@ -162,7 +170,8 @@ mod tests {
         let dest = dir.path().join("auth.db.bak-v1");
         snapshot_to(&conn, &dest).unwrap();
         let copy = Connection::open(&dest).unwrap();
-        assert_eq!(status(&copy).unwrap().current, 1);
+        // docs/design/v5.md 7.5: a fresh database is at latest() (2 since migration 0002).
+        assert_eq!(status(&copy).unwrap().current, latest());
         let n: i64 = copy.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
         #[cfg(unix)]
@@ -194,6 +203,86 @@ mod tests {
         .unwrap();
         conn.execute("DELETE FROM users WHERE id = 1", []).unwrap();
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM credentials", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    // --- v5 migration 0002 (docs/design/v5.md, section 2.8) ---------------------------------
+
+    fn columns(conn: &Connection, table: &str) -> Vec<String> {
+        let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(1)).unwrap().map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn migration_0002_up_adds_prefs_and_params_with_defaults() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        // Start from version 1 exactly as an existing install would have it.
+        auth_migrations().to_version(&mut conn, 1).unwrap();
+        assert_eq!(status(&conn).unwrap().current, 1);
+        let before = user_tables(&conn);
+        assert!(!before.iter().any(|t| t == "user_prefs" || t == "trade_params"));
+
+        assert_eq!(migrate(&mut conn).unwrap(), MigrationStatus { current: 2, latest: 2 });
+        assert_eq!(
+            columns(&conn, "user_prefs"),
+            ["user_id", "active_broker", "judge_chain", "news_sources", "newsbot_allow_any_model", "onboarding_done_at", "updated_at"]
+        );
+        assert_eq!(columns(&conn, "trade_params"), ["user_id", "scope", "params_json", "preset", "version", "updated_at"]);
+        // Additive only: every version-1 table is still there, unchanged in name.
+        let after = user_tables(&conn);
+        assert!(before.iter().all(|t| after.contains(t)), "{before:?} -> {after:?}");
+
+        // Column defaults match the design.
+        conn.execute("INSERT INTO user_prefs (user_id, updated_at) VALUES (1, 't')", []).unwrap();
+        let (broker, chain, news, any, done): (String, String, String, i64, Option<String>) = conn
+            .query_row(
+                "SELECT active_broker, judge_chain, news_sources, newsbot_allow_any_model, onboarding_done_at FROM user_prefs",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((broker.as_str(), chain.as_str(), news.as_str(), any, done), ("alpaca", "[]", r#"["alpaca_news","newsapi"]"#, 0, None));
+        conn.execute("INSERT INTO trade_params (user_id, updated_at) VALUES (1, 't')", []).unwrap();
+        let (scope, json, preset, version): (String, String, Option<String>, i64) = conn
+            .query_row("SELECT scope, params_json, preset, version FROM trade_params", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .unwrap();
+        assert_eq!((scope.as_str(), json.as_str(), preset, version), ("default", "{}", None, 1));
+        // One row per (user, scope).
+        assert!(conn.execute("INSERT INTO trade_params (user_id, updated_at) VALUES (1, 't')", []).is_err());
+        // Rows go with their user.
+        conn.execute("DELETE FROM users WHERE id = 1", []).unwrap();
+        let n: i64 = conn.query_row("SELECT (SELECT COUNT(*) FROM user_prefs) + (SELECT COUNT(*) FROM trade_params)", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn migration_0002_down_returns_to_version_1_and_keeps_its_data() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute(
+            "INSERT INTO audit_log (ts, action, outcome) VALUES ('2026-01-01T00:00:00.000Z', 'login', 'ok')",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO user_prefs (user_id, updated_at) VALUES (1, 't')", []).unwrap();
+
+        let s = downgrade(&mut conn, 1).unwrap();
+        assert_eq!(s, MigrationStatus { current: 1, latest: 2 });
+        let tables = user_tables(&conn);
+        assert!(!tables.iter().any(|t| t == "user_prefs" || t == "trade_params"), "{tables:?}");
+        for t in ["users", "sessions", "credentials", "trading_settings", "audit_log"] {
+            assert!(tables.iter().any(|n| n == t), "down 0002 removed {t}: {tables:?}");
+        }
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "version-1 data survives the down migration");
+
+        // And up again: the tables come back empty.
+        assert_eq!(migrate(&mut conn).unwrap().current, 2);
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_prefs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0);
     }
 }

@@ -34,12 +34,30 @@ use crate::config;
 
 /// A credential provider. Adding one = one arm here, its envs and fields below, and one
 /// verify function in `verify.rs`; no schema change.
+///
+/// v5 (docs/design/v5.md 2.2): `Anthropic` and `Openai` are appended after the original
+/// three, so the stored strings and the derived order of the first three are unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     Alpaca,
+    /// Typesafe System One (Jev). The stored string stays `model`.
     Model,
     Newsapi,
+    /// Anthropic Messages API (Claude). Stored as `anthropic`.
+    Anthropic,
+    /// Any OpenAI-compatible chat completions endpoint. Stored as `openai`.
+    Openai,
+}
+
+/// What a provider is for (v5, section 2.2). A second broker later is one more `Trading`
+/// provider; the active one is `UserPrefs::active_broker`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderKind {
+    Trading,
+    Model,
+    News,
 }
 
 /// Which slot of a provider. Alpaca uses `paper`/`live`; single-slot providers use `default`.
@@ -58,6 +76,10 @@ pub struct FieldSpec {
     pub label: &'static str,
     pub secret: bool,
     pub required: bool,
+    /// v5: placeholder text for the input (never a real value).
+    pub placeholder: Option<&'static str>,
+    /// v5: the value used when the field is left empty (shown as a hint, not prefilled).
+    pub default: Option<&'static str>,
 }
 
 /// One card in Settings -> Connections, as served in `GET /api/account/connections`.
@@ -67,36 +89,72 @@ pub struct ProviderSpec {
     pub env: Env,
     pub label: &'static str,
     pub fields: &'static [FieldSpec],
+    /// v5: trading | model | news.
+    pub kind: ProviderKind,
+    /// v5: suggested model ids for the picker (the field also accepts any valid id).
+    pub models: &'static [&'static str],
+    /// v5: where to get a key ("Get a key" link), if the provider has such a page.
+    pub help_url: Option<&'static str>,
 }
 
-const ALPACA_FIELDS: &[FieldSpec] = &[
-    FieldSpec { name: "key_id", label: "API key ID", secret: true, required: true },
-    FieldSpec { name: "secret", label: "Secret key", secret: true, required: true },
-];
+const fn field(name: &'static str, label: &'static str, secret: bool, required: bool) -> FieldSpec {
+    FieldSpec { name, label, secret, required, placeholder: None, default: None }
+}
+
+const ALPACA_FIELDS: &[FieldSpec] = &[field("key_id", "API key ID", true, true), field("secret", "Secret key", true, true)];
 const MODEL_FIELDS: &[FieldSpec] = &[
-    FieldSpec { name: "api_key", label: "API key", secret: true, required: true },
-    FieldSpec { name: "base_url", label: "Base URL (optional)", secret: false, required: false },
-    FieldSpec { name: "model", label: "Model name (optional)", secret: false, required: false },
+    field("api_key", "API key", true, true),
+    FieldSpec { placeholder: Some(verify::DEFAULT_MODEL_BASE_URL), ..field("base_url", "Base URL (optional)", false, false) },
+    FieldSpec { placeholder: Some(verify::DEFAULT_MODEL), default: Some(verify::DEFAULT_MODEL), ..field("model", "Model name (optional)", false, false) },
 ];
-const NEWSAPI_FIELDS: &[FieldSpec] = &[FieldSpec { name: "api_key", label: "API key", secret: true, required: true }];
+const NEWSAPI_FIELDS: &[FieldSpec] = &[field("api_key", "API key", true, true)];
+const ANTHROPIC_FIELDS: &[FieldSpec] = &[
+    field("api_key", "API key", true, true),
+    FieldSpec { placeholder: Some(ANTHROPIC_DEFAULT_MODEL), default: Some(ANTHROPIC_DEFAULT_MODEL), ..field("model", "Model (optional)", false, false) },
+];
+const OPENAI_FIELDS: &[FieldSpec] = &[
+    field("api_key", "API key", true, true),
+    FieldSpec { placeholder: Some(OPENAI_DEFAULT_BASE_URL), default: Some(OPENAI_DEFAULT_BASE_URL), ..field("base_url", "Base URL (optional)", false, false) },
+    FieldSpec { placeholder: Some("model id from your provider"), ..field("model", "Model", false, true) },
+];
+
+/// v5 2.2: the default Anthropic model (fastest and cheapest, right for bulk headline judging).
+pub const ANTHROPIC_DEFAULT_MODEL: &str = "claude-haiku-5-5";
+/// v5 2.2: suggestions in the Anthropic model picker, default first.
+pub const ANTHROPIC_MODELS: &[&str] = &["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"];
+/// v5 2.2: the fixed Anthropic API host (no base URL field, so no SSRF handling).
+pub const ANTHROPIC_BASE_URL: &str = "https://api.anthropic.com";
+/// v5 2.2: the OpenAI-compatible base URL used when the field is empty.
+pub const OPENAI_DEFAULT_BASE_URL: &str = "https://api.openai.com/v1";
 
 impl Provider {
-    pub const ALL: [Provider; 3] = [Provider::Alpaca, Provider::Model, Provider::Newsapi];
+    /// Catalogue order (v5 2.2): also the order of the "automatic" judge chain for the
+    /// model providers (Typesafe, Anthropic, OpenAI-compatible).
+    pub const ALL: [Provider; 5] = [Provider::Alpaca, Provider::Model, Provider::Newsapi, Provider::Anthropic, Provider::Openai];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Provider::Alpaca => "alpaca",
             Provider::Model => "model",
             Provider::Newsapi => "newsapi",
+            Provider::Anthropic => "anthropic",
+            Provider::Openai => "openai",
         }
     }
     pub fn parse(s: &str) -> Option<Provider> {
         Provider::ALL.into_iter().find(|p| p.as_str() == s)
     }
+    pub fn kind(self) -> ProviderKind {
+        match self {
+            Provider::Alpaca => ProviderKind::Trading,
+            Provider::Model | Provider::Anthropic | Provider::Openai => ProviderKind::Model,
+            Provider::Newsapi => ProviderKind::News,
+        }
+    }
     pub fn envs(self) -> &'static [Env] {
         match self {
             Provider::Alpaca => &[Env::Paper, Env::Live],
-            Provider::Model | Provider::Newsapi => &[Env::Default],
+            Provider::Model | Provider::Newsapi | Provider::Anthropic | Provider::Openai => &[Env::Default],
         }
     }
     pub fn supports(self, env: Env) -> bool {
@@ -107,13 +165,15 @@ impl Provider {
             Provider::Alpaca => ALPACA_FIELDS,
             Provider::Model => MODEL_FIELDS,
             Provider::Newsapi => NEWSAPI_FIELDS,
+            Provider::Anthropic => ANTHROPIC_FIELDS,
+            Provider::Openai => OPENAI_FIELDS,
         }
     }
     /// The field whose last 4 characters become `key_hint`.
     pub fn hint_field(self) -> &'static str {
         match self {
             Provider::Alpaca => "key_id",
-            Provider::Model | Provider::Newsapi => "api_key",
+            Provider::Model | Provider::Newsapi | Provider::Anthropic | Provider::Openai => "api_key",
         }
     }
     pub fn label(self, env: Env) -> &'static str {
@@ -122,6 +182,27 @@ impl Provider {
             (Provider::Alpaca, _) => "Alpaca paper",
             (Provider::Model, _) => "Model (headline judgments)",
             (Provider::Newsapi, _) => "NewsAPI",
+            (Provider::Anthropic, _) => "Anthropic (Claude)",
+            (Provider::Openai, _) => "OpenAI-compatible",
+        }
+    }
+    /// v5: suggested model ids (empty for non-model providers and for OpenAI-compatible,
+    /// whose list comes from its `/models` after a successful check).
+    pub fn models(self) -> &'static [&'static str] {
+        match self {
+            Provider::Model => &[verify::DEFAULT_MODEL],
+            Provider::Anthropic => ANTHROPIC_MODELS,
+            Provider::Alpaca | Provider::Newsapi | Provider::Openai => &[],
+        }
+    }
+    /// v5: the provider's "get a key" page.
+    pub fn help_url(self) -> Option<&'static str> {
+        match self {
+            Provider::Alpaca => Some("https://app.alpaca.markets/signup"),
+            Provider::Model => None,
+            Provider::Newsapi => Some("https://newsapi.org/register"),
+            Provider::Anthropic => Some("https://console.anthropic.com/settings/keys"),
+            Provider::Openai => Some("https://platform.openai.com/api-keys"),
         }
     }
 }
@@ -164,7 +245,17 @@ impl From<AlpacaEnv> for Env {
 pub fn provider_specs() -> Vec<ProviderSpec> {
     Provider::ALL
         .into_iter()
-        .flat_map(|p| p.envs().iter().map(move |&e| ProviderSpec { provider: p, env: e, label: p.label(e), fields: p.fields() }))
+        .flat_map(|p| {
+            p.envs().iter().map(move |&e| ProviderSpec {
+                provider: p,
+                env: e,
+                label: p.label(e),
+                fields: p.fields(),
+                kind: p.kind(),
+                models: p.models(),
+                help_url: p.help_url(),
+            })
+        })
         .collect()
 }
 
@@ -227,6 +318,111 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+// --- v5 selection types (docs/design/v5.md, sections 2.3, 2.4, 2.8) ------------------------
+
+/// A news source the user can switch on or off (`user_prefs.news_sources`). Alpaca news uses
+/// the trading keys, so it is not a credential provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewsSource {
+    AlpacaNews,
+    Newsapi,
+}
+
+impl NewsSource {
+    /// Default: both on, tried in this order (Alpaca first, NewsAPI fills in).
+    pub const ALL: [NewsSource; 2] = [NewsSource::AlpacaNews, NewsSource::Newsapi];
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NewsSource::AlpacaNews => "alpaca_news",
+            NewsSource::Newsapi => "newsapi",
+        }
+    }
+    pub fn parse(s: &str) -> Option<NewsSource> {
+        NewsSource::ALL.into_iter().find(|n| n.as_str() == s)
+    }
+}
+
+/// Longest judge chain (`user_prefs.judge_chain`).
+pub const MAX_JUDGE_CHAIN: usize = 3;
+
+/// One row of `user_prefs`; a user with no row gets `UserPrefs::default()`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct UserPrefs {
+    /// A provider of kind `Trading`; always `Alpaca` in v5.
+    pub active_broker: Provider,
+    /// 0 to 3 entries, each a provider of kind `Model`. Empty = automatic: every connected
+    /// model provider in catalogue order.
+    pub judge_chain: Vec<crate::judge::JudgeRef>,
+    /// Non-empty, no duplicates, in `NewsSource::ALL` order.
+    pub news_sources: Vec<NewsSource>,
+    /// Decision 5: let the news bot place orders when the active judge is not Typesafe.
+    pub newsbot_allow_any_model: bool,
+    /// RFC 3339; None = show the welcome flow (unless a broker already resolves).
+    pub onboarding_done_at: Option<String>,
+    /// RFC 3339 of the last write; None when there is no row.
+    pub updated_at: Option<String>,
+}
+
+impl Default for UserPrefs {
+    fn default() -> Self {
+        UserPrefs {
+            active_broker: Provider::Alpaca,
+            judge_chain: vec![],
+            news_sources: NewsSource::ALL.to_vec(),
+            newsbot_allow_any_model: false,
+            onboarding_done_at: None,
+            updated_at: None,
+        }
+    }
+}
+
+impl UserPrefs {
+    /// True when the chain is empty (automatic selection).
+    pub fn automatic(&self) -> bool {
+        self.judge_chain.is_empty()
+    }
+}
+
+/// Where a resolved connection's key comes from (section 2.3), as the routes spell it.
+/// Maps onto `clients::KeySource` (`Vault` = `User`, `Env` = `Env`, `Shared` = `SharedServer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionSource {
+    /// The user's own vault row (the owner included, from v5).
+    Vault,
+    /// The server environment, for the owner.
+    Env,
+    /// The server environment lent to a non-owner (`ADT_SHARE_SERVER_KEYS=true`, model and
+    /// news kinds only).
+    Shared,
+}
+
+impl ConnectionSource {
+    pub fn key_source(self) -> crate::clients::KeySource {
+        match self {
+            ConnectionSource::Vault => crate::clients::KeySource::User,
+            ConnectionSource::Env => crate::clients::KeySource::Env,
+            ConnectionSource::Shared => crate::clients::KeySource::SharedServer,
+        }
+    }
+}
+
+/// One provider slot after the resolution order of section 2.3 (`Vault::resolved`). Holds
+/// no secret: callers that need the key load it by `(provider, env)` and `source`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ResolvedConnection {
+    pub provider: Provider,
+    pub env: Env,
+    pub kind: ProviderKind,
+    pub source: ConnectionSource,
+    /// The vault row's public view when `source` is `Vault`, else None.
+    pub info: Option<ConnectionInfo>,
+    /// Model ids to offer: the provider's suggestions, or for OpenAI-compatible the ids
+    /// stored after its last successful check (`extra_json.models`).
+    pub models: Vec<String>,
+}
+
 // --- the master key ----------------------------------------------------------------------
 
 /// 32 bytes from `ADT_MASTER_KEY` (base64), or the file named by `ADT_MASTER_KEY_FILE`.
@@ -258,6 +454,16 @@ impl MasterKey {
         let mut key = Zeroizing::new([0u8; 32]);
         key.copy_from_slice(&raw);
         Ok(MasterKey(key))
+    }
+    /// v5 decision 4 (section 2.10): `ADT_MASTER_KEY` / `ADT_MASTER_KEY_FILE` when set;
+    /// otherwise, when `ADT_MASTER_KEY_AUTOGEN` is not false, `<data_dir>/master.key`
+    /// (created with mode 0600 on first use, with one warning). `Ok(None)` when unset and
+    /// auto-create is off.
+    ///
+    /// Phase 0 contract stub: reads the env only (`from_env`); workstream A adds the file.
+    pub fn from_env_or_file(data_dir: &std::path::Path) -> Result<Option<Self>> {
+        let _ = data_dir;
+        Self::from_env()
     }
     pub fn generate_base64() -> String {
         let mut key = Zeroizing::new([0u8; 32]);
@@ -376,8 +582,8 @@ pub fn normalize(provider: Provider, env: Env, fields: &Fields) -> Result<Secret
             return Err(VaultError::Invalid(format!("{} contains control characters", f.label)));
         }
         let value = match (provider, f.name) {
-            (Provider::Model, "base_url") => verify::check_base_url(value)?,
-            (Provider::Model, "model") if !valid_model_name(value) => {
+            (Provider::Model | Provider::Openai, "base_url") => verify::check_base_url(value)?,
+            (Provider::Model | Provider::Anthropic | Provider::Openai, "model") if !valid_model_name(value) => {
                 return Err(VaultError::Invalid(
                     "Model name may only use letters, digits and . _ : / @ - (at most 100)".into(),
                 ))
@@ -827,6 +1033,39 @@ impl Vault {
     }
 }
 
+// --- v5 selection (Phase 0 contract; bodies are workstream A's) ----------------------------
+
+impl Vault {
+    /// The user's `user_prefs` row, or `UserPrefs::default()` when there is none.
+    ///
+    /// Phase 0 contract stub: always the defaults (no row is read yet).
+    pub fn prefs(&self, user: UserId) -> Result<UserPrefs> {
+        let _ = user;
+        Ok(UserPrefs::default())
+    }
+
+    /// Insert or replace the user's `user_prefs` row (sets `updated_at`). Validation of the
+    /// chain and the sources is the caller's (the selection route), not this store's.
+    ///
+    /// Phase 0 contract stub: an error, nothing is stored.
+    pub fn set_prefs(&self, user: UserId, prefs: &UserPrefs) -> Result<()> {
+        let _ = (user, prefs);
+        bail!("saving the provider selection is not implemented in this build yet")
+    }
+
+    /// Every provider slot this user can use, in catalogue order, after the resolution
+    /// order of section 2.3 (own vault row, then server env for the owner or, when `share`
+    /// is true, for a non-owner's model and news kinds; trading never falls back for a
+    /// non-owner). Slots that resolve to nothing are left out. The single implementation of
+    /// that order: routes, `JudgeChain::for_user` and onboarding all call this.
+    ///
+    /// Phase 0 contract stub: nothing resolves yet.
+    pub fn resolved(&self, user: &UserRecord, share: bool) -> Result<Vec<ResolvedConnection>> {
+        let _ = (user, share);
+        Ok(vec![])
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -868,7 +1107,18 @@ pub(crate) mod tests {
     fn provider_spec_is_complete_and_serializes() {
         let specs = provider_specs();
         let keys: Vec<(&str, &str)> = specs.iter().map(|s| (s.provider.as_str(), s.env.as_str())).collect();
-        assert_eq!(keys, vec![("alpaca", "paper"), ("alpaca", "live"), ("model", "default"), ("newsapi", "default")]);
+        // docs/design/v5.md 7.5: the catalogue has 5 providers (6 cards) since v5.
+        assert_eq!(
+            keys,
+            vec![
+                ("alpaca", "paper"),
+                ("alpaca", "live"),
+                ("model", "default"),
+                ("newsapi", "default"),
+                ("anthropic", "default"),
+                ("openai", "default")
+            ]
+        );
         for p in Provider::ALL {
             assert_eq!(Provider::parse(p.as_str()), Some(p));
             assert!(p.fields().iter().any(|f| f.name == p.hint_field() && f.secret));
@@ -878,6 +1128,46 @@ pub(crate) mod tests {
         assert_eq!(v["fields"][1]["name"], "base_url");
         assert_eq!(v["fields"][1]["secret"], false);
         assert!(!Provider::Model.supports(Env::Live));
+    }
+
+    #[test]
+    fn catalogue_lists_five_providers_with_kinds() {
+        // v5 2.2: five providers, stored strings unchanged for the first three.
+        assert_eq!(Provider::ALL.len(), 5);
+        let names: Vec<&str> = Provider::ALL.iter().map(|p| p.as_str()).collect();
+        assert_eq!(names, ["alpaca", "model", "newsapi", "anthropic", "openai"]);
+        let kinds: Vec<ProviderKind> = Provider::ALL.iter().map(|p| p.kind()).collect();
+        use ProviderKind::*;
+        assert_eq!(kinds, [Trading, Model, News, Model, Model]);
+        assert_eq!(serde_json::to_value(Provider::Openai).unwrap(), "openai");
+        assert_eq!(serde_json::from_value::<Provider>(serde_json::json!("anthropic")).unwrap(), Provider::Anthropic);
+        for p in [Provider::Anthropic, Provider::Openai] {
+            assert_eq!(p.envs(), &[Env::Default]);
+            assert_eq!(p.hint_field(), "api_key");
+            assert!(p.fields().iter().all(|f| f.secret == (f.name == "api_key")), "only the key is secret");
+        }
+        assert_eq!(Provider::Anthropic.models()[0], ANTHROPIC_DEFAULT_MODEL);
+        assert!(Provider::Openai.fields().iter().any(|f| f.name == "model" && f.required));
+        let specs = serde_json::to_value(provider_specs()).unwrap();
+        let anthropic = specs.as_array().unwrap().iter().find(|s| s["provider"] == "anthropic").unwrap();
+        assert_eq!(anthropic["kind"], "model");
+        assert_eq!(anthropic["models"][0], "claude-haiku-5-5");
+        assert!(anthropic["help_url"].is_string());
+        assert_eq!(anthropic["fields"][1]["default"], "claude-haiku-5-5");
+        assert!(specs[0]["fields"][0]["placeholder"].is_null());
+        // The new providers' fields are checked like the Typesafe ones.
+        let f = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Fields>();
+        assert!(normalize(Provider::Openai, Env::Default, &f(&[("api_key", "sk-123456789012")])).is_err(), "model is required");
+        assert!(normalize(Provider::Openai, Env::Default, &f(&[("api_key", "sk-123456789012"), ("model", "bad model")])).is_err());
+        assert!(normalize(Provider::Openai, Env::Default, &f(&[("api_key", "k"), ("model", "m"), ("base_url", "http://10.0.0.1")])).is_err());
+        let ok = normalize(Provider::Anthropic, Env::Default, &f(&[("api_key", "sk-ant-123456789012"), ("model", "claude-sonnet-5-5")])).unwrap();
+        assert_eq!(ok.get("model"), Some("claude-sonnet-5-5"));
+        // Defaults for a user with no prefs row.
+        let d = UserPrefs::default();
+        assert!(d.automatic() && !d.newsbot_allow_any_model && d.onboarding_done_at.is_none());
+        assert_eq!(d.news_sources, NewsSource::ALL.to_vec());
+        assert_eq!(serde_json::to_value(&d.news_sources).unwrap(), serde_json::json!(["alpaca_news", "newsapi"]));
+        assert_eq!(serde_json::to_value(ConnectionSource::Shared).unwrap(), "shared");
     }
 
     #[test]

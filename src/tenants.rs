@@ -126,6 +126,15 @@ impl UserRuntime {
     pub fn retired(&self) -> bool {
         self.retired.load(Ordering::SeqCst)
     }
+
+    /// v5 4.7: apply the user's new trading rules in place (no eviction; a running autopilot
+    /// keeps running). Called by the desk on `AuthEvent::TradeParamsChanged`.
+    ///
+    /// Frozen signature (v5 Phase 0). Phase 0 contract: forwards to `AutoTrader::set_params`;
+    /// workstream B adds the analysis params (`UserData`) and, for the owner, the news bot.
+    pub fn apply_params(&self, params: &crate::params::TradeParams) {
+        self.pilot.set_params(params);
+    }
 }
 
 pub struct Tenants {

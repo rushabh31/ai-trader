@@ -1,10 +1,12 @@
-//! adt: the AI day trader, as one fast Rust binary.
+//! adt: the Deskpilot command line (see `brand.rs`), as one fast Rust binary.
 //!
 //! Subcommands (they replace the old `python -m trader.<module>` commands):
 //!   adt status | scan | news | sizing | analysis | journal | portfolios
 //!   adt newsbot run|replay|flatten      adt autopilot run|score|review|check|cron
 //!   adt desk [serve|service]            adt guard   (PreToolUse hook; reads the hook JSON on stdin)
 //!   adt user ... | auth ... | db ... | health   (multi-user: accounts, master key, auth.db, Docker health)
+//!
+//! v5: the product name lives in `brand.rs`; the command stays `adt` (docs/design/v5.md 1.2).
 //!
 //! Multi-user build: this file is frozen after Phase 0. Each subcommand dispatches to a
 //! module owned by one workstream (see docs/design/multi-user-auth.md, section 8).
@@ -13,6 +15,7 @@ mod alpaca;
 mod analysis;
 mod auth;
 mod autotrader;
+mod brand;
 mod claude_run;
 mod clients;
 mod config;
@@ -22,13 +25,20 @@ mod dividends;
 mod guard;
 mod http;
 mod jev;
+mod judge;
 mod journal;
 mod market_feed;
+mod net;
 mod news_sources;
 mod newsbot;
+mod params;
 mod pnl;
 mod portfolios;
+mod routes_onboarding;
+mod routes_params;
+mod routes_selection;
 mod scan;
+mod signals;
 mod sizing;
 mod status;
 mod supervisor;
@@ -51,7 +61,7 @@ use crate::journal::Journal;
 use crate::portfolios::{PortfolioError, Portfolios};
 
 #[derive(Parser)]
-#[command(name = "adt", version, about = "AI day trader: Jev news judgments, Alpaca automation, a live desk and a booked-profit chart")]
+#[command(name = "adt", version, about = brand::CLI_ABOUT)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -123,7 +133,7 @@ enum Cmd {
         #[command(subcommand)]
         command: NewsbotCmd,
     },
-    /// Run the day trader unattended with Claude Code
+    /// Run the trading agents unattended with Claude Code
     Autopilot {
         #[command(subcommand)]
         command: AutopilotCmd,

@@ -344,7 +344,7 @@
     refreshAccount(); refreshPortfolios();
     pollAutopilot(); pollNewsbot();
     API.getDeskConfig().then((c) => {
-      if (S.config?.version && c.version && c.version !== S.config.version) toast('AI Day Trader was updated. Reload this page to use the new version.', 10000);
+      if (S.config?.version && c.version && c.version !== S.config.version) toast(Brand.updatedMessage, 10000);
     }).catch(() => { /* the stream is the better signal */ });
   }
 
@@ -552,7 +552,7 @@
     $('q-sym').textContent = sym;
     $('tk-sym').value = sym;
     $('news-sym').textContent = sym;
-    document.title = `${sym} · AI Day Trader`;
+    Brand.setTitle(sym);
     $('watch-body').querySelectorAll('tr').forEach((r) => {
       r.classList.toggle('sel', r.dataset.sym === sym);
       r.tabIndex = r.dataset.sym === sym ? 0 : -1;

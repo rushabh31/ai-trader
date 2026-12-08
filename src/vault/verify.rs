@@ -170,6 +170,13 @@ pub fn probe_for(provider: Provider, env: Env, secret: &Secret) -> Result<Probe,
             headers: vec![("X-Api-Key", h(need(secret, "api_key")?))],
             body: None,
         }),
+        // v5 Phase 0 contract: workstream A adds these probes (section 2.2: Anthropic
+        // `GET /v1/models/{model}`, OpenAI-compatible `GET {base}/models` through a
+        // `net::SafeUrl`). Until then the check fails and nothing is stored (demo mode
+        // skips checks and still saves).
+        Provider::Anthropic | Provider::Openai => {
+            Err(VaultError::Check(format!("Checking {} keys is not available in this build yet.", provider.label(env))))
+        }
     }
 }
 
@@ -206,7 +213,7 @@ pub async fn check_with(transport: &dyn Transport, provider: Provider, env: Env,
     // Only fixed provider hosts get their message echoed; a user-chosen model host does not.
     let detail = match provider {
         Provider::Alpaca | Provider::Newsapi => provider_message(&resp.body).map(|m| format!(": {m}")).unwrap_or_default(),
-        Provider::Model => String::new(),
+        Provider::Model | Provider::Anthropic | Provider::Openai => String::new(),
     };
     let text = scrub(&format!("{msg}{detail}"), secret);
     Err(if rejected { VaultError::Rejected(text) } else { VaultError::Check(text) }.into())

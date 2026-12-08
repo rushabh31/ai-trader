@@ -361,7 +361,8 @@ mod tests {
         assert!(user_objects(&path).is_empty(), "left {:?}", user_objects(&path));
         assert_eq!(crate::db::status(&Connection::open(&path).unwrap()).unwrap().current, 0);
         // The pre-downgrade snapshot still holds the full schema.
-        let bak = backup_name(&path, 1);
+        // docs/design/v5.md 7.5 (migration count): the snapshot is named after latest(), 2 since v5.
+        let bak = backup_name(&path, crate::db::latest());
         assert!(user_objects(&bak).iter().any(|n| n == "users"));
         assert_eq!(check_at(&path).unwrap(), 1);
 

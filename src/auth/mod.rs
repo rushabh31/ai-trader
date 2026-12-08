@@ -166,6 +166,13 @@ pub enum AuthError {
     /// 503, code "unavailable": a dependency is not configured (for example no
     /// `ADT_MASTER_KEY` when saving a connection). The message must hold no secret.
     Unavailable(String),
+    /// 422, code "invalid" (v5): the request is well-formed JSON but a value is out of
+    /// range or not allowed. The body carries `field` (the offending field name, or null)
+    /// next to `detail` and `code`. Never echo a secret in either.
+    Invalid { field: Option<String>, detail: String },
+    /// 501, code "not_implemented" (v5 Phase 0): the route exists in the contract and its
+    /// owning workstream has not landed it yet. The text names the route.
+    NotImplemented(&'static str),
     Internal(anyhow::Error),
 }
 
@@ -179,6 +186,8 @@ impl AuthError {
             AuthError::Conflict(_) => StatusCode::CONFLICT,
             AuthError::NotFound => StatusCode::NOT_FOUND,
             AuthError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            AuthError::Invalid { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            AuthError::NotImplemented(_) => StatusCode::NOT_IMPLEMENTED,
             AuthError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -196,6 +205,8 @@ impl AuthError {
             AuthError::Conflict(_) => "conflict",
             AuthError::NotFound => "not_found",
             AuthError::Unavailable(_) => "unavailable",
+            AuthError::Invalid { .. } => "invalid",
+            AuthError::NotImplemented(_) => "not_implemented",
             AuthError::Internal(_) => "server_error",
         }
     }
@@ -211,6 +222,8 @@ impl AuthError {
             AuthError::RateLimited { retry_after_secs } => format!("too many attempts; try again in {retry_after_secs} s"),
             AuthError::BadRequest(m) | AuthError::Conflict(m) | AuthError::Unavailable(m) => m.clone(),
             AuthError::NotFound => "not found".into(),
+            AuthError::Invalid { detail, .. } => detail.clone(),
+            AuthError::NotImplemented(what) => format!("{what} is not implemented in this build yet"),
             AuthError::Internal(_) => "server error".into(),
         }
     }
@@ -245,7 +258,10 @@ impl IntoResponse for AuthError {
             tracing::error!("auth internal error: {e:#}");
         }
         let status = self.status();
-        let body = json!({"detail": self.detail(), "code": self.code()});
+        let mut body = json!({"detail": self.detail(), "code": self.code()});
+        if let AuthError::Invalid { field, .. } = &self {
+            body["field"] = json!(field);
+        }
         let mut resp = (status, axum::Json(body)).into_response();
         if let AuthError::RateLimited { retry_after_secs } = self {
             if let Ok(v) = HeaderValue::from_str(&retry_after_secs.max(1).to_string()) {
@@ -266,6 +282,14 @@ pub enum AuthEvent {
     UserDisabled(UserId),
     RoleChanged(UserId),
     SessionsRevoked(UserId),
+    /// v5: the judge chain, news sources or news-bot opt-in changed (`PUT
+    /// /api/account/selection`). Handled like `CredentialsChanged`: the runtime is rebuilt
+    /// and a running autopilot is stopped.
+    SelectionChanged(UserId),
+    /// v5: the user's trading rules changed (`PUT`/`DELETE /api/account/trade-params`).
+    /// The runtime is NOT evicted: the desk applies the new rules to it in place
+    /// (`UserRuntime::apply_params`) and tells the user's open pages (`settings_changed`).
+    TradeParamsChanged(UserId),
 }
 
 // --- configuration ----------------------------------------------------------------------

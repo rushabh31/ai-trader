@@ -67,7 +67,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-brand]').forEach((el) => {
       // The mark animates by itself (CSS inside the SVG) and carries no live state.
-      el.innerHTML = `<img class="logo" src="/static/img/logo.svg${assetQuery}" alt=""><b class="wordmark">AI Day Trader</b>`;
+      el.innerHTML = `<img class="logo" src="/static/img/logo.svg${assetQuery}" alt=""><b class="wordmark">${window.Brand ? Brand.name : ''}</b>`;
     });
     // Static glyphs in the markup (tabs, crew cells).
     document.querySelectorAll('[data-glyph]').forEach((el) => { el.outerHTML = glyph(el.dataset.glyph, el.dataset.size); });

@@ -1,11 +1,16 @@
 /**
- * ADT client for the desk server (adt desk): session, CSRF and every JSON call the pages make.
+ * Client for the desk server (adt desk): session, CSRF and every JSON call the pages make.
+ *
+ * Frozen after v5 Phase 0 (docs/design/v5.md 7.3): every v5 call is here already, so no stream
+ * edits this file. Errors are Error objects with `status`, `code`, `field` (422 answers name the
+ * offending field), `body` (the parsed JSON error body or null) and `retryAfter` (seconds).
  *
  * Sign-in is a server-side session in an HttpOnly cookie the page never sees. GET /api/auth/session
  * returns the signed-in user and a per-session CSRF token; the token lives in memory only and is
  * sent as X-CSRF-Token on every request that is not GET or HEAD.
  *   401 auth_required            -> /login?next=<this page>
- *   403 password_change_required -> /account#password
+ *   403 password_change_required -> /account#password (from v5 integration /account redirects to
+ *                                   /settings, keeping the #password fragment)
  *   403 csrf                     -> fetch the session again and retry once (the token rotated)
  */
 const API = (() => {
@@ -31,8 +36,8 @@ const API = (() => {
   // Only a same-site path may follow a sign-in: one leading "/", never "//" or "/\".
   function safeNext(raw) {
     const s = String(raw || '');
-    if (!s.startsWith('/') || s.startsWith('//') || s.startsWith('/\\') || /[\u0000-\u001f]/.test(s)) return '/desk';
-    if (s === '/login' || s.startsWith('/login?') || s.startsWith('/login#')) return '/desk';
+    if (!s.startsWith('/') || s.startsWith('//') || s.startsWith('/\\') || /[\u0000-\u001f]/.test(s)) return '/';
+    if (s === '/login' || s.startsWith('/login?') || s.startsWith('/login#')) return '/';
     return s;
   }
   const here = () => `${location.pathname}${location.search}${location.hash}`;
@@ -42,10 +47,11 @@ const API = (() => {
     leaving = true;
     session = null; csrf = '';
     const n = safeNext(next);
-    location.assign(n === '/desk' ? '/login' : `/login?next=${encodeURIComponent(n)}`);
+    location.assign(n === '/' ? '/login' : `/login?next=${encodeURIComponent(n)}`);
   }
   function goChangePassword() {
-    if (location.pathname === '/account') return false; // already there: the page shows only the password form
+    // Already there: the page shows only the password form (/account until v5 integration, then /settings).
+    if (location.pathname === '/account' || location.pathname === '/settings') return false;
     if (leaving) return true;
     leaving = true;
     location.assign('/account#password');
@@ -76,6 +82,8 @@ const API = (() => {
     const err = new Error(text || (res.status >= 500 ? `The desk server had a problem (HTTP ${res.status}).` : `Request failed (HTTP ${res.status}).`));
     err.status = res.status;
     err.code = (data && data.code) || '';
+    err.field = (data && data.field) || '';
+    err.body = data;
     const ra = parseInt(res.headers.get('Retry-After') || '', 10);
     if (Number.isFinite(ra)) err.retryAfter = ra;
     return err;
@@ -189,6 +197,28 @@ const API = (() => {
     },
     setLiveLimits(limits) { return request('PUT', '/account/live-limits', limits); },
 
+    /* ── v5 Settings: provider selection (docs/design/v5.md 2.9) ── */
+    /** {active_account, judge_chain:[{provider, model, connected, source}], automatic, news_sources, newsbot_allow_any_model} */
+    selection()          { return request('GET', '/account/selection'); },
+    /** patch: {judge_chain?: [{provider, model}], news_sources?: [...], newsbot_allow_any_model?: bool}; 422 -> err.field */
+    setSelection(patch)  { return request('PUT', '/account/selection', patch); },
+    /** {results: [{provider, model, ok, latency_ms, judgment|null, error|null}]} */
+    testSelection(symbol) { return request('POST', '/account/selection/test', symbol ? { symbol } : {}); },
+
+    /* ── v5 Settings: trading rules (docs/design/v5.md 4.5) ── */
+    /** {params, overrides, defaults, bounds, presets, preset, effective_live, ceilings, version, autopilot_running, is_owner} */
+    tradeParams()        { return request('GET', '/account/trade-params'); },
+    /** A field set to null returns to the server default. 409 = stale version; 422 -> err.field. */
+    saveTradeParams(version, overrides, preset = null) {
+      return request('PUT', '/account/trade-params', { version, overrides, preset });
+    },
+    resetTradeParams()   { return request('DELETE', '/account/trade-params'); },
+
+    /* ── v5 onboarding (docs/design/v5.md 2.9, 5.3) ── */
+    /** {done, steps: {broker, model, risk}, master_key_configured, demo} */
+    onboarding()         { return request('GET', '/account/onboarding'); },
+    completeOnboarding() { return request('POST', '/account/onboarding/complete'); },
+
     /* ── admin ── */
     adminUsers()         { return request('GET', '/admin/users'); },
     adminCreateUser(username, role) { return request('POST', '/admin/users', { username, role }); },
@@ -238,6 +268,13 @@ const API = (() => {
     getPnl(days = 1) { return request('GET', `/desk/pnl?days=${enc(days)}`); },
     getAgentView(sym, timeframe, limit = 400) {
       return request('GET', `/desk/agents/${enc(sym)}?timeframe=${enc(timeframe)}&limit=${limit}`);
+    },
+    /**
+     * v5 chart signals (docs/design/v5.md 3.7): the agents view for one symbol, whose answer
+     * carries `signals`, `trades` and `levels` next to `bars` and the legacy `markers`.
+     */
+    signals(sym, timeframe, limit = 400) {
+      return request('GET', `/desk/agents/${enc(sym)}?timeframe=${enc(timeframe)}&limit=${enc(limit)}`);
     },
     getSimulation(sym, timeframe) {
       return request('GET', `/desk/simulate/${enc(sym)}?timeframe=${enc(timeframe)}`);

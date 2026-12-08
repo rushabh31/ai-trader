@@ -471,7 +471,8 @@ mod tests {
         assert_eq!(v["master_key_configured"], true);
         assert_eq!(v["active_env"], "paper");
         assert_eq!(v["live_allowed"]["server"], false);
-        assert_eq!(v["providers"].as_array().unwrap().len(), 4);
+        // docs/design/v5.md 7.5: 5 providers (6 cards) since v5.
+        assert_eq!(v["providers"].as_array().unwrap().len(), 6);
         assert_eq!(v["connections"][0]["provider"], "alpaca");
         assert_eq!(v["live_limits"]["effective"]["max_order_usd"], 500.0);
         assert!(v["live_limits"]["user"].is_null());

@@ -1,4 +1,4 @@
-//! Run the day trader unattended with Claude Code (`adt autopilot ...`).
+//! Run the trading agents unattended with Claude Code (`adt autopilot ...`).
 //!
 //! `run`, `score` and `review` start `claude -p` non-interactively in this project, so the
 //! order guard hook and the day-trader skill load as usual. Claude gets only read-only
@@ -179,7 +179,7 @@ pub async fn cmd_run(force: bool, dry_run: bool) -> Result<i32> {
         return Ok(0);
     }
     let outcome = invoke_claude(&prompt, &run_dir, &tools).await?;
-    notify("AI Day Trader", if failed(&outcome) { "Autopilot run failed" } else { "Report ready" });
+    notify(crate::brand::NOTIFY_TITLE, if failed(&outcome) { "Autopilot run failed" } else { "Report ready" });
     let mut out = json!({"run_dir": run_dir.display().to_string(), "shortlist": symbols});
     out.as_object_mut().unwrap().extend(outcome.as_object().cloned().unwrap_or_default());
     println!("{out}");
@@ -190,7 +190,7 @@ async fn simple(kind: &str, prompt: String, tools: Vec<String>, ok: &str, bad: &
     let now = Utc::now();
     let run_dir = new_run_dir(kind, now)?;
     let outcome = invoke_claude(&prompt, &run_dir, &tools).await?;
-    notify("AI Day Trader", if failed(&outcome) { bad } else { ok });
+    notify(crate::brand::NOTIFY_TITLE, if failed(&outcome) { bad } else { ok });
     let mut out = json!({"run_dir": run_dir.display().to_string()});
     out.as_object_mut().unwrap().extend(outcome.as_object().cloned().unwrap_or_default());
     println!("{out}");
@@ -232,8 +232,9 @@ pub fn cmd_cron() -> i32 {
         None => "# PATH=<dir containing claude>:/usr/bin:/bin".into(),
     };
     let line = |schedule: &str, command: String, logfile: &Path| format!("{schedule}  cd {} && {command} >> {} 2>&1", root.display(), logfile.display());
+    let header = crate::brand::CRON_HEADER;
     println!(
-        "# AI Day Trader (add with `crontab -e`). Times are US/Eastern, weekdays.\nCRON_TZ=America/New_York\n{path_line}\n# News bot: stream from just before the open until it is stopped at 16:35.\n{}\n# Close all paper positions before the close.\n{}\n# Claude scores the day's decisions, then reviews the bot's results.\n{}\n{}\n# Optional: Claude analyzes the scan shortlist during the day (review mode, no orders).\n# {}\n# Or skip cron entirely: `{exe} desk` runs the news bot and the autopilot itself (see README).",
+        "{header}\nCRON_TZ=America/New_York\n{path_line}\n# News bot: stream from just before the open until it is stopped at 16:35.\n{}\n# Close all paper positions before the close.\n{}\n# Claude scores the day's decisions, then reviews the bot's results.\n{}\n{}\n# Optional: Claude analyzes the scan shortlist during the day (review mode, no orders).\n# {}\n# Or skip cron entirely: `{exe} desk` runs the news bot and the autopilot itself (see README).",
         line("25 9 * * 1-5", format!("timeout 7h10m {exe} newsbot run"), &newsbot_log),
         line("50 15 * * 1-5", format!("{exe} newsbot flatten"), &newsbot_log),
         line("20 16 * * 1-5", format!("{exe} autopilot score"), &log),

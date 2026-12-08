@@ -885,6 +885,21 @@ pub async fn run(settings: Settings) -> i32 {
     }
 }
 
+/// v5 2.3: the desk's news bot with the owner's resolved providers: stream keys from the
+/// owner's active Alpaca connection and headlines judged by the owner's `JudgeChain`.
+/// `run` (the `adt newsbot run` CLI path) stays env-only and unchanged. When the chain's
+/// primary judge is not Typesafe and `newsbot_allow_any_model` is off, the bot runs with
+/// execution forced to `off` (decision 5); the caller passes `settings` already adjusted.
+///
+/// Frozen signature (v5 Phase 0). Phase 0 contract stub: refuses to start (exit code
+/// `SETUP_ERROR_EXIT`) until workstream B implements it.
+#[allow(dead_code)] // called by the desk once workstreams B and C land it
+pub async fn run_with(settings: Settings, keys: crate::alpaca::AlpacaKeys, judge: Arc<crate::judge::JudgeChain>) -> i32 {
+    let _ = (settings, keys, judge);
+    tracing::error!("the news bot with per-user providers is not available in this build yet");
+    SETUP_ERROR_EXIT
+}
+
 /// Apply the rules to recent headlines as if each arrived when published. Never trades or journals.
 pub async fn replay(symbol: &str, hours: f64, settings: &Settings) -> Result<()> {
     let symbol = symbol.to_uppercase();

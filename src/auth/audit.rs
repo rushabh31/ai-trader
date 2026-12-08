@@ -17,6 +17,20 @@ use super::{now_ts, Auth, AuditEntry, UserId};
 /// Longest `detail` stored, in bytes of JSON text.
 const DETAIL_MAX: usize = 2048;
 pub const DEFAULT_LIMIT: i64 = 50;
+
+// --- v5 action names (docs/design/v5.md, sections 2.7 and 4.6) -----------------------------
+// The existing actions stay string literals at their call sites; these are new in v5.
+
+/// `PUT /api/account/selection`. Detail: `{judge_chain:[{provider,model}], news_sources,
+/// newsbot_allow_any_model}` (never a key).
+pub const SELECTION_CHANGED: &str = "selection_changed";
+/// `PUT`/`DELETE /api/account/trade-params`. Detail: `{"preset":..., "changed":{"field":[old,new]}}`,
+/// or `{"reset":true}`.
+pub const TRADE_PARAMS_CHANGED: &str = "trade_params_changed";
+/// `POST /api/account/onboarding/complete`. Detail: `{"steps":{"broker","model","risk"}}`.
+pub const ONBOARDING_COMPLETED: &str = "onboarding_completed";
+/// `POST /api/account/selection/test` (each run; detail lists `{provider, model, ok}` per entry).
+pub const SELECTION_TESTED: &str = "selection_tested";
 pub const MAX_LIMIT: i64 = 200;
 
 fn secret_key(k: &str) -> bool {

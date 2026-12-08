@@ -53,7 +53,8 @@ fn connections_are_listed_only_to_their_owner_and_never_with_secrets() {
         let v = ra.json();
         assert_eq!(v["managed_by_env"], false);
         assert_eq!(v["master_key_configured"], true);
-        assert_eq!(v["providers"].as_array().unwrap().len(), 4, "{}", ra.text);
+        // docs/design/v5.md 7.5: 5 providers (6 cards) since v5.
+        assert_eq!(v["providers"].as_array().unwrap().len(), 6, "{}", ra.text);
         let conns = v["connections"].as_array().unwrap();
         assert_eq!(conns.len(), 3, "{}", ra.text);
         let hints: Vec<&str> = conns.iter().filter_map(|c| c["key_hint"].as_str()).collect();

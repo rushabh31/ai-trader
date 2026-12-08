@@ -171,6 +171,8 @@ pub fn desk_config() -> Value {
         "quote_interval_seconds": quote_interval_seconds(),
         "engine": "rust",
         "version": env!("CARGO_PKG_VERSION"),
+        // v5: the product name, from `brand.rs` (pages use `brand.js`; this lets them check).
+        "brand": crate::brand::as_json(),
         // Lets the page correct countdowns for a wrong clock on the viewing device.
         "server_time": Utc::now().to_rfc3339(),
     })
@@ -1021,9 +1023,26 @@ impl Desk {
         });
     }
 
+    /// v5 4.7: a user's trading rules changed. Apply them to the loaded runtime in place (the
+    /// autopilot keeps running) and tell the user's open pages to reload their forms.
+    async fn apply_trade_params(&self, id: UserId) {
+        if let Some(rt) = self.tenants.loaded(id) {
+            match crate::params::load_effective(&self.auth.db, id) {
+                Ok(params) => rt.apply_params(&params),
+                Err(e) => tracing::warn!("user {id}: trading rules not applied: {e:#}"),
+            }
+        }
+        self.hub.broadcast_to(id, &json!({"type": "settings_changed", "data": {"what": "trade_params"}}));
+    }
+
     async fn on_auth_event(self: &Arc<Self>, ev: AuthEvent) {
         match ev {
             AuthEvent::CredentialsChanged(id) | AuthEvent::RoleChanged(id) => self.evict_and_notify(id).await,
+            AuthEvent::SelectionChanged(id) => {
+                self.evict_and_notify(id).await;
+                self.hub.broadcast_to(id, &json!({"type": "settings_changed", "data": {"what": "selection"}}));
+            }
+            AuthEvent::TradeParamsChanged(id) => self.apply_trade_params(id).await,
             AuthEvent::UserDisabled(id) => {
                 self.hub.close_user(id, CLOSE_UNAUTHENTICATED, "account disabled");
                 self.evict_and_notify(id).await;
@@ -1193,10 +1212,18 @@ pub fn router(desk: AppState) -> Router {
     let desk_api = api_router(desk.clone())
         .layer(middleware::from_fn(deny_viewer_writes))
         .layer(middleware::from_fn_with_state(auth.clone(), require_session));
+    // v5 pages (docs/design/v5.md 5.2). Phase 0: `/desk` and `/account` keep serving the old
+    // pages until their replacements land; at integration they become redirects to `/` and
+    // `/settings` (see the Phase 0 contract notes).
     let pages = Router::<()>::new()
-        .route("/", page("desk.html"))
-        .route("/desk", page("desk.html"))
+        .route("/", page("home.html"))
+        .route("/chart", page("chart.html"))
+        .route("/chart/:symbol", page("chart.html"))
         .route("/agents", page("agents.html"))
+        .route("/orders", page("orders.html"))
+        .route("/settings", page("settings.html"))
+        .route("/welcome", page("welcome.html"))
+        .route("/desk", page("desk.html"))
         .route("/account", page("account.html"))
         .layer(middleware::from_fn_with_state(auth.clone(), require_page_session));
     let admin = Router::<()>::new()
@@ -1211,6 +1238,10 @@ pub fn router(desk: AppState) -> Router {
         .nest_service("/static", ServeDir::new(static_dir.clone()));
     let auth_routes = auth::routes::router(auth.clone()).layer(middleware::from_fn_with_state(desk.clone(), after_auth_write));
     let account_routes = vault::routes::router(auth.clone(), desk.vault.clone());
+    // v5 routers (each wrapped in `require_session` by its owner).
+    let selection_routes = crate::routes_selection::router(auth.clone(), desk.vault.clone(), desk.tenants.clone());
+    let params_routes = crate::routes_params::router(auth.clone(), desk.vault.clone(), desk.tenants.clone());
+    let onboarding_routes = crate::routes_onboarding::router(auth.clone(), desk.vault.clone(), desk.tenants.clone());
     Router::<()>::new()
         .merge(public)
         .merge(pages)
@@ -1218,6 +1249,9 @@ pub fn router(desk: AppState) -> Router {
         .merge(desk_api)
         .merge(auth_routes)
         .merge(account_routes)
+        .merge(selection_routes)
+        .merge(params_routes)
+        .merge(onboarding_routes)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(auth.clone(), security_headers_with))
 }
@@ -1848,10 +1882,11 @@ pub const SERVICE_NAME: &str = "ai-day-trader-desk";
 
 pub fn service_unit(exe: &str, root: &std::path::Path) -> String {
     format!(
-        "[Unit]\nDescription=AI day trader desk (news bot + autopilot + dashboard)\nAfter=network-online.target\nWants=network-online.target\n\n\
+        "[Unit]\nDescription={}\nAfter=network-online.target\nWants=network-online.target\n\n\
          [Service]\nType=simple\nWorkingDirectory={}\nExecStart={exe} desk\nRestart=always\nRestartSec=10\n\
          # The desk stops the news bot and the autopilot before exiting.\nKillMode=mixed\nTimeoutStopSec=30\n\n\
          [Install]\nWantedBy=default.target\n",
+        crate::brand::SERVICE_DESCRIPTION,
         root.display()
     )
 }
@@ -2056,7 +2091,13 @@ mod tests {
     fn pages_stamp_the_version_on_every_static_asset() {
         assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", env!("CARGO_PKG_VERSION")));
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-        for page in ["desk.html", "agents.html", "login.html", "account.html", "admin.html"] {
+        // docs/design/v5.md 7.5: the v5 pages are added (Phase 0); retired pages leave the
+        // list at integration.
+        let pages = [
+            "desk.html", "agents.html", "login.html", "account.html", "admin.html",
+            "home.html", "chart.html", "orders.html", "settings.html", "welcome.html",
+        ];
+        for page in pages {
             // login/account/admin arrive with the front-end branch; check them once present.
             if !root.join(page).exists() && !matches!(page, "desk.html" | "agents.html") {
                 continue;
@@ -2537,5 +2578,101 @@ mod tests {
         assert_eq!(socket_user(&auth, &ok).unwrap().id, a.user.id);
         crate::auth::testing::set_must_change(&auth, a.user.id, true);
         assert_eq!(socket_user(&auth, &ok).unwrap_err().0, CLOSE_PASSWORD_CHANGE);
+    }
+
+    // --- v5 Phase 0: pages and contract routes ---------------------------------------------
+
+    #[tokio::test]
+    async fn v5_pages_and_contract_routes_are_registered() {
+        let t = TestDesk::new();
+        let get = |uri: &str, cookie: Option<&str>| {
+            let mut r = axum::http::Request::get(uri);
+            if let Some(c) = cookie {
+                r = r.header("cookie", c);
+            }
+            r.body(Body::empty()).unwrap()
+        };
+        let pages = ["/", "/chart", "/chart/NVDA", "/agents", "/orders", "/settings", "/welcome", "/desk", "/account"];
+        // Signed out: every page goes to the login page.
+        for uri in pages {
+            let (s, h, _) = t.full(get(uri, None)).await;
+            assert_eq!(s, StatusCode::SEE_OTHER, "{uri}");
+            assert!(h["location"].to_str().unwrap().starts_with("/login"), "{uri}");
+        }
+        // Signed in: the placeholder pages load the shell; the old pages still work.
+        let a = t.user("alice", Role::Trader);
+        for (uri, marker) in [
+            ("/", "data-page=\"home\""),
+            ("/chart", "data-page=\"chart\""),
+            ("/chart/NVDA", "data-page=\"chart\""),
+            ("/orders", "data-page=\"orders\""),
+            ("/settings", "data-page=\"settings\""),
+            ("/welcome", "data-page=\"welcome\""),
+            ("/desk", "id=\"desk\""),
+            ("/account", "account.js"),
+            ("/agents", "agents.js"),
+        ] {
+            let (s, _, body) = t.full(get(uri, Some(&a.cookie))).await;
+            assert_eq!(s, StatusCode::OK, "{uri}");
+            assert!(body.contains(marker), "{uri} lacks {marker}");
+            assert!(body.contains("/static/js/brand.js?v="), "{uri} must load brand.js");
+            assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");
+        }
+        // The contract routes: 401 signed out, 501 signed in, 403 for a viewer's writes.
+        let api = [
+            ("GET", "/api/account/selection"),
+            ("PUT", "/api/account/selection"),
+            ("POST", "/api/account/selection/test"),
+            ("GET", "/api/account/trade-params"),
+            ("PUT", "/api/account/trade-params"),
+            ("DELETE", "/api/account/trade-params"),
+            ("GET", "/api/account/onboarding"),
+            ("POST", "/api/account/onboarding/complete"),
+        ];
+        let v = t.user("vicky", Role::Viewer);
+        for (method, uri) in api {
+            let req = |u: Option<&TestUser>| {
+                let mut r = axum::http::Request::builder().method(method).uri(uri).header("content-type", "application/json");
+                if let Some(u) = u {
+                    r = r.header("cookie", &u.cookie).header("x-csrf-token", &u.csrf);
+                }
+                r.body(Body::from("{}")).unwrap()
+            };
+            let (s, _, _) = t.full(req(None)).await;
+            assert_eq!(s, StatusCode::UNAUTHORIZED, "{method} {uri} signed out");
+            let (s, _, body) = t.full(req(Some(&a))).await;
+            assert_eq!(s, StatusCode::NOT_IMPLEMENTED, "{method} {uri}: {body}");
+            let err: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(err["code"], "not_implemented");
+            let (s, _, _) = t.full(req(Some(&v))).await;
+            let viewer_may = method == "GET" || uri.ends_with("/onboarding/complete");
+            assert_eq!(s, if viewer_may { StatusCode::NOT_IMPLEMENTED } else { StatusCode::FORBIDDEN }, "viewer {method} {uri}");
+        }
+        // The desk config carries the brand.
+        let (s, c) = t.call(Some(&a.user), Method::GET, "/api/desk/config", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(c["brand"]["name"], crate::brand::APP_NAME);
+    }
+
+    #[tokio::test]
+    async fn trade_params_and_selection_events_reach_the_users_pages_only() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let (txa, mut rxa) = mpsc::unbounded_channel();
+        let (txb, mut rxb) = mpsc::unbounded_channel();
+        let _ca = t.desk.hub.register(a.user.id, a.user.session_id, txa);
+        let _cb = t.desk.hub.register(b.user.id, b.user.session_id, txb);
+        t.desk.tenants.get(&a.user).unwrap();
+        t.desk.on_auth_event(AuthEvent::TradeParamsChanged(a.user.id)).await;
+        t.desk.on_auth_event(AuthEvent::SelectionChanged(a.user.id)).await;
+        let mut got = vec![];
+        while let Ok(Outbound::Text(m)) = rxa.try_recv() {
+            got.push(m);
+        }
+        assert!(got.iter().any(|m| m.contains("\"settings_changed\"") && m.contains("trade_params")), "{got:?}");
+        assert!(got.iter().any(|m| m.contains("\"settings_changed\"") && m.contains("selection")), "{got:?}");
+        // Rules change in place (no eviction); a selection change rebuilds the runtime.
+        assert!(rxb.try_recv().is_err(), "bobby's pages heard alice's settings");
+        assert!(t.desk.tenants.loaded(a.user.id).is_none(), "SelectionChanged evicts like CredentialsChanged");
     }
 }

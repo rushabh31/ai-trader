@@ -1,8 +1,8 @@
 [package]
 name = "adt"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
-description = "AI day trader: news bot, desk autopilot, order guard, journal and live desk, in Rust"
+description = "Deskpilot: AI trading desk with a news bot, an autopilot, an order guard, a journal and a live desk, in Rust"
 license = "MIT"
 publish = false
 default-run = "adt"

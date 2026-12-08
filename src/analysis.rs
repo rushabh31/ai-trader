@@ -230,6 +230,27 @@ pub fn combine(
     })
 }
 
+/// `analyze` with a user's analysis rules and, optionally, a sentiment signal the caller
+/// already computed from the user's selected news sources and judge chain (v5 2.3 and
+/// 4.7). `sentiment: None` means "compute it the old way". `analyze` is
+/// `analyze_with(.., &AnalysisParams::from_env(), None)`.
+///
+/// Frozen signature (v5 Phase 0): `clients::UserData::analyze` (workstream A) calls it.
+/// Phase 0 contract stub: runs `analyze` unchanged (the params and a supplied sentiment are
+/// not applied yet); workstream B implements the `*_with` functions behind it.
+#[allow(dead_code)] // called by workstream A's UserData::analyze
+pub async fn analyze_with(
+    symbol: &str,
+    capital: Option<f64>,
+    held: f64,
+    capital_source: &str,
+    params: &crate::params::AnalysisParams,
+    sentiment: Option<StrategySignal>,
+) -> Result<Value> {
+    let _ = (params, sentiment);
+    analyze(symbol, capital, held, capital_source).await
+}
+
 /// Run the three strategies on a symbol (network) and combine them.
 pub async fn analyze(symbol: &str, capital: Option<f64>, held: f64, capital_source: &str) -> Result<Value> {
     let symbol = symbol.to_uppercase();

@@ -507,6 +507,7 @@ const ChartSignals = (() => {
       for (let k = 1; k < labels.length; k++) if (labels[k].y - labels[k - 1].y < 22) labels[k].y = labels[k - 1].y + 22;
       for (let k = labels.length - 2; k >= 0; k--) if (labels[k + 1].y > plotH - 12 && labels[k + 1].y - labels[k].y < 22) labels[k].y = labels[k + 1].y - 22;
       const axisFrag = document.createDocumentFragment();
+      const tagBoxes = occupied.slice();
       for (const lb of labels) {
         const d = document.createElement('div');
         d.className = `cs-label ${lb.cls}`;
@@ -514,7 +515,17 @@ const ChartSignals = (() => {
         d.style.top = `${Math.round(lb.y)}px`;
         axisFrag.appendChild(d);
         const w = lb.text.length * 7 + 14;
-        occupied.push({ l: plotW - 2 - w, r: plotW, t: lb.y - 12, b: lb.y + 12 });
+        // A tag on the newest bars keeps its place: the label moves left of any tag it would cover.
+        let r = plotW - 2;
+        for (let moved = true; moved;) {
+          moved = false;
+          for (const b of tagBoxes) {
+            if (b.b > lb.y - 12 && b.t < lb.y + 12 && b.l < r && b.r > r - w) { r = b.l - 4; moved = true; }
+          }
+        }
+        r = Math.max(w, r);
+        d.style.right = `${Math.round(plotW - r)}px`;
+        occupied.push({ l: r - w, r, t: lb.y - 12, b: lb.y + 12 });
       }
 
       // Trades: connectors and P&L chips for the 30 most recent in view (3.4, 3.5.7).

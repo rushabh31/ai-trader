@@ -33,7 +33,7 @@
 .home-fig dd{margin:0;white-space:nowrap}
 .home-fig-eq{grid-column:1/-1}
 .home-fig-eq .fig{font-size:clamp(28px,9vw,var(--t-fig))}
-.home-fig-v{font:600 18px/1.3 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:var(--text)}
+.home-fig-v{font:600 var(--t-fig-s)/1.3 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:var(--text)}
 .home-fig-v .delta{font-size:inherit}
 .home-eq{margin:var(--s4) 0 0}
 .home-eq-plot{height:96px}
@@ -137,6 +137,7 @@ a.home-act-main:hover .home-act-title{text-decoration:underline}
 /* A repeated signal folded into one row; its repeats open under it like the quiet checks. */
 .home-act-times{font-weight:500;color:var(--text-3)}
 .home-act-run .home-quiet-list{margin-top:0}
-.home-lots{margin-inline-start:var(--s1);padding:2px var(--s1);border-radius:var(--r-chip);background:var(--raised);font:600 var(--t-xs)/1.4 var(--font);color:var(--text-2)!important;text-decoration:none;white-space:nowrap}
+.home-lots{display:inline-flex;align-items:center;min-height:28px;margin-inline-start:var(--s1);padding:0 var(--s2);border-radius:var(--r-chip);background:var(--raised);font:600 var(--t-xs)/1.4 var(--font);color:var(--text-2)!important;text-decoration:none;white-space:nowrap}
 .home-lots:hover{color:var(--text)!important;text-decoration:underline}
 .home-quiet-list{font-variant-numeric:tabular-nums}
+@media (pointer:coarse){.home-lots{min-height:var(--tap)}}

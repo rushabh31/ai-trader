@@ -435,14 +435,14 @@
         const s = d.signal;
         if (!s || (s.side !== 'buy' && s.side !== 'sell') || s.placed || (id && acted.has(id))) continue; // headlines with no call are not checks
         if (e.level === 'warning' || s.status === 'skipped') quiet.push({ ...base, rec: s.side, conf: fmt.num(s.confidence), reason: shortReason(s.skip_reason || 'a rule blocked it') });
-        else rows.push({ ...base, kind: 'signal', side: s.side, conf: fmt.num(s.confidence), title: `${s.side === 'sell' ? 'Sell' : 'Buy'} signal · ${base.symbol}`, meta: `${who} · signal only, nothing ordered` });
+        else rows.push({ ...base, kind: 'signal', side: s.side, conf: fmt.num(s.confidence), title: `${s.side === 'sell' ? 'Sell' : 'Buy'} signal · ${base.symbol}`, meta: `${who} · nothing ordered` });
       } else { // decision, strategy_signal
         if (id && (acted.has(id) || skipped.has(id))) continue; // the order or the skip tells it
         const rec = String(d.recommendation || d.action || '').toLowerCase();
         const conf = fmt.num(d.confidence);
         if (rec !== 'buy' && rec !== 'sell') quiet.push({ ...base, rec: 'hold', conf, reason: '' });
         else if (min !== null && conf !== null && conf < min) quiet.push({ ...base, rec, conf, reason: `below ${Math.round(min * 100)}%` });
-        else rows.push({ ...base, kind: 'signal', side: rec, conf, title: `${rec === 'sell' ? 'Sell' : 'Buy'} signal · ${base.symbol}${fmt.num(d.price) !== null ? ` at ${fmt.px(d.price)}` : ''}`, meta: `${who || 'Agent'} · signal only, nothing ordered` });
+        else rows.push({ ...base, kind: 'signal', side: rec, conf, title: `${rec === 'sell' ? 'Sell' : 'Buy'} signal · ${base.symbol}${fmt.num(d.price) !== null ? ` at ${fmt.px(d.price)}` : ''}`, meta: `${who || 'Agent'} · nothing ordered` });
       }
     }
     // Closed trades: on the sell that closed them when it is listed, else a row of their own.

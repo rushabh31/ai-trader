@@ -329,8 +329,8 @@
           <div class="list-row-main"><span class="list-row-title">${esc(label(j.provider))}</span>
             <div class="list-row-meta${j.connected === false ? ' cx-warn' : ''}">${esc(modelName(j.model))} · ${j.connected === false ? 'not connected, so it is skipped' : j.source === 'env' ? 'key set on the server' : j.source === 'shared' ? 'key shared by the server' : 'your key'}</div></div>
           ${w ? `<div class="cx-order-btns">
-            <button type="button" class="btn cx-icon" data-act="up" aria-label="Move ${esc(label(j.provider))} up"${i === 0 ? ' disabled' : ''}><span aria-hidden="true">↑</span></button>
-            <button type="button" class="btn cx-icon" data-act="down" aria-label="Move ${esc(label(j.provider))} down"${i === list.length - 1 ? ' disabled' : ''}><span aria-hidden="true">↓</span></button>
+            <button type="button" class="btn cx-icon" data-act="up" aria-label="Move ${esc(label(j.provider))} up"${i === 0 ? ' disabled' : ''}>${UI.icon('up')}</button>
+            <button type="button" class="btn cx-icon" data-act="down" aria-label="Move ${esc(label(j.provider))} down"${i === list.length - 1 ? ' disabled' : ''}>${UI.icon('down')}</button>
             <button type="button" class="btn cx-icon" data-act="drop" aria-label="Take ${esc(label(j.provider))} out of the reading order">${UI.icon('x')}</button></div>` : ''}
         </li>`).join('')}</ol>
       <div class="cx-order-foot">

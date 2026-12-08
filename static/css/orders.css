@@ -13,7 +13,7 @@
 .pf-sum{display:flex;flex-wrap:wrap;padding:var(--s1) 0;margin-bottom:var(--s4)}
 .pf-stat{flex:1 1 150px;min-width:0;padding:var(--s3) var(--s4)}
 .pf-stat-l{display:block;margin-bottom:var(--s1);font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
-.pf-stat-v,.pf-stat .delta{font:600 18px/1.3 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.pf-stat-v,.pf-stat .delta{font:600 var(--t-fig-s)/1.3 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
 .pf-stat-v{color:var(--text)}
 .pf-stat .delta .arrow{width:10px;height:10px}
 .pf-sk-stat{height:44px}

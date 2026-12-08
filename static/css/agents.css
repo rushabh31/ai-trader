@@ -16,7 +16,7 @@
 .ag-card-h .card-title{margin:0;flex:1;min-width:0;overflow-wrap:anywhere}
 .ag-card-h .pill{flex:none;display:inline-flex;align-items:center;gap:5px}
 .ag-l{font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
-.ag-v{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin:2px 0 var(--s3);font:600 26px/1.2 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
+.ag-v{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin:2px 0 var(--s3);font:600 var(--t-fig-m)/1.2 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
 .ag-v.up{color:var(--up)}
 .ag-v.down{color:var(--down)}
 .ag-v .arrow{width:14px;height:14px;flex:none}
@@ -173,8 +173,8 @@
   .ag-pilot,.ag-feed{padding:var(--s5) var(--s6)}
   .ag-feed .feed{max-height:720px;overflow-y:auto;overscroll-behavior:contain;padding-inline-end:var(--s2)}
 }
+/* Reduced motion: the bar jumps instead of sliding. The new-row tint stays: it is a colour fade, nothing moves. */
 @media (prefers-reduced-motion:reduce){
-  .fd-row.new{animation:none}
   .ag-bar-fill{transition:none}
 }
 

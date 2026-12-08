@@ -36,7 +36,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .st-nav-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .st-nav-label{font-weight:600;font-size:var(--t-md)}
 .st-nav-sub{font-size:var(--t-xs);color:var(--text-3)}
-.st-chev{color:var(--text-3);font-size:var(--t-lg);line-height:1}
+.st-chev{display:inline-flex;flex:none;color:var(--text-3)}
 /* The open section is a filled row; an outline here read as a keyboard focus ring. */
 .st-nav-link[aria-current=page]{background:var(--track)}
 .st-nav-link[aria-current=page] .st-nav-sub{color:var(--text-2)}
@@ -49,7 +49,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .st-detail .st-head{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
 
 .st-pane-h{margin-bottom:var(--s5)}
-.st-back{display:inline-flex;align-items:center;gap:var(--s1);min-height:var(--tap);color:var(--accent);text-decoration:none;font-weight:600;font-size:var(--t-sm)}
+.st-back{display:inline-flex;align-items:center;gap:2px;margin-inline-start:-4px;min-height:var(--tap);color:var(--accent);text-decoration:none;font-weight:600;font-size:var(--t-sm)}
 .st-pane-title{margin:0 0 var(--s1);font:600 var(--t-lg)/1.25 var(--font);letter-spacing:-.01em}
 .st-pane-title:focus,.st-pane-title:focus-visible{outline:none}
 .st-pane-lead{margin:0;color:var(--text-3)}
@@ -160,7 +160,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .lv-status{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s4)}
 .lv-status-live{border-color:var(--live)}
 .lv-status-text{flex:1 1 240px;min-width:0}
-.lv-status-title{margin:0;font:600 16px/1.3 var(--font);color:var(--text)}
+.lv-status-title{margin:0;font:600 var(--t-card)/1.3 var(--font);color:var(--text)}
 .lv-badge-server{background:var(--raised);color:var(--text-2)}
 .lv-unlock{padding-top:var(--s2)}
 .lv-h{padding:var(--s3) 0}

@@ -108,6 +108,7 @@ const UI = (() => {
     x: 'M6 6l12 12M18 6L6 18',
     chevD: 'M6 9l6 6 6-6',
     chevR: 'M9 6l6 6-6 6',
+    chevL: 'M15 6l-6 6 6 6',
     eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
     eyeOff: 'M3 3l18 18M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6.6 6.7A16.4 16.4 0 0 0 2.5 12S6 18.5 12 18.5a9.3 9.3 0 0 0 5-1.5M9.9 9.9a2.5 2.5 0 0 0 3.6 3.6',
     paper: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4',
@@ -131,7 +132,7 @@ const UI = (() => {
     out: 'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4',
   };
   // Names from before the redesign.
-  const ICON_ALIAS = { trade: 'chart', agents: 'bot', orders: 'portfolio', admin: 'shield', close: 'x', chevron: 'chevR' };
+  const ICON_ALIAS = { trade: 'chart', agents: 'bot', orders: 'portfolio', admin: 'shield', close: 'x', chevron: 'chevR', up: 'buy', down: 'sell' };
   const PLACES = Object.freeze([
     { id: 'home', label: 'Home', href: '/', icon: 'home' },
     { id: 'trade', label: 'Trade', href: '/trade', icon: 'chart' },

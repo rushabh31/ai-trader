@@ -346,7 +346,7 @@
         const quiet = QUIET_RULES.has(p.rule) || below || nothingHeld || /^confidence /.test(p.reason) || p.reason === 'market closed'
           || (!p.reason && !signalsMode);
         if (quiet) return { ...base, kind: 'quiet', conf: c, side, chip, href, line: esc(join([`Not placed${reason ? `: ${reason}` : ''}`, at])) };
-        if (signalsMode) return { ...base, kind: 'signal', side, conf: c, chip, href, title: head, sub: join([esc(who(actor)), 'signals only: nothing was ordered', whyHtml]), right: note('Signal only') };
+        if (signalsMode) return { ...base, kind: 'signal', side, conf: c, chip, href, title: head, sub: join([esc(who(actor)), 'nothing was ordered', whyHtml]), right: note('Signal only') };
         return { ...base, kind: 'held', chip: heldChip(), href, title: `${head} was not ordered`,
           sub: esc(reason ? `${cap(reason)}.` : 'One of your rules held it back.'), right: note('Your rule') };
       }

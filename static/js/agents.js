@@ -184,7 +184,7 @@
       if (!S.autopilot) return '';
       if (isViewer()) return set('Autopilot settings');
       const main = running()
-        ? `<button type="button" class="btn btn-stop btn-sm${loadCls('row-stop')}" ${ctlAttrs('row-stop', S.pilotBusy)}>${UI.icon('stop', 'icon-sm')}Stop<span class="sr-only"> the autopilot</span>…</button>`
+        ? `<button type="button" class="btn btn-stop btn-sm${loadCls('row-stop')}" ${ctlAttrs('row-stop', S.pilotBusy)}>${UI.icon('stop', 'icon-sm')}Stop…<span class="sr-only"> the autopilot</span></button>`
         : `<button type="button" class="btn btn-sm${loadCls('row-start')}" ${ctlAttrs('row-start', S.pilotBusy)}>${UI.icon('play', 'icon-sm')}Start<span class="sr-only"> the autopilot</span></button>`;
       return main + set('Autopilot settings');
     }
@@ -192,7 +192,7 @@
     if (!isOwner() || !S.newsbot) return '';
     const n = newsState();
     const run = n.running
-      ? `<button type="button" class="btn btn-stop btn-sm${loadCls('nb-run')}" ${ctlAttrs('nb-run', S.nbBusy)}>${UI.icon('stop', 'icon-sm')}Stop<span class="sr-only"> the news bot</span>…</button>`
+      ? `<button type="button" class="btn btn-stop btn-sm${loadCls('nb-run')}" ${ctlAttrs('nb-run', S.nbBusy)}>${UI.icon('stop', 'icon-sm')}Stop…<span class="sr-only"> the news bot</span></button>`
       : `<button type="button" class="btn btn-sm${loadCls('nb-run')}" ${ctlAttrs('nb-run', S.nbBusy)}>${UI.icon('play', 'icon-sm')}Start<span class="sr-only"> the news bot</span></button>`;
     const pause = n.running
       ? `<button type="button" class="btn btn-quiet btn-sm ag-ico-btn${loadCls('nb-pause')}" ${ctlAttrs('nb-pause', S.nbBusy)} aria-label="${n.paused ? 'Resume news bot trading' : 'Pause news bot trading'}">${UI.icon(n.paused ? 'play' : 'pause', 'icon-md')}</button>`

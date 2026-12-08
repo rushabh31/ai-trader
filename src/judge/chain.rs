@@ -38,6 +38,9 @@ pub struct JudgeDeps {
     /// its env model, so an owner on `.env` keys judges exactly as before. Tests turn it off
     /// so nothing reads the process environment.
     pub env_jev: bool,
+    /// `DESK_DEMO_MODE`: judges on keys saved in Settings make no calls (they were saved
+    /// without a check); the server environment's keys judge as before.
+    pub demo_mode: bool,
 }
 
 impl JudgeDeps {
@@ -46,6 +49,7 @@ impl JudgeDeps {
             transport: Arc::new(LiveTransport),
             allow_private_hosts: crate::config::env_bool("ADT_ALLOW_PRIVATE_MODEL_HOSTS"),
             env_jev: true,
+            demo_mode: crate::market_feed::demo_mode_enabled(),
         }
     }
 }
@@ -100,7 +104,7 @@ pub fn judge_for(
     let source = slot.source.key_source();
     // A user's host: public only, unless an admin opted in. The operator's env host: trusted.
     let allow_private = from_env || (deps.allow_private_hosts && user.role == Role::Admin);
-    let transport = deps.transport.clone();
+    let transport: Arc<dyn Transport> = if deps.demo_mode && !from_env { Arc::new(verify::DemoRefusal) } else { deps.transport.clone() };
     let judge: Arc<dyn HeadlineJudge> = match p {
         Provider::Model => {
             let model = model.or(secret.get("model")).unwrap_or(DEFAULT_MODEL);
@@ -161,7 +165,7 @@ pub(crate) mod tests {
     }
 
     pub fn deps(t: Arc<FakeTransport>) -> JudgeDeps {
-        JudgeDeps { transport: t, allow_private_hosts: false, env_jev: false }
+        JudgeDeps { transport: t, allow_private_hosts: false, env_jev: false, demo_mode: false }
     }
 
     fn anthropic_reply() -> String {

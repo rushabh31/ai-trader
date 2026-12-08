@@ -112,6 +112,17 @@ impl Transport for LiveTransport {
     }
 }
 
+/// Refuses every request: judges on keys saved in Settings while the server runs in demo
+/// mode (they were saved without a check, and a demo must not spend anyone's tokens).
+pub struct DemoRefusal;
+
+#[async_trait]
+impl Transport for DemoRefusal {
+    async fn send(&self, _probe: Probe) -> Result<ProbeResponse> {
+        anyhow::bail!("demo mode: calls with keys saved in Settings are off")
+    }
+}
+
 /// One request: fixed hosts on the no-redirect probe client, user-chosen hosts (`pin`)
 /// resolved, checked and pinned on every call. Bodies over `net::MAX_BODY_BYTES` fail.
 async fn send_http(probe: Probe) -> Result<ProbeResponse> {

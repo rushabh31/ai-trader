@@ -930,11 +930,25 @@ impl Vault {
     /// it was, so an outage plus a click on "check" does not stop a live account. Either
     /// failure returns the scrubbed provider error.
     pub async fn verify_with(&self, transport: &dyn verify::Transport, user: UserId, provider: Provider, env: Env) -> Result<ConnectionInfo> {
+        self.verify_detail(transport, user, provider, env, false).await
+    }
+
+    /// `verify_with` with the admin opt-in for private model hosts. A successful check of an
+    /// OpenAI-compatible connection also stores the model ids it listed (`extra_json.models`).
+    pub async fn verify_detail(
+        &self,
+        transport: &dyn verify::Transport,
+        user: UserId,
+        provider: Provider,
+        env: Env,
+        allow_private: bool,
+    ) -> Result<ConnectionInfo> {
         if !provider.supports(env) {
             return Err(VaultError::NotFound.into());
         }
         let secret = self.load(user, provider, env)?.ok_or(VaultError::NotFound)?;
-        let outcome = verify::check_with(transport, provider, env, &secret).await;
+        let outcome = verify::check_detail(transport, provider, env, &secret, allow_private).await;
+        let listed = outcome.as_ref().map(|o| o.models.clone()).unwrap_or_default();
         let rejected = matches!(outcome.as_ref().err().and_then(|e| e.downcast_ref::<VaultError>()), Some(VaultError::Rejected(_)));
         if outcome.is_ok() || rejected {
             let mut conn = self.db.connect()?;
@@ -953,6 +967,9 @@ impl Vault {
             tx.commit()?;
         }
         outcome?;
+        if !listed.is_empty() {
+            self.set_models(user, provider, env, &listed)?;
+        }
         self.info(user, provider, env)?.ok_or_else(|| VaultError::NotFound.into())
     }
 

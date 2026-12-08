@@ -131,3 +131,46 @@ fn a_selection_change_is_audited_for_its_user_without_secrets() {
         assert!(!lb.text.contains("selection_changed"), "{}", lb.text);
     });
 }
+
+/// Decision 5 (docs/design/v5.md 2.6) over the stored selection: once the owner picks a
+/// non-Jev model, the news bot's effective settings are signals only until the owner opts
+/// in; picking Jev or opting in lets the configured execution through. Another user's
+/// selection and opt-in never change the owner's.
+#[test]
+fn a_non_jev_owner_selection_keeps_the_news_bot_on_signals_until_opted_in() {
+    use crate::auth::OWNER_ID;
+    use crate::judge::JudgeRef;
+    use crate::newsbot::{effective_settings, Settings, SIGNALS_ONLY_JEV};
+    use crate::vault::Provider;
+
+    run(|w| async move {
+        let owner = w.owner();
+        let b = w.add("bob", Role::Trader);
+        let base = Settings { execution: "paper".into(), ..Default::default() };
+        let owners = |w: &super::harness::World| {
+            let p = w.vault.prefs(OWNER_ID).unwrap();
+            let primary = p.judge_chain.first().cloned().unwrap_or_else(|| JudgeRef::new(Provider::Model, "jev"));
+            effective_settings(&base, &primary, p.newsbot_allow_any_model)
+        };
+        assert_eq!(owners(&w).execution, "paper", "automatic (Jev) keeps the configured execution");
+
+        let r = w.put(SEL, &owner, json!({"judge_chain": [{"provider": "anthropic", "model": "claude-sonnet-5-5"}]})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        let s = owners(&w);
+        assert_eq!((s.execution.as_str(), s.signals_only.as_deref()), ("off", Some(SIGNALS_ONLY_JEV)));
+
+        // Bob opting in is Bob's alone.
+        let r = w.put(SEL, &b, json!({"judge_chain": [{"provider": "anthropic", "model": "claude-sonnet-5-5"}], "newsbot_allow_any_model": true})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert_eq!(owners(&w).execution, "off", "another user's opt-in reached the owner's news bot");
+
+        let r = w.put(SEL, &owner, json!({"newsbot_allow_any_model": true})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert_eq!(owners(&w).execution, "paper", "the owner's opt-in lets the configured execution through");
+
+        let r = w.put(SEL, &owner, json!({"judge_chain": [{"provider": "model", "model": "jev"}], "newsbot_allow_any_model": false})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        let s = owners(&w);
+        assert_eq!((s.execution.as_str(), s.signals_only.as_deref()), ("paper", None), "Jev is calibrated: no opt-in needed");
+    });
+}

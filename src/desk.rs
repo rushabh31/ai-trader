@@ -204,8 +204,48 @@ fn config_for(d: &Desk, user: &CurrentUser, rt: &UserRuntime) -> Value {
 /// The version stamped on static asset URLs, so a browser fetches new files after an upgrade.
 const ASSET_VERSION_TOKEN: &str = "__ADT_VERSION__";
 
+/// The crate version plus a short hash of everything under `static/`, so a new build with
+/// changed files gets new asset URLs even when the crate version is unchanged. Without the
+/// hash, a CDN or browser that cached `ui.js?v=0.3.0` keeps serving the old file.
+fn asset_version() -> &'static str {
+    static V: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+            let Ok(rd) = std::fs::read_dir(dir) else { return };
+            for e in rd.flatten() {
+                let path = e.path();
+                if path.is_dir() {
+                    walk(&path, root, out);
+                } else if let Ok(rel) = path.strip_prefix(root) {
+                    out.push((rel.to_string_lossy().into_owned(), path));
+                }
+            }
+        }
+        let root = config::project_root().join("static");
+        let mut files = Vec::new();
+        walk(&root, &root, &mut files);
+        if files.is_empty() {
+            return env!("CARGO_PKG_VERSION").to_string();
+        }
+        files.sort();
+        let mut h = Sha256::new();
+        for (rel, path) in &files {
+            h.update(rel.as_bytes());
+            h.update([0u8]);
+            if let Ok(bytes) = std::fs::read(path) {
+                h.update(&bytes);
+            }
+            h.update([0u8]);
+        }
+        let d = h.finalize();
+        let short: String = d.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        format!("{}-{short}", env!("CARGO_PKG_VERSION"))
+    })
+}
+
 fn stamp_version(html: &str) -> String {
-    html.replace(ASSET_VERSION_TOKEN, env!("CARGO_PKG_VERSION"))
+    html.replace(ASSET_VERSION_TOKEN, asset_version())
 }
 
 // --- journal rows -> desk events --------------------------------------------------------
@@ -2240,7 +2280,8 @@ mod tests {
 
     #[test]
     fn pages_stamp_the_version_on_every_static_asset() {
-        assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", asset_version()));
+        assert!(asset_version().starts_with(env!("CARGO_PKG_VERSION")));
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
         // docs/design/v5.md 7.5: every page a route serves (desk.html and account.html retired
         // at integration; /desk and /account are redirects).
@@ -2995,7 +3036,7 @@ mod tests {
             assert!(h["location"].to_str().unwrap().starts_with("/login"), "signed-out {uri}");
         }
         let admin = t.user("root", Role::Admin);
-        let stamp = format!("?v={}", env!("CARGO_PKG_VERSION"));
+        let stamp = format!("?v={}", asset_version());
         for uri in ["/", "/trade", "/trade/NVDA", "/agents", "/portfolio", "/settings", "/welcome", "/login", "/admin"] {
             let (s, _, body) = t.full(get(uri, Some(&admin.cookie))).await;
             assert_eq!(s, StatusCode::OK, "{uri}");

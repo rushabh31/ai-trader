@@ -634,4 +634,23 @@ mod tests {
         let d = ModelClient::with_user_key("k", None, None).unwrap();
         assert_eq!(d.base_url, DEFAULT_MODEL_BASE_URL);
     }
+
+    #[test]
+    fn owner_market_data_follows_a_stored_alpaca_row_and_sources_follow_prefs() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = crate::auth::testing::auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), Some(crate::vault::tests::test_key()));
+        let owner = auth.user(crate::auth::OWNER_ID).unwrap().unwrap();
+        assert!(matches!(MarketData::for_user(&vault, &owner, false), MarketData::Env));
+        vault.save(owner.id, crate::vault::Provider::Alpaca, crate::vault::Env::Paper, &crate::vault::tests::alpaca_fields(), true).unwrap();
+        let m = MarketData::for_user(&vault, &owner, false);
+        assert!(matches!(m, MarketData::User(_)), "{}", m.source());
+        // News sources come from the user's prefs.
+        let mut p = vault.prefs(owner.id).unwrap();
+        p.news_sources = vec![NewsSource::Newsapi];
+        vault.set_prefs(owner.id, &p).unwrap();
+        let data = UserData::for_user(&vault, &owner, true, false);
+        assert_eq!(data.news_sources, vec![NewsSource::Newsapi]);
+        assert!(data.source_on(NewsSource::Newsapi) && !data.source_on(NewsSource::AlpacaNews));
+    }
 }

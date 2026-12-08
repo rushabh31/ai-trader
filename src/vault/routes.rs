@@ -647,7 +647,7 @@ mod tests {
     // owner's PUT and verify are 503 like anyone's; DELETE of nothing is 404. The active account
     // and live limits stay 409 while the owner trades on the env keys (no stored Alpaca row).
     #[tokio::test]
-    async fn viewer_403_owner_no_key_503_bad_path_404() {
+    async fn viewer_403_owner_409_no_key_503_bad_path_404() {
         let h = harness(false, false, true, FakeTransport::ok());
         let viewer = add_user(&h.auth, "vera", Role::Viewer);
         let owner = sign_in(&h.auth, OWNER_ID);

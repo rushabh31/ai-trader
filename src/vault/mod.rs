@@ -1877,4 +1877,27 @@ pub(crate) mod tests {
         assert_eq!(autogen_enabled(Some("False")).unwrap(), false);
         assert!(autogen_enabled(Some("maybe")).is_err());
     }
+
+    #[test]
+    fn master_key_env_wins_and_autogen_false_creates_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(MASTER_KEY_FILE);
+        let off = crate::alpaca::tests::with_env(
+            &[("ADT_MASTER_KEY", None), ("ADT_MASTER_KEY_FILE", None), ("ADT_MASTER_KEY_AUTOGEN", Some("false"))],
+            || MasterKey::from_env_or_file(dir.path()).unwrap(),
+        );
+        assert!(off.is_none() && !file.exists());
+        let env_key = MasterKey::generate_base64();
+        let got = crate::alpaca::tests::with_env(
+            &[("ADT_MASTER_KEY", Some(env_key.as_str())), ("ADT_MASTER_KEY_FILE", None), ("ADT_MASTER_KEY_AUTOGEN", None)],
+            || MasterKey::from_env_or_file(dir.path()).unwrap(),
+        );
+        assert_eq!(got.unwrap().bytes(), MasterKey::from_base64(&env_key).unwrap().bytes());
+        assert!(!file.exists(), "an env key never creates master.key");
+        let auto = crate::alpaca::tests::with_env(
+            &[("ADT_MASTER_KEY", None), ("ADT_MASTER_KEY_FILE", None), ("ADT_MASTER_KEY_AUTOGEN", None)],
+            || MasterKey::from_env_or_file(dir.path()).unwrap(),
+        );
+        assert!(auto.is_some() && file.exists());
+    }
 }

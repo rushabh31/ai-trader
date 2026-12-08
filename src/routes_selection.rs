@@ -633,4 +633,49 @@ mod tests {
         assert!(v["results"][0]["error"].as_str().unwrap().contains("demo mode"), "{v}");
         assert_eq!(h.transport.calls(), 0);
     }
+
+    #[tokio::test]
+    async fn provider_errors_never_echo_the_key() {
+        for status in [401u16, 500] {
+            let body = format!("{{\"error\":{{\"message\":\"Incorrect API key provided: {ANT_KEY}\"}}}}");
+            let h = harness(ServerKeys::default(), false, false, FakeTransport::status(status, &body));
+            let a = add_user(&h.auth, "alice", Role::Trader);
+            h.vault.save(a.user.id, Provider::Anthropic, Env::Default, &fields(&[("api_key", ANT_KEY)]), true).unwrap();
+            let (st, v, text) = h.call(Some(&a), "POST", "/api/account/selection/test", None).await;
+            assert_eq!(st, StatusCode::OK);
+            assert_eq!(v["results"][0]["ok"], false, "{text}");
+            assert!(!text.contains(ANT_KEY) && !text.contains("Incorrect API key"), "{text}");
+            let audit = h.audit();
+            assert!(!audit.contains(ANT_KEY), "{audit}");
+        }
+    }
+
+    #[tokio::test]
+    async fn guarded_writes_need_csrf_and_a_matching_origin() {
+        let h = harness(ServerKeys::default(), false, false, FakeTransport::ok());
+        let a = add_user(&h.auth, "alice", Role::Trader);
+        let guarded = h.router.clone().layer(axum::middleware::from_fn_with_state(h.auth.clone(), require_session));
+        let send = |method: &'static str, uri: &'static str, hdrs: Vec<(&'static str, String)>| {
+            let app = guarded.clone();
+            let cookie = a.cookie.clone();
+            async move {
+                let mut b = Request::builder().method(method).uri(uri).header("cookie", cookie).header("host", "127.0.0.1:8930").header("content-type", "application/json");
+                for (k, v) in hdrs {
+                    b = b.header(k, v);
+                }
+                app.oneshot(b.body(Body::from("{}")).unwrap()).await.unwrap().status()
+            }
+        };
+        for (m, u) in [("PUT", "/api/account/selection"), ("POST", "/api/account/selection/test")] {
+            assert_eq!(send(m, u, vec![]).await, StatusCode::FORBIDDEN, "{m} {u} without CSRF");
+            assert_eq!(send(m, u, vec![("x-csrf-token", "wrong".into())]).await, StatusCode::FORBIDDEN, "{m} {u} wrong CSRF");
+            assert_eq!(
+                send(m, u, vec![("x-csrf-token", a.csrf.clone()), ("origin", "http://evil.example".into())]).await,
+                StatusCode::FORBIDDEN,
+                "{m} {u} foreign Origin"
+            );
+            assert_eq!(send(m, u, vec![("x-csrf-token", a.csrf.clone())]).await, StatusCode::OK, "{m} {u} with CSRF");
+        }
+        assert_eq!(send("GET", "/api/account/selection", vec![]).await, StatusCode::OK, "GET needs no CSRF");
+    }
 }

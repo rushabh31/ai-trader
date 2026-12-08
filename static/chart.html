@@ -17,24 +17,76 @@
   <link rel="stylesheet" href="/static/css/tokens-v5.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/chart.css?v=__ADT_VERSION__">
 </head>
-<!-- v5 Phase 0 placeholder: loads the shell so every stream can run the app. Owner: workstream E. -->
 <body class="app" data-page="chart">
-  <main id="main">
-    <h1 class="page-h1">Chart</h1>
-    <section class="card">
-      <h2 class="card-title">This page is being rebuilt</h2>
-      <p class="muted">One chart with the agents’ signals, and the order ticket.</p>
-      <p><a class="btn" href="/desk">Open the current desk</a></p>
-    </section>
+  <main id="main" class="chart-page">
+    <div class="cp-grid">
+      <section class="cp-main" aria-labelledby="cp-h">
+        <div class="cp-head">
+          <div>
+            <h1 class="cp-title" id="cp-h" tabindex="-1">
+              <button type="button" class="cp-symbtn" id="cp-symbtn" aria-expanded="false" aria-controls="cp-switch"><span id="cp-sym">Chart</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span class="sr-only">: change symbol</span></button>
+              <span class="num cp-last" id="cp-last"></span>
+              <span class="num cp-chg" id="cp-chg"></span>
+            </h1>
+            <p class="cp-ba d-only" id="cp-ba"></p>
+          </div>
+          <button type="button" class="btn m-only" id="cp-ind-btn" aria-haspopup="dialog">Indicators</button>
+        </div>
+        <form class="cp-switch" id="cp-switch" role="search" autocomplete="off">
+          <label class="sr-only" for="cp-sym-in">Symbol</label>
+          <input class="field-input" id="cp-sym-in" name="symbol" maxlength="10" spellcheck="false" autocapitalize="characters" enterkeyhint="go" placeholder="Symbol, e.g. NVDA">
+          <button type="submit" class="btn">Show</button>
+        </form>
+        <div class="cp-watch" id="cp-watch" role="group" aria-label="Watchlist"></div>
+        <div class="cp-tools">
+          <div class="seg" id="cp-tf" role="group" aria-label="Timeframe"></div>
+          <div class="cp-ind d-only" id="cp-ind" role="group" aria-label="Indicators"></div>
+        </div>
+        <div id="cp-legend" aria-label="Chart legend"></div>
+        <div class="cp-chart" id="cp-chart">
+          <div class="cp-msg" id="cp-msg" role="status" hidden></div>
+        </div>
+        <p class="cp-hint muted">Tap a tag for details. Solid tags placed an order; dashed tags were signals only. <span class="cp-src" id="cp-src"></span></p>
+      </section>
+      <aside class="cp-side" aria-label="Signal details, order ticket and symbol panels">
+        <section class="card cp-detail d-only" id="cp-detail" aria-label="Selected signal" hidden></section>
+        <section class="card cp-ticket d-only" id="cp-ticket" aria-labelledby="cp-ticket-h">
+          <h2 class="card-title" id="cp-ticket-h">Order ticket</h2>
+          <div class="row" id="cp-ticket-btns">
+            <button type="button" class="btn btn-buy" data-side="buy">Buy</button>
+            <button type="button" class="btn btn-sell" data-side="sell">Sell</button>
+          </div>
+          <p class="cp-viewonly" id="cp-ticket-note" hidden></p>
+        </section>
+        <section class="card cp-tabs" aria-label="Signal, activity and news for this symbol">
+          <div class="cp-tabbar">
+            <div class="seg" role="tablist" aria-label="Symbol panels" id="cp-tabs">
+              <button type="button" class="seg-btn" role="tab" id="tab-signal" aria-controls="panel-signal" aria-selected="true" data-tab="signal">Signal</button>
+              <button type="button" class="seg-btn" role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="false" tabindex="-1" data-tab="activity">Activity</button>
+              <button type="button" class="seg-btn" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1" data-tab="news">News</button>
+            </div>
+          </div>
+          <div class="cp-panel" id="panel-signal" role="tabpanel" aria-labelledby="tab-signal"></div>
+          <div class="cp-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden></div>
+          <div class="cp-panel" id="panel-news" role="tabpanel" aria-labelledby="tab-news" hidden></div>
+        </section>
+      </aside>
+    </div>
+    <div class="cp-stick m-only" id="cp-stick">
+      <button type="button" class="btn btn-buy" data-side="buy">Buy</button>
+      <button type="button" class="btn btn-sell" data-side="sell">Sell</button>
+    </div>
   </main>
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/ui.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/ticket.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/chart-core.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/chart-signals.js?v=__ADT_VERSION__"></script>
-  <script src="/static/js/ticket.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/chart.js?v=__ADT_VERSION__"></script>
 </body>
 </html>

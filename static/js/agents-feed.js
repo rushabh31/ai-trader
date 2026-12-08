@@ -1,4 +1,5 @@
-/* Live activity feed for the Agents & P&L page (spec agents-v4 sections 3.1-3.3 and 5.5).
+/* Live activity feed for the Agents page (spec agents-v4 sections 3.1-3.3 and 5.5; v5 section 5:
+   each buy or sell row carries the chart's signal tag and opens Chart on that signal).
    Read-only. It never calls the network and only touches the elements handed to init().
    The page owns the websocket and polling and forwards events here. */
 (() => {
@@ -420,7 +421,6 @@
 
   /* ── HTML ── */
   const glyph = (actor) => (actor ? Theme.glyph(actor, 'xs') : Theme.neutralGlyph('xs'));
-  const symBtn = (sym, fk) => `<button type="button" class="ev-s" data-sym="${esc(sym)}" data-fk="${esc(fk)}" title="Chart ${esc(sym)}">${esc(sym)}</button>`;
   function freshAttr(id) {
     const at = S.freshAt.get(id);
     if (at === undefined) return { cls: '', style: '' };
@@ -429,14 +429,82 @@
     // A repaint keeps the highlight where it was instead of starting it again.
     return { cls: ' new', style: age > 50 ? ` style="animation-delay:-${age}ms,-${age}ms"` : '' };
   }
-  function rowHtml({ id, actor, t, sym, tag, cls, msg, why, error }) {
+  // The chart's B/S tag (UI.signalTag, v5 section 3.3) with the agent glyph, so a signal looks the
+  // same in the feed as on the chart. Rows that are not a buy or sell keep the plain glyph.
+  function tagHtml(sig, actor) {
+    if (!sig || !window.UI || typeof UI.signalTag !== 'function') return glyph(actor);
+    const t = UI.signalTag(sig);
+    if (!t.querySelector('.sig-who')) t.insertAdjacentHTML('afterbegin', `<span class="sig-who" aria-hidden="true">${glyph(actor)}</span>`);
+    return t.outerHTML;
+  }
+  const QTY_RE = /\b(?:BUY|SELL)\s+(\d+(?:\.\d+)?)\b/i;
+  const qtyIn = (msg) => { const m = String(msg || '').match(QTY_RE); return m ? +m[1] : null; };
+  // A row's buy or sell as a `signals[]`-shaped object for the tag, or null for any other row.
+  function pseudoSignal(rec) {
+    const { ev } = rec;
+    const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
+    const msg = String(ev.message || '');
+    const agent = rec.actor && rec.actor !== 'other' ? rec.actor : null;
+    const conf = num(d.confidence);
+    const confidence = conf === null ? undefined : conf > 1 ? conf / 100 : conf;
+    switch (ev.type) {
+      case 'decision': {
+        const a = actionOf(ev);
+        if (a !== 'BUY' && a !== 'SELL') return null;
+        const p = placement(rec);
+        const placed = !!(p && p.placed);
+        return { agent, side: a.toLowerCase(), placed, status: placed ? undefined : 'signal_only', qty: num(d.quantity) || undefined, confidence };
+      }
+      case 'order_submitted': {
+        const side = orderSide(ev);
+        return side && ev.level !== 'error' ? { agent, side, placed: true, qty: qtyIn(msg) || undefined } : null;
+      }
+      case 'order_failed': {
+        const side = orderSide(ev);
+        return side ? { agent, side, placed: false, status: 'failed', qty: qtyIn(msg) || undefined } : null;
+      }
+      case 'order_skipped': {
+        const side = orderSide(ev);
+        return side ? { agent, side, placed: false, status: 'skipped', confidence } : null;
+      }
+      case 'news_signal': {
+        const r = d.record || {};
+        const call = String(r.signal || newsParts(ev)[0] || '').trim().split(/\s/)[0].toUpperCase();
+        const side = call === 'BUY' ? 'buy' : call === 'SELL' || call === 'BEARISH' ? 'sell' : '';
+        const pr = num(r.probability);
+        return side ? { agent: 'newsbot', side, placed: false, status: 'signal_only', confidence: pr === null ? undefined : pr } : null;
+      }
+      case 'flatten':
+        return { agent, side: 'sell', placed: true, qty: qtyIn(msg) || undefined };
+      default:
+        return null;
+    }
+  }
+  // Where a row opens: the chart on that signal (by id when the event carries one, else by time and side).
+  function chartHref(sym, sig, ev, t) {
+    const base = `/chart/${encodeURIComponent(sym)}`;
+    const id = ev && (ev.signal_id || (ev.data && typeof ev.data === 'object' && ev.data.signal_id));
+    if (id) return `${base}?signal=${encodeURIComponent(id)}`;
+    if (sig) return `${base}?t=${Math.round(t / 1000)}&side=${sig.side}`;
+    return base;
+  }
+  function rowHtml({ id, actor, t, sym, tag, cls, msg, why, error, sig, href }) {
     const f = freshAttr(id);
     const name = actor ? `<span class="a">${esc(NAMES[actor] || actor)}</span>` : '';
-    return `<div class="feed-row${error ? ' lv-error' : ''}${f.cls}" data-k="${esc(id)}"${f.style}>${glyph(actor)}<div>${name}<span class="t"><time datetime="${new Date(t).toISOString()}">${clock(t)}</time></span>`
-      + `<span class="m">${sym ? symBtn(sym, `s:${id}`) : ''}<em${cls ? ` class="${cls}"` : ''}>${esc(tag)}</em>${msg}</span>`
-      + `${why ? `<span class="why">${why}</span>` : ''}</div></div>`;
+    const head = `<span class="fr-h">${sym ? `<b class="fr-sym">${esc(sym)}</b>` : ''}${name}<span class="t"><time datetime="${new Date(t).toISOString()}">${clock(t)}</time></span></span>`;
+    const body = `<span class="fr-tag">${tagHtml(sig, actor)}</span><span class="fr-body">${head}`
+      + `<span class="m"><em${cls ? ` class="${cls}"` : ''}>${esc(tag)}</em>${msg}</span>`
+      + `${why ? `<span class="why">${why}</span>` : ''}</span>`;
+    const klass = `feed-row${error ? ' lv-error' : ''}${f.cls}`;
+    return sym
+      ? `<a class="${klass}" href="${esc(href || `/chart/${encodeURIComponent(sym)}`)}" data-k="${esc(id)}" data-fk="s:${esc(id)}"${f.style}>${body}</a>`
+      : `<div class="${klass}" data-k="${esc(id)}"${f.style}>${body}</div>`;
   }
-  const eventRow = (rec) => rowHtml({ id: String(rec.ev.id), actor: rec.actor, t: rec.t, sym: symOf(rec.ev), ...content(rec) });
+  function eventRow(rec) {
+    const sym = symOf(rec.ev);
+    const sig = pseudoSignal(rec);
+    return rowHtml({ id: String(rec.ev.id), actor: rec.actor, t: rec.t, sym, ...content(rec), sig, href: sym ? chartHref(sym, sig, rec.ev, rec.t) : '' });
+  }
   // "Stop hit:" / "Target hit:" only when the trade carries its exit kind or its lot's stop/target
   // (equal to the exit price within 0.5%). /pnl trades carry neither today, so usually nothing.
   function exitLead(tr) {
@@ -453,7 +521,9 @@
     const tr = rec.trade;
     const pnl = num(tr.pnl) || 0;
     const msg = `${exitLead(tr)}Sold ${esc(num(tr.qty) ?? tr.qty)} @ ${price(tr.exit_price)}, bought @ ${price(tr.entry_price)} · booked <b class="${tone(pnl)}">${esc(signedUsd(pnl))}</b>`;
-    return rowHtml({ id: rec.id, actor: rec.actor, t: rec.t, sym: String(tr.symbol || '').toUpperCase(), tag: 'Closed', cls: 'sell', msg, why: '', error: false });
+    const sym = String(tr.symbol || '').toUpperCase();
+    const sig = { agent: rec.actor && rec.actor !== 'other' ? rec.actor : null, side: 'sell', placed: true, qty: num(tr.qty) || undefined, fill_price: num(tr.exit_price) ?? undefined };
+    return rowHtml({ id: rec.id, actor: rec.actor, t: rec.t, sym, tag: 'Closed', cls: 'sell', msg, why: '', error: false, sig, href: sym ? chartHref(sym, sig, tr, rec.t) : '' });
   }
 
   function holdsHtml(key, syms) {

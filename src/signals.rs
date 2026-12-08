@@ -263,8 +263,10 @@ const DESK_ORDER_KIND: &str = "desk_order";
 const MATCH_SECS: i64 = 120;
 /// The order guard's `review`, `order_allowed` and `order_submitted` rows for one order.
 const GUARD_GROUP_SECS: i64 = 1800;
-/// A sell this soon after a flatten event was that flatten.
+/// A sell this soon after a flatten event (or this soon before it: the event is written once
+/// the positions are closed) was that flatten.
 const FLATTEN_SECS: i64 = 180;
+const FLATTEN_BEFORE_SECS: i64 = 120;
 
 /// Which signal each journal row became (for `signal_id` on socket events). Rows that
 /// produce no signal (HOLD, skipped headlines, other symbols) are absent.
@@ -529,15 +531,18 @@ struct Builder<'a> {
     guard: Vec<GuardGroup>,
     event_links: HashMap<i64, usize>,
     decision_links: HashMap<i64, usize>,
-    /// Flatten times and the order ids their responses name.
-    flatten_times: Vec<i64>,
-    flatten_ids: HashSet<String>,
+    /// Flatten events (time, the agent that flattened) and the order ids their responses name.
+    flatten_times: Vec<(i64, Agent)>,
+    flatten_ids: HashMap<String, Agent>,
+    /// Ids of every nested bracket leg, filled or not: never a tag of their own.
+    leg_ids: HashSet<String>,
 }
 
 impl<'a> Builder<'a> {
     fn new(input: &'a SignalInputs<'a>) -> Self {
         let symbol = input.symbol.trim().to_ascii_uppercase();
-        let fills = input.fills.iter().enumerate().filter(|(_, x)| x.symbol.eq_ignore_ascii_case(&symbol)).map(|(i, _)| i).collect();
+        let mut fills: Vec<usize> = input.fills.iter().enumerate().filter(|(_, x)| x.symbol.eq_ignore_ascii_case(&symbol)).map(|(i, _)| i).collect();
+        fills.sort_by_key(|i| (unix(&input.fills[*i].ts).unwrap_or(i64::MIN), input.fills[*i].id.unwrap_or(0), *i));
         Builder {
             input,
             symbol,
@@ -551,19 +556,34 @@ impl<'a> Builder<'a> {
             event_links: HashMap::new(),
             decision_links: HashMap::new(),
             flatten_times: vec![],
-            flatten_ids: HashSet::new(),
+            flatten_ids: HashMap::new(),
+            leg_ids: HashSet::new(),
         }
     }
 
     fn run(mut self) -> (SignalSet, Links) {
         let input = self.input;
-        let rows: Vec<&'a EventRow> = input.events.iter().collect();
+        // Oldest first whatever order the caller used (joins depend on it), ties by row id.
+        let mut rows: Vec<&'a EventRow> = input.events.iter().collect();
+        rows.sort_by_key(|r| (unix(&r.ts).unwrap_or(i64::MIN), r.id));
+        let mut decisions: Vec<&'a DecisionRow> = input.decisions.iter().collect();
+        decisions.sort_by_key(|d| (unix(&d.ts).unwrap_or(i64::MIN), d.id));
         for row in &rows {
             if FLATTEN_KINDS.contains(&row.kind.as_str()) {
+                let agent = if row.kind == newsbot::FLATTEN_EVENT { Agent::Newsbot } else { Agent::Autopilot };
                 if let Some(t) = unix(&row.ts) {
-                    self.flatten_times.push(t);
+                    self.flatten_times.push((t, agent));
                 }
-                collect_ids(&row.payload_json(), 0, &mut self.flatten_ids);
+                let mut ids = HashSet::new();
+                collect_ids(&row.payload_json(), 0, &mut ids);
+                self.flatten_ids.extend(ids.into_iter().map(|id| (id, agent)));
+            }
+        }
+        for o in input.orders {
+            for leg in o.get("legs").and_then(Value::as_array).into_iter().flatten() {
+                if let Some(id) = sk(leg, "id") {
+                    self.leg_ids.insert(id);
+                }
             }
         }
         let mine = |r: &&&EventRow| r.symbol.as_deref().map(|s| s.eq_ignore_ascii_case(&self.symbol)).unwrap_or(false);
@@ -582,7 +602,7 @@ impl<'a> Builder<'a> {
             }
         }
         let symbol = self.symbol.clone();
-        for d in input.decisions.iter().filter(|d| d.symbol.eq_ignore_ascii_case(&symbol)) {
+        for d in decisions.into_iter().filter(|d| d.symbol.eq_ignore_ascii_case(&symbol)) {
             self.decision(d);
         }
         self.broker_orders();
@@ -1022,7 +1042,8 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let Some(id) = sk(o, "id") else { continue };
-            if !seen.insert(id.clone()) {
+            // A bracket leg listed on its own (it is also nested under its parent).
+            if self.leg_ids.contains(&id) || !seen.insert(id.clone()) {
                 continue;
             }
             let prefix = pnl::agent_of_order(&sk(o, "client_order_id").unwrap_or_default());
@@ -1034,10 +1055,12 @@ impl<'a> Builder<'a> {
                     Some(i)
                 }
                 None if filled > 0.0 || status == SignalStatus::Working => {
-                    let agent = agent_of_order_prefix(prefix);
                     let side = side_or_buy(sk(o, "side").as_deref());
                     let time = sk(o, "submitted_at").or_else(|| sk(o, "filled_at")).and_then(|t| unix(&t));
                     let Some(time) = time else { continue };
+                    // A paper close-all carries no agent prefix: it belongs to the agent that flattened.
+                    let flattened = (prefix == "other" && side == Side::Sell).then(|| self.flatten_agent(Some(&id), time)).flatten();
+                    let agent = flattened.unwrap_or_else(|| agent_of_order_prefix(prefix));
                     let price = fk(o, "filled_avg_price").or_else(|| fk(o, "limit_price"));
                     let text = format!(
                         "FILL {} {} @ {:.2} ({prefix})",
@@ -1135,15 +1158,27 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// The agent whose flatten explains a sell: named in the flatten's response, or the
+    /// nearest flatten around its time.
+    fn flatten_agent(&self, order_id: Option<&str>, time: i64) -> Option<Agent> {
+        if let Some(a) = order_id.and_then(|o| self.flatten_ids.get(o)) {
+            return Some(*a);
+        }
+        self.flatten_times
+            .iter()
+            .filter(|(t, _)| time >= t - FLATTEN_BEFORE_SECS && time <= t + FLATTEN_SECS)
+            .min_by_key(|(t, _)| (time - t).abs())
+            .map(|(_, a)| *a)
+    }
+
     fn exit_reason(&self, agent_key: &str, agent: Agent, order_id: Option<&str>, leg_type: Option<&str>, time: i64) -> ExitReason {
         match leg_type {
             Some("limit") => return ExitReason::Target,
             Some("stop") | Some("stop_limit") | Some("trailing_stop") => return ExitReason::Stop,
             _ => {}
         }
-        let by_flatten = order_id.map(|o| self.flatten_ids.contains(o)).unwrap_or(false)
-            || (agent_key != "desk" && self.flatten_times.iter().any(|t| time >= t - 30 && time <= t + FLATTEN_SECS));
-        if by_flatten {
+        let named = order_id.map(|o| self.flatten_ids.contains_key(o)).unwrap_or(false);
+        if named || (agent_key != "desk" && self.flatten_agent(None, time).is_some()) {
             return ExitReason::Close;
         }
         match agent {
@@ -1672,6 +1707,47 @@ mod tests {
         assert_eq!(out.signals.len(), 2);
         assert_eq!((out.signals[0].id.as_str(), out.signals[0].status, out.signals[0].fill_price), ("cl-s-1", SignalStatus::Filled, Some(120.0)));
         assert_eq!(out.signals[1].status, SignalStatus::SignalOnly);
+    }
+
+    #[test]
+    fn row_order_does_not_change_ids() {
+        // The activity feed reads rows newest first; ids must match the chart's.
+        let events = vec![
+            ev(1, 0, "review", Some("BUY"), Some(2.0), None, "", json!({})),
+            ev(2, 1, "order_allowed", Some("BUY"), Some(2.0), None, "", json!({})),
+            ev(3, 1, "order_submitted", Some("BUY"), Some(2.0), Some(120.0), "", json!({})),
+            ev(4, 3, autotrader::ORDER_EVENT, Some("buy"), Some(1.0), Some(120.0), "paper BUY 1 NVDA order q", json!({"order_id": "q"})),
+        ];
+        let decisions = vec![dec(5, 3, "buy", 120.0, None, "[autopilot] technical: x", "autopilot-paper"), dec(6, 0, "buy", 120.0, None, "review note", "review")];
+        let forward = links(&SignalInputs { symbol: SYM, events: &events, decisions: &decisions, orders: &[], fills: &[], last_price: None });
+        let (mut re, mut rd) = (events.clone(), decisions.clone());
+        re.reverse();
+        rd.reverse();
+        let backward = links(&SignalInputs { symbol: SYM, events: &re, decisions: &rd, orders: &[], fills: &[], last_price: None });
+        assert_eq!(forward, backward);
+        assert_eq!([&forward.events[&1], &forward.events[&2], &forward.events[&3]], ["cl-s-1", "cl-s-1", "cl-s-1"]);
+        assert_eq!((forward.events[&4].as_str(), forward.decisions[&5].as_str(), forward.decisions[&6].as_str()), ("ap-o-q", "ap-o-q", "cl-s-1"));
+        assert_eq!(run(&re, &rd, &[], &[], None), run(&events, &decisions, &[], &[], None));
+    }
+
+    #[test]
+    fn resting_bracket_legs_are_not_tags_of_their_own() {
+        let parent = order("p1", "newsbot-1", "buy", 4.0, 4.0, 50.0, "filled", 0, vec![leg("tp", "limit", 4.0, 52.0, "new", None), leg("sl", "stop", 4.0, 49.0, "held", None)]);
+        // Some listings also return the legs at the top level.
+        let mut tp_top = leg("tp", "limit", 4.0, 52.0, "new", None);
+        tp_top["submitted_at"] = json!(at(0));
+        let out = run(&[], &[], &[parent, tp_top], &[], Some(51.0));
+        assert_eq!(out.signals.len(), 1, "{:#?}", out.signals);
+        assert_eq!(out.levels, Some(Levels { entry: 50.0, stop: Some(49.0), target: Some(52.0), qty: 4.0 }));
+    }
+
+    #[test]
+    fn a_paper_close_all_belongs_to_the_agent_that_flattened() {
+        let orders = vec![order("b", "autopilot-1", "buy", 2.0, 2.0, 50.0, "filled", 0, vec![]), order("c", "", "sell", 2.0, 2.0, 51.0, "filled", 59, vec![])];
+        let flatten = EventRow { symbol: None, ..ev(9, 60, "flatten", None, None, None, "closed 1 autopilot positions", json!({"mode": "paper"})) };
+        let out = run(&[flatten], &[], &orders, &[], None);
+        assert_eq!(out.signals[1].agent, Agent::Autopilot, "not a 'You' tag");
+        assert_eq!(out.trades[0].exit.as_ref().unwrap().reason, Some(ExitReason::Close));
     }
 
     #[test]

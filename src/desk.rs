@@ -1109,6 +1109,8 @@ impl Desk {
     /// Stop a user's autopilot and drop their runtime after their connections, role or status
     /// changed (section 6.5), and tell their open pages.
     async fn evict_and_notify(&self, id: UserId) {
+        // The next chart read asks the (possibly different) account again.
+        self.open_orders.lock().remove(&id);
         if let Some((was_running, status)) = self.tenants.evict_status(id).await {
             self.hub.broadcast_to(id, &json!({"type": "autopilot", "data": status}));
             if was_running {

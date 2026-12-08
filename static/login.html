@@ -23,12 +23,14 @@
     <div class="auth-card">
       <div class="auth-brand"><img src="/static/img/logo.svg?v=__ADT_VERSION__" alt="" width="36" height="36"><span id="brand-name">Deskpilot</span></div>
       <p class="muted auth-tagline" id="tagline">AI agents trade your desk. Your limits decide.</p>
+      <!-- The page's one h1; login.js names the state shown (sign in, set up, server down). -->
+      <h1 class="sr-only" id="auth-title">Sign in</h1>
 
       <p class="muted" id="checking" role="status">Checking your session…</p>
 
       <!-- No accounts yet: the owner is created from the command line, never from the web. -->
       <div id="setup" class="stack" hidden>
-        <h1 class="auth-h1">Create the owner account</h1>
+        <h2 class="auth-h1">Create the owner account</h2>
         <div class="notice notice-info">
           <p><b>No accounts exist yet.</b> On the machine that runs the server, create the owner (the first account is always an admin):</p>
           <p><code class="auth-cmd" id="setup-cmd">adt user add &lt;name&gt;</code></p>
@@ -38,7 +40,6 @@
       </div>
 
       <form id="login-form" class="stack" hidden novalidate>
-        <h1 class="sr-only">Sign in</h1>
         <div class="field">
           <label class="field-label" for="login-user">Username</label>
           <input class="field-input" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="login-error">

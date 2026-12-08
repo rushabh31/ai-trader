@@ -19,6 +19,7 @@
 //   - visible text under 12 px
 //   - exactly one <h1>
 //   - Chart page, phone: the chart and the Buy and Sell buttons inside the first screen
+//   - Chart signal link (/chart/NVDA?signal=<id> of a seeded trade): the signal's details open
 //   - console errors, uncaught exceptions, CSP violations, failed same-origin requests
 // It writes `report.json` and the PNGs to --out (default: $ADT_SHOTS_OUT, else a new temp
 // directory) and exits 1 when any check fails, unless --report-only.
@@ -101,6 +102,8 @@ const ALL_PAGES = [
   ['welcome', '/welcome', true],
   ['home', '/', true],
   ['chart', '/chart/NVDA', true],
+  // A Home or Agents signal link: the chart opens with that signal's details ({signal} is filled in after seeding).
+  ['chart-signal', '/chart/NVDA?signal={signal}', true],
   ['agents', '/agents', true],
   ['orders', '/orders', true],
   ['settings', '/settings', true],
@@ -112,7 +115,7 @@ const ALL_PAGES = [
   ['admin', '/admin', true],
 ];
 const wanted = pagesArg ? new Set(pagesArg.split(',').map((s) => s.trim())) : null;
-const PAGES = ALL_PAGES.filter(([name]) => !wanted || wanted.has(name));
+let PAGES = ALL_PAGES.filter(([name]) => !wanted || wanted.has(name));
 const PROFILES = [
   { id: 'm', name: 'phone', width: 390, height: 844, scale: 2, mobile: true },
   { id: 'd', name: 'desktop', width: 1440, height: 900, scale: 1, mobile: false },
@@ -211,6 +214,10 @@ async function seed(owner, trader) {
   if (tp.status === 200 && tp.json?.presets?.balanced) {
     await api('PUT', '/api/account/trade-params', owner, { version: tp.json.version, overrides: tp.json.presets.balanced, preset: 'balanced' });
   }
+  // The newest NVDA signal, for the chart-signal shot (the sell of 4, which closes part of a trade).
+  const sig = await api('GET', '/api/desk/agents/NVDA?timeframe=5Min&limit=400', owner);
+  const list = (sig.json && sig.json.signals) || [];
+  return list.length ? list[list.length - 1].id : null;
 }
 
 // --- a minimal DevTools client ----------------------------------------------------------------
@@ -354,8 +361,14 @@ function measureInPage(opts) {
       buttonsFound: !!buy && !!sell,
     };
   }
+  // A ?signal= link: that signal's details are open (a card on desktop, a sheet on a phone).
+  const signal = opts.signal ? {
+    open: [...document.querySelectorAll('.sd-h')].some(visible),
+    toast: [...document.querySelectorAll('.toast')].map((t) => t.innerText.trim()).join(' | '),
+  } : null;
   return {
     url: location.pathname + location.hash,
+    signal,
     title: document.title,
     theme: document.documentElement.dataset.theme || null,
     coarse: matchMedia('(pointer: coarse)').matches,
@@ -397,7 +410,7 @@ async function shoot(cdp, session, page, profile, theme, log) {
   await sleep(1500);
   await cdp.send('Runtime.evaluate', { expression: 'document.fonts ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(() => 1) : 1', awaitPromise: true });
   const res = await cdp.send('Runtime.evaluate', {
-    expression: `(${measureInPage.toString()})(${JSON.stringify({ chart: name === 'chart' && profile.mobile })})`,
+    expression: `(${measureInPage.toString()})(${JSON.stringify({ chart: name === 'chart' && profile.mobile, signal: name === 'chart-signal' })})`,
     returnByValue: true,
   });
   if (res.exceptionDetails) throw new Error(`measuring ${path}: ${res.exceptionDetails.text}`);
@@ -419,8 +432,14 @@ function verdict(r) {
   if (r.profile === 'phone' && !r.coarse) warns.push('pointer: coarse did not match; target sizes measured without the coarse-pointer rules');
   if (r.tinyTextCount > 0) fails.push(`${r.tinyTextCount} text nodes under 12px`);
   if (r.h1Count !== 1) fails.push(`${r.h1Count} <h1> elements (want 1)`);
-  if (r.url !== r.path) fails.push(`ended on ${r.url}, not ${r.path} (a client-side redirect: wrong page in the shot)`);
+  // Welcome and Orders record their step or tab in the hash (replaceState); only a different
+  // path, or a different hash than the one asked for, means the shot shows the wrong page.
+  // A ?signal= deep link drops its query once the signal is open, so the query is not compared.
+  const [wantPath, wantHash] = r.path.replace(/\?[^#]*/, '').split('#');
+  const [gotPath, gotHash] = r.url.split('#');
+  if (gotPath !== wantPath || (wantHash !== undefined && gotHash !== wantHash)) fails.push(`ended on ${r.url}, not ${r.path} (a client-side redirect: wrong page in the shot)`);
   if (r.theme !== r.theme_wanted) fails.push(`theme is ${r.theme}, wanted ${r.theme_wanted}`);
+  if (r.signal && !r.signal.open) fails.push(`the ?signal= link did not open the signal${r.signal.toast ? ` (${r.signal.toast})` : ''}`);
   if (r.chart) {
     const ok = r.chart.found && r.chart.chartInView && r.chart.buttonsFound && r.chart.buyInView && r.chart.sellInView;
     if (!ok) {
@@ -448,7 +467,9 @@ async function main() {
   await startDesk();
   const owner = await login(OWNER);
   const trader = await login(TRADER);
-  await seed(owner, trader);
+  const signalId = await seed(owner, trader);
+  if (!signalId && PAGES.some(([n]) => n === 'chart-signal')) throw new Error('seeding left no NVDA signal for the chart-signal shot');
+  PAGES = PAGES.map(([n, p, s]) => [n, p.replace('{signal}', encodeURIComponent(signalId || '')), s]);
 
   const cdp = await startChrome();
   const log = [];

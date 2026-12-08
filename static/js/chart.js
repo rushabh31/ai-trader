@@ -19,7 +19,10 @@
   const TF_NAME = { '1Min': '1 minute', '5Min': '5 minutes', '15Min': '15 minutes', '1Hour': '1 hour', '1Day': '1 day' };
   const IND = [['sma20', 'SMA20'], ['ema9', 'EMA9'], ['vwap', 'VWAP'], ['levels', 'Levels'], ['volume', 'Volume']];
   const AGENT = { autopilot: 'Autopilot', newsbot: 'News bot', desk: 'You', claude: 'Claude review', simulation: 'Simulation' };
+  const MODE_WORDS = { signals: 'signals only', record: 'local portfolio', paper: 'paper', live: 'LIVE' };
   const EXIT = { target: 'target', stop: 'stop', close: 'close (flatten)', signal: 'signal', manual: 'manual' };
+  // How a trade ended, after "sold at 120.42".
+  const EXIT_HOW = { target: 'at the target', stop: 'at the stop', close: 'in the end-of-day close-out', signal: 'on a sell signal', manual: 'by hand' };
   const RULES = new Set(['min_confidence', 'max_trades_per_day', 'cooldown', 'min_price', 'entry_window', 'max_open_positions', 'max_position_usd', 'max_symbol_pct', 'allowed_symbols', 'blocked_symbols', 'signals_mode', 'live_limit']);
   const SYMBOL_RE = /^[A-Z][A-Z.]{0,9}$/;
   const REFRESH_TYPES = new Set(['order_submitted', 'order_skipped', 'order_failed', 'order_cancelled', 'decision', 'news_signal', 'flatten', 'fill', 'autopilot_signal']);
@@ -29,7 +32,13 @@
   const px = (v) => { const n = num(v); return n === null ? '—' : n.toFixed(Math.abs(n) >= 1 ? 2 : 4); };
   const money = (v) => { const n = num(v); return n === null ? '—' : `${n < 0 ? '−' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; };
   const signedMoney = (v) => { const n = num(v); return n === null ? '—' : `${n < 0 ? '−' : '+'}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; };
-  const signedPct = (v, d = 1) => { const n = num(v); return n === null ? '' : `${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(d)}%`; };
+  // Two decimals under 0.1%, and no sign on a value that rounds to zero (never "−0.0%").
+  const signedPct = (v, d = 1) => {
+    const n = num(v);
+    if (n === null) return '';
+    const t = Math.abs(n).toFixed(Math.abs(n) < 0.1 ? Math.max(d, 2) : d);
+    return `${Number(t) === 0 ? '' : n < 0 ? '−' : '+'}${t}%`;
+  };
   const pct0 = (v) => { const n = num(v); return n === null ? '—' : `${Math.round(n * 100)}%`; };
   const arrow = (v) => (num(v) >= 0 ? '▲' : '▼');
   const fmtHm = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
@@ -408,7 +417,7 @@
     }
     const [pillCls, pillText] = statusPill(s);
     const fill = s.placed && isNum(s.fill_price) ? ` · filled at ${px(s.fill_price)}` : '';
-    parts.push(`<div class="sd-h"><div>${inSheet ? '' : `<h2 class="sd-title">${esc(headline(s))}</h2>`}<p class="sd-time">${esc(etTime(s.time))} ET${esc(fill)}${s.mode ? ` · ${esc(s.mode === 'signals' ? 'signals only' : s.mode)}` : ''}</p></div>`
+    parts.push(`<div class="sd-h"><div>${inSheet ? '' : `<h2 class="sd-title">${esc(headline(s))}</h2>`}<p class="sd-time">${esc(etTime(s.time))} ET${esc(fill)}${s.mode ? ` · ${esc(MODE_WORDS[s.mode] || s.mode)}` : ''}</p></div>`
       + `<span class="pill ${pillCls} sd-status">${esc(pillText)}</span></div>`);
     if (s.status === 'skipped' && s.skip_reason) {
       const link = RULES.has(s.skip_rule) ? ` <a href="/settings#rules" data-rule="${esc(s.skip_rule)}">Change this rule</a>` : '';
@@ -452,7 +461,7 @@
       else {
         const isExit = tr.exit.signal_id === s.id;
         const lead = isExit ? `Bought ${etTime(tr.entry.time)} at ${px(tr.entry.price)}, sold at ${px(tr.exit.price)}` : `Closed ${etTime(tr.exit.time)} at ${px(tr.exit.price)}`;
-        line = `${lead}${tr.exit.reason ? ` by ${EXIT[tr.exit.reason] || tr.exit.reason}` : ''} · ${arrow(tr.pnl)} ${signedMoney(tr.pnl)}${isNum(tr.pnl_pct) ? ` (${signedPct(tr.pnl_pct)})` : ''}`;
+        line = `${lead}${tr.exit.reason ? ` ${EXIT_HOW[tr.exit.reason] || `by ${tr.exit.reason}`}` : ''} · ${arrow(tr.pnl)} ${signedMoney(tr.pnl)}${isNum(tr.pnl_pct) ? ` (${signedPct(tr.pnl_pct)})` : ''}`;
       }
       rows.push(`<li><b>Trade</b><div class="sd-sub">${esc(line)}</div></li>`);
     }

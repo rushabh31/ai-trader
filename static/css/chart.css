@@ -14,7 +14,7 @@
 /* ── overlay: one svg under real buttons (3.2) ─────────────────────────────────────────── */
 .cs-root{position:absolute;inset:0;z-index:3;pointer-events:none}
 .cs-plot{position:absolute;left:0;top:0;overflow:hidden}
-.cs-axis{position:absolute;left:0;right:0;top:0;overflow:hidden}
+.cs-axis{position:absolute;left:0;top:0;overflow:hidden}
 .cs-svg{position:absolute;left:0;top:0;overflow:hidden}
 .cs-chips,.cs-tags{position:absolute;inset:0}
 .cs-hit{position:absolute;width:var(--tap);height:var(--tap);display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:var(--r-ctl);background:none;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .12s}
@@ -114,9 +114,10 @@
 .cp-chg.up{color:var(--green-t)}.cp-chg.down{color:var(--red-t)}
 .cp-ba{font-size:var(--t-sm);color:var(--sub);font-variant-numeric:tabular-nums}
 .cp-src{font-size:var(--t-xs);color:var(--sub)}
-.cp-switch{display:none;gap:var(--s2);align-items:center;margin-top:var(--s2)}
+.cp-switch{display:none;gap:var(--s2);align-items:stretch;margin-top:var(--s2)}
 .cp-switch.is-open{display:flex}
 .cp-switch .field-input{flex:1;min-width:0;text-transform:uppercase}
+.cp-switch .field-input::placeholder{text-transform:none}
 .cp-watch{display:flex;gap:var(--s2);overflow-x:auto;padding:2px;scrollbar-width:none}
 .cp-watch::-webkit-scrollbar{display:none}
 .cp-wchip{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 var(--s3);border-radius:999px;border:1px solid var(--line2);background:var(--panel);

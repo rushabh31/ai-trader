@@ -45,6 +45,7 @@
 
   function show(which) {
     for (const id of ['checking', 'setup', 'login-form', 'down']) $(id).hidden = id !== which;
+    $('auth-title').textContent = { setup: 'Set up', down: 'Server unreachable' }[which] || 'Sign in';
     if (which === 'login-form') ($('login-user').value ? $('login-pass') : $('login-user')).focus();
   }
 

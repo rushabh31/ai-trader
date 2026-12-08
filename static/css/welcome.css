@@ -7,7 +7,6 @@ body[data-page=welcome] .app-tabs,body[data-page=welcome] .app-nav{display:none}
 body[data-page=welcome] .btn{min-height:var(--tap);font-size:var(--t-sm);padding:0 var(--s4)}
 body[data-page=welcome] .btn-block{width:100%}
 body[data-page=welcome] .field-input{width:100%;box-sizing:border-box;min-height:48px;height:48px}
-body[data-page=welcome] .notice{display:block}
 
 .wl-narrow{max-width:440px;margin:var(--s6) auto 0}
 .wl-count{margin:0;font-size:var(--t-xs);color:var(--sub)}

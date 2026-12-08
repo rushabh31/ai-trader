@@ -35,7 +35,7 @@
  *                                   signal only, crossed = failed), with a full aria-label.
  *   UI.esc(text)                    HTML-escape
  *
- * Additions by D (not frozen, safe to use; they replace nav.js and common.js):
+ * Additions by D (not frozen, safe to use):
  *   shell.user                      the session user once `ready` has resolved (else null)
  *   UI.config() -> Promise          GET /api/desk/config, fetched once per page. The shell sets
  *                                   the Demo / LIVE / Paper badge from it.
@@ -394,7 +394,7 @@ const UI = (() => {
     return t;
   }
 
-  /* ── audit wording (shared by Settings and Admin; was common.js) ── */
+  /* ── audit wording (shared by Settings and Admin) ── */
   function browser(ua) {
     const s = String(ua || '');
     if (!s) return 'Unknown browser';
@@ -431,8 +431,13 @@ const UI = (() => {
     let v = d;
     if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return esc(v); } }
     if (!v || typeof v !== 'object') return v === null || v === undefined ? '' : esc(v);
-    return Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== '')
-      .map(([k, x]) => `<span class="muted">${esc(k.replace(/_/g, ' '))}</span> ${esc(typeof x === 'object' ? JSON.stringify(x) : x)}`).join(' · ');
+    const words = (k) => k.replace(/_/g, ' ');
+    // Nested values read as "a, b" (a list) or "key value, key value" (an object), never raw JSON.
+    const text = (x) => (Array.isArray(x) ? x.map((y) => (y && typeof y === 'object' ? JSON.stringify(y) : String(y))).join(', ')
+      : typeof x === 'object' ? Object.entries(x).map(([k, y]) => `${words(k)} ${y && typeof y === 'object' ? JSON.stringify(y) : y}`).join(', ') : String(x));
+    const empty = (x) => x === null || x === undefined || x === '' || (typeof x === 'object' && !Object.keys(x).length);
+    return Object.entries(v).filter(([, x]) => !empty(x))
+      .map(([k, x]) => `<span class="muted">${esc(words(k))}</span> ${esc(text(x))}`).join(' · ');
   }
 
   /* ── boot: keep trying until the server answers ── */

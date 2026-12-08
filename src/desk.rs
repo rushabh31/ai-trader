@@ -2220,17 +2220,22 @@ mod tests {
     fn pages_stamp_the_version_on_every_static_asset() {
         assert_eq!(stamp_version("a?v=__ADT_VERSION__"), format!("a?v={}", env!("CARGO_PKG_VERSION")));
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-        // docs/design/v5.md 7.5: the v5 pages are added (Phase 0); retired pages leave the
-        // list at integration.
+        // docs/design/v5.md 7.5: every page a route serves (desk.html and account.html retired
+        // at integration; /desk and /account are redirects).
         let pages = [
-            "desk.html", "agents.html", "login.html", "account.html", "admin.html",
-            "home.html", "chart.html", "orders.html", "settings.html", "welcome.html",
+            "home.html", "chart.html", "agents.html", "orders.html", "settings.html", "welcome.html",
+            "login.html", "admin.html",
         ];
+        // No page sits in static/ that no route serves.
+        let mut on_disk: Vec<String> = std::fs::read_dir(&root).unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".html"))
+            .collect();
+        on_disk.sort();
+        let mut served: Vec<String> = pages.iter().map(|p| p.to_string()).collect();
+        served.sort();
+        assert_eq!(on_disk, served, "static/*.html must match the routed pages");
         for page in pages {
-            // login/account/admin arrive with the front-end branch; check them once present.
-            if !root.join(page).exists() && !matches!(page, "desk.html" | "agents.html") {
-                continue;
-            }
             let html = std::fs::read_to_string(root.join(page)).unwrap();
             for line in html.lines().filter(|l| l.contains("/static/") && (l.contains("<script") || l.contains("rel=\"stylesheet\"") || l.contains("rel=\"icon\""))) {
                 assert!(line.contains(ASSET_VERSION_TOKEN), "{page}: asset without a version: {line}");
@@ -2730,13 +2735,13 @@ mod tests {
             assert_eq!(s, StatusCode::SEE_OTHER, "{uri}");
             assert!(h["location"].to_str().unwrap().starts_with("/login"), "{uri}");
         }
-        // Signed in: a stamped page (or, for the legacy paths, a redirect once they retire).
+        // Signed in: a stamped page, or for the retired paths a 303 redirect.
         let a = t.user("alice", Role::Trader);
         for uri in pages {
             let (s, _, body) = t.full(get(uri, Some(&a.cookie))).await;
             let legacy = matches!(uri, "/desk" | "/account");
-            assert!(s == StatusCode::OK || (legacy && s == StatusCode::SEE_OTHER), "{uri}: {s}");
-            if s == StatusCode::OK {
+            assert_eq!(s, if legacy { StatusCode::SEE_OTHER } else { StatusCode::OK }, "{uri}");
+            if !legacy {
                 assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");
                 assert!(body.contains("/static/js/brand.js?v="), "{uri} must load brand.js (5.8)");
             }

@@ -42,8 +42,9 @@ All notable changes to this project will be documented in this file.
   ticket as a sheet with a review step, 44 px touch targets and no text under 12 px. `/desk` redirects
   to Home and `/account` to Settings.
 - The owner can save keys in Settings too; a saved key wins and `.env` stays as the fallback
-  ("From the server environment"). Commands outside the desk still read `.env` only. Moving the
-  owner's Alpaca keys into Settings turns off the dividend strategy for their analyses.
+  ("From the server environment"). Other commands outside the desk (`adt scan`, cron, the order
+  guard) still read `.env` only. Moving the owner's Alpaca keys into Settings turns off the dividend
+  strategy for their analyses.
 - Sentiment in every analysis, the owner's included, now comes from the user's selected news sources
   and judging order.
 - The news bot (`adt newsbot run`, which the desk supervises) uses the owner's saved keys, judging

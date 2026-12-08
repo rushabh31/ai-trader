@@ -61,11 +61,9 @@ On a position row (on **Orders**) the levels read `Stop 118.20 → Target 122.60
 when several agents' buys built the position with different levels. A position with neither says
 "No stop or target".
 
-A desk built before this endpoint answers 404, and then the page stops asking. When the endpoint
-returns an error instead, the page does the same for that refresh. In both cases it builds the rows from
-`/api/desk/account`: filled buy orders for the symbol, newest first, until they add up to the
-position. The target comes from the working sell limit order of the same size. The stop's price is
-not in that data, so the position says "No stop or target" or shows the target alone.
+When that endpoint fails or is missing (an older desk), Orders falls back to the positions in
+`/api/desk/account` for that refresh. That data has no stop or target prices, so the positions say
+"No stop or target".
 
 Positions that the autopilot records to a local portfolio (record mode) are not at the broker and
 are not listed here; see them on **Orders** with the portfolio selected.

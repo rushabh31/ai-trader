@@ -130,7 +130,7 @@ body[data-page=settings] code{font-family:var(--code);font-size:.95em;padding:1p
 .rl-input-row{display:flex;align-items:center;gap:var(--s2)}
 .rl-input-row .field-input{flex:1}
 .rl-prefix{color:var(--sub);font-size:var(--t-md)}
-.rl-slider{accent-color:var(--accent);margin:0;min-height:var(--tap)}
+.rl-slider{accent-color:var(--accent);margin:0;min-height:var(--tap);height:var(--tap)}
 .rl-null{display:inline-flex;align-items:center;gap:var(--s2);min-height:var(--tap);font-size:var(--t-sm)}
 .rl-null input{width:20px;height:20px;accent-color:var(--accent)}
 .rl-default{align-self:flex-start;font-size:var(--t-xs)}
@@ -174,3 +174,5 @@ body[data-page=settings] code{font-family:var(--code);font-size:.95em;padding:1p
 body[data-page=settings] .notice{display:block}
 .st-detail .st-head{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
 @media (min-width:768px){.st-detail .st-head{position:static;width:auto;height:auto;overflow:visible;clip:auto}}
+body[data-page=settings] .st-nav-link{color:var(--text)}
+body[data-page=settings] .st-nav-link[aria-current=page] b{color:var(--accent)}

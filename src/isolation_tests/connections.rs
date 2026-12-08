@@ -110,14 +110,18 @@ fn the_owner_is_managed_by_the_environment_and_no_key_means_503() {
     run(|w| async move {
         let owner = w.owner();
         let r = w.get("/api/account/connections", &owner).await;
-        assert_eq!(r.json()["managed_by_env"], true, "{}", r.text);
-        for (m, path) in [
-            ("PUT", "/api/account/connections/alpaca/paper"),
-            ("POST", "/api/account/connections/alpaca/paper/verify"),
-            ("DELETE", "/api/account/connections/alpaca/paper"),
+        // v5.md 7.5: `managed_by_env` now reports whether the server has any provider key, and the
+        // owner's own keys win over .env (2.2): PUT saves (unverified in demo mode), verify is
+        // 409 in demo mode like anyone's, DELETE removes the row.
+        assert_eq!(r.json()["managed_by_env"], crate::vault::ServerKeys::from_env().any(), "{}", r.text);
+        for (m, path, want) in [
+            ("PUT", "/api/account/connections/alpaca/paper", StatusCode::OK),
+            ("POST", "/api/account/connections/alpaca/paper/verify", StatusCode::CONFLICT),
+            ("DELETE", "/api/account/connections/alpaca/paper", StatusCode::NO_CONTENT),
         ] {
             let r = w.send(Call::new(m.parse().unwrap(), path).as_user(&owner).json(json!({"key_id": "PKOWNER0000", "secret": "owner-secret"}))).await;
-            assert_eq!(r.status, StatusCode::CONFLICT, "owner {m} {path}: {}", r.text);
+            assert_eq!(r.status, want, "owner {m} {path}: {}", r.text);
+            assert!(!r.text.contains("owner-secret"), "{}", r.text);
         }
         assert!(w.vault.list(OWNER_ID).unwrap().is_empty());
     });

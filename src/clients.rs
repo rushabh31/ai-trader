@@ -1,17 +1,18 @@
 //! Per-user market data, model and NewsAPI clients built from a user's connections (Amendment 2).
 //!
-//! Owner: workstream C (the per-user runtime builds these).
+//! Owner: workstream A (v5).
 //!
-//! Selection rules:
-//! - The owner (user 1) uses the server's env keys for everything (D17), through today's
-//!   `market_feed` / `news_sources` / `jev` / `analysis` functions, unchanged.
-//! - Everyone else uses their own connections: `alpaca/paper` (or `alpaca/live`) for quotes,
-//!   bars and Alpaca news; `model/default` for headline judgments; `newsapi/default` for
-//!   extra headlines.
-//! - `ADT_SHARE_SERVER_KEYS=true` lets a non-owner without their own **model** or **newsapi**
-//!   connection fall back to the server's keys. Market data and trading never fall back:
-//!   a non-owner without an Alpaca connection gets `MarketData::Disconnected` ("Connect
-//!   Alpaca in Settings"), and `vault::broker_for` gives them an unconfigured broker.
+//! Selection rules (docs/design/v5.md 2.3, which replaces D17 for these clients):
+//! - Every user, the owner included, uses their own stored connection first. The owner
+//!   falls back to the server's env keys; another user falls back to them for the **model**
+//!   and **news** kinds only when `ADT_SHARE_SERVER_KEYS=true`.
+//! - Market data: the owner without a stored Alpaca connection keeps today's env path
+//!   (`market_feed`, dividends included). Once the owner stores Alpaca keys, quotes, bars and
+//!   Alpaca news use them, like every other user, and the dividend strategy holds. Market
+//!   data and trading never fall back for a non-owner: no Alpaca connection is
+//!   `MarketData::Disconnected` ("Connect Alpaca in Settings").
+//! - Headline judgments always go through the user's `JudgeChain` (their selection), and
+//!   headlines come from the news sources they switched on, on every path.
 //! - In demo mode every user gets the simulator for quotes and bars (no keys involved).
 #![allow(dead_code)]
 
@@ -29,12 +30,16 @@ use crate::analysis;
 use crate::auth::{UserId, UserRecord};
 use crate::autotrader::{Analyze, Prices, UniverseFn};
 use crate::config;
-use crate::jev::{self, JudgmentCache};
+use crate::jev;
+use crate::judge::typesafe::TypesafeJudge;
+use crate::judge::{JudgeChain, Judged};
+use crate::vault::verify::LiveTransport;
 use crate::market_feed::{self, Bars};
 use crate::news_sources::{self, Article};
+use crate::params::AnalysisParams;
 use crate::technicals::{self, StrategySignal};
 use crate::util::f;
-use crate::vault::{Env, Provider, Vault};
+use crate::vault::{Env, NewsSource, Provider, UserPrefs, Vault};
 
 /// What the desk shows in place of quotes for a user with no Alpaca connection.
 pub const CONNECT_ALPACA: &str = "Connect Alpaca in Settings";
@@ -60,105 +65,121 @@ pub fn share_server_keys() -> bool {
 
 // --- model ------------------------------------------------------------------------------
 
-/// The headline-judging model (today's Jev / `TYPESAFE_*`).
+/// The user's headline judges: a thin holder of their `JudgeChain` (v5 2.6), so the runtime,
+/// the desk and the autopilot keep calling `judge` as before.
 #[derive(Clone)]
 pub struct ModelClient {
-    api_key: Zeroizing<String>,
+    chain: Arc<JudgeChain>,
+    /// The primary judge's Typesafe base URL, or empty for other providers.
     pub base_url: String,
+    /// The primary judge's model id.
     pub model: String,
+    /// Whose key the primary judge spends.
     pub source: KeySource,
-    /// Judgments made with a user's own key stay in this client's cache, never the
-    /// process-wide one (a user-chosen endpoint must not feed another user's agents).
-    cache: Arc<JudgmentCache>,
+    /// For `system_one` on a user's own Typesafe key.
+    api_key: Option<Zeroizing<String>>,
 }
 
 impl std::fmt::Debug for ModelClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ModelClient").field("base_url", &self.base_url).field("model", &self.model).field("source", &self.source).finish()
+        f.debug_struct("ModelClient")
+            .field("judges", &self.chain.refs())
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("source", &self.source)
+            .finish()
     }
 }
 
 const DEFAULT_MODEL_BASE_URL: &str = "https://api.typesafe.ai";
 const DEFAULT_MODEL: &str = "jev-latest";
-const USER_CACHE_SIZE: usize = 500;
 
-/// A user-supplied model base URL: https only, no credentials, no query or fragment.
+/// A user-supplied model base URL: the text rules of `net::check_text` (https only, a public
+/// host name, no credentials, no query or fragment).
 fn clean_user_base_url(raw: &str) -> Option<String> {
-    let url = reqwest::Url::parse(raw.trim()).ok()?;
-    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {
-        return None;
-    }
-    if url.query().is_some() || url.fragment().is_some() {
-        return None;
-    }
-    Some(url.as_str().trim_end_matches('/').to_string())
+    crate::net::check_text(raw, false).ok().map(|c| c.url)
 }
 
 impl ModelClient {
-    /// The server's TYPESAFE_* keys, if set.
+    /// A client over a ready chain (the primary judge decides `model` and `source`).
+    pub fn from_chain(chain: Arc<JudgeChain>) -> Self {
+        let primary = chain.judges()[0].clone();
+        ModelClient {
+            base_url: if primary.id().provider == Provider::Model { DEFAULT_MODEL_BASE_URL.into() } else { String::new() },
+            model: primary.id().model.clone(),
+            source: primary.source(),
+            chain,
+            api_key: None,
+        }
+    }
+
+    /// The server's TYPESAFE_* keys, if set: today's env Jev, unchanged.
     pub fn from_env() -> Option<Self> {
-        let api_key = config::secret("TYPESAFE_API_KEY")?;
+        config::secret("TYPESAFE_API_KEY")?;
+        let chain = JudgeChain::new(vec![Arc::new(TypesafeJudge::env(crate::auth::OWNER_ID, KeySource::Env))])?;
         Some(ModelClient {
-            api_key: Zeroizing::new(api_key),
             base_url: config::secret("TYPESAFE_BASE_URL").unwrap_or_else(|| DEFAULT_MODEL_BASE_URL.into()).trim_end_matches('/').to_string(),
-            model: config::secret("TYPESAFE_MODEL")
-                .or_else(|| config::secret("TYPESAFE_DEFAULT_MODEL"))
-                .unwrap_or_else(|| DEFAULT_MODEL.into()),
-            source: KeySource::Env,
-            cache: Arc::new(JudgmentCache::new(1)),
+            ..Self::from_chain(Arc::new(chain))
         })
     }
 
-    /// A client for a user's own key. `None` if the base URL is not a plain https URL.
+    /// A Typesafe client for a user's own key. `None` if the base URL breaks the text rules.
     pub fn with_user_key(api_key: &str, base_url: Option<&str>, model: Option<&str>) -> Option<Self> {
         let base_url = match base_url.map(str::trim).filter(|s| !s.is_empty()) {
             Some(raw) => clean_user_base_url(raw)?,
             None => DEFAULT_MODEL_BASE_URL.to_string(),
         };
-        Some(ModelClient {
-            api_key: Zeroizing::new(api_key.to_string()),
-            base_url,
-            model: model.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(DEFAULT_MODEL).to_string(),
-            source: KeySource::User,
-            cache: Arc::new(JudgmentCache::new(USER_CACHE_SIZE)),
-        })
+        let model = model.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(DEFAULT_MODEL).to_string();
+        let judge = TypesafeJudge::wire(0, &model, api_key, Some(&base_url), false, KeySource::User, Arc::new(LiveTransport));
+        let chain = JudgeChain::new(vec![Arc::new(judge)])?;
+        Some(ModelClient { base_url, model, source: KeySource::User, chain: Arc::new(chain), api_key: Some(Zeroizing::new(api_key.to_string())) })
     }
 
-    /// Owner: `from_env()`. Others: their `model/default` connection, else the server keys
-    /// when `share_server_keys` (pass `share_server_keys()`), else `None` ("not connected").
+    /// The user's judge chain (v5 2.3 and 2.4): their selection over their resolved
+    /// connections; `None` when no model is connected.
     pub fn for_user(vault: &Vault, user: &UserRecord, share_server_keys: bool) -> Result<Option<Self>> {
-        if user.is_owner() {
-            return Ok(Self::from_env());
-        }
-        if let Some(s) = vault.load(user.id, Provider::Model, Env::Default)? {
-            if let Some(key) = s.get("api_key").filter(|k| !k.is_empty()) {
-                match Self::with_user_key(key, s.get("base_url"), s.get("model")) {
-                    Some(c) => return Ok(Some(c)),
-                    None => tracing::warn!("user {}: model connection has a base URL that is not plain https; ignored", user.id),
+        let prefs = vault.prefs(user.id).unwrap_or_else(|e| {
+            tracing::error!("user {}: provider selection unreadable, using automatic: {e:#}", user.id);
+            UserPrefs::default()
+        });
+        let Some(chain) = JudgeChain::for_user(vault, user, &prefs, share_server_keys)? else {
+            return Ok(None);
+        };
+        let mut client = Self::from_chain(Arc::new(chain));
+        // Keep `system_one` working on a user's own Typesafe key (their base URL and model).
+        if client.source == KeySource::User && client.chain.primary().provider == Provider::Model {
+            if let Some(s) = vault.load(user.id, Provider::Model, Env::Default)? {
+                client.api_key = s.get("api_key").map(|k| Zeroizing::new(k.to_string()));
+                if let Some(b) = s.get("base_url").and_then(clean_user_base_url) {
+                    client.base_url = b;
                 }
             }
         }
-        if share_server_keys {
-            return Ok(Self::from_env().map(|c| ModelClient { source: KeySource::SharedServer, ..c }));
-        }
-        Ok(None)
+        Ok(Some(client))
     }
 
-    /// One System One call (see `jev::system_one`).
+    pub fn chain(&self) -> &Arc<JudgeChain> {
+        &self.chain
+    }
+
+    /// One System One call on the Typesafe path (see `jev::system_one`).
     pub async fn system_one(&self, state: &Value) -> Result<Value> {
-        match self.source {
-            KeySource::Env | KeySource::SharedServer => jev::system_one(state).await,
-            KeySource::User => jev::system_one_with(&self.api_key, &self.base_url, &self.model, state).await,
+        match (&self.source, &self.api_key) {
+            (KeySource::User, Some(k)) => jev::system_one_with(k, &self.base_url, &self.model, state).await,
+            (KeySource::User, None) => anyhow::bail!("the active judge is not Typesafe"),
+            _ => jev::system_one(state).await,
         }
     }
 
-    /// Judge one headline. The server key uses `jev`'s shared cache; a user's key uses this
-    /// client's own cache.
+    /// Judge one headline through the chain (first judge that answers, cached per provider
+    /// and model).
     pub async fn judge(&self, symbol: &str, a: &Article) -> Option<jev::Judgment> {
-        match self.source {
-            KeySource::Env | KeySource::SharedServer => jev::judge_headline(symbol, a).await,
-            KeySource::User => jev::judge_headline_with(&self.api_key, &self.base_url, &self.model, &self.cache, symbol, a).await,
-        }
+        self.chain.judge(symbol, a).await.map(|j| j.judgment)
+    }
+
+    /// `judge` with who answered.
+    pub async fn judged(&self, symbol: &str, a: &Article) -> Option<Judged> {
+        self.chain.judge(symbol, a).await
     }
 }
 
@@ -182,15 +203,16 @@ impl NewsApiClient {
         config::secret("NEWS_API_KEY").map(|k| NewsApiClient { api_key: Zeroizing::new(k), source: KeySource::Env })
     }
 
-    /// Same rules as `ModelClient::for_user`, for `newsapi/default`.
+    /// The 2.3 order for `newsapi/default`: the user's own row (the owner's too), then the
+    /// server key for the owner, or for others when `share_server_keys`.
     pub fn for_user(vault: &Vault, user: &UserRecord, share_server_keys: bool) -> Result<Option<Self>> {
-        if user.is_owner() {
-            return Ok(Self::from_env());
-        }
         if let Some(s) = vault.load(user.id, Provider::Newsapi, Env::Default)? {
             if let Some(key) = s.get("api_key").filter(|k| !k.is_empty()) {
                 return Ok(Some(NewsApiClient { api_key: Zeroizing::new(key.to_string()), source: KeySource::User }));
             }
+        }
+        if user.is_owner() {
+            return Ok(Self::from_env());
         }
         if share_server_keys {
             return Ok(Self::from_env().map(|c| NewsApiClient { source: KeySource::SharedServer, ..c }));
@@ -246,10 +268,12 @@ fn user_alpaca_keys(vault: &Vault, id: UserId) -> Option<AlpacaKeys> {
 }
 
 impl MarketData {
+    /// Demo: the simulator. The owner without stored Alpaca keys: the env path. Everyone
+    /// else, the owner with stored Alpaca keys included: those keys, or `Disconnected`.
     pub fn for_user(vault: &Vault, user: &UserRecord, demo: bool) -> Self {
         if demo {
             MarketData::Demo
-        } else if user.is_owner() {
+        } else if user.is_owner() && !vault.owner_uses_stored_alpaca(user.id) {
             MarketData::Env
         } else {
             match user_alpaca_keys(vault, user.id) {
@@ -324,16 +348,27 @@ pub struct UserData {
     pub market: MarketData,
     pub model: Option<Arc<ModelClient>>,
     pub newsapi: Option<Arc<NewsApiClient>>,
+    /// The news sources the user switched on (`user_prefs.news_sources`), in try order.
+    pub news_sources: Vec<NewsSource>,
+    /// The analysis rules `analyze` uses (v5 4.7); shared by clones, swapped by
+    /// `set_analysis_params`.
+    pub params: Arc<parking_lot::RwLock<AnalysisParams>>,
 }
 
 impl UserData {
     /// v5 4.7: the analysis rules `analyze` reads from now on (the next call, not one in
     /// flight). Called by `UserRuntime::apply_params` (B) on a trading-rules change.
-    ///
-    /// Frozen signature (v5 Phase 0). Phase 0 contract stub: does nothing yet; workstream A
-    /// adds the `params: RwLock<AnalysisParams>` it sets and reads in `analyze`.
-    pub fn set_analysis_params(&self, params: crate::params::AnalysisParams) {
-        let _ = params;
+    pub fn set_analysis_params(&self, params: AnalysisParams) {
+        *self.params.write() = params;
+    }
+
+    /// The analysis rules in force.
+    pub fn analysis_params(&self) -> AnalysisParams {
+        self.params.read().clone()
+    }
+
+    fn source_on(&self, s: NewsSource) -> bool {
+        self.news_sources.contains(&s)
     }
 
     /// The user's clients. A vault error (for example a row that fails to decrypt) leaves
@@ -353,7 +388,21 @@ impl UserData {
                 None
             }
         };
-        UserData { owner: user.is_owner(), market: MarketData::for_user(vault, user, demo), model, newsapi }
+        let news_sources = match vault.prefs(user.id) {
+            Ok(p) => p.news_sources,
+            Err(e) => {
+                tracing::error!("user {}: news source selection unreadable, using both: {e:#}", user.id);
+                NewsSource::ALL.to_vec()
+            }
+        };
+        UserData {
+            owner: user.is_owner(),
+            market: MarketData::for_user(vault, user, demo),
+            model,
+            newsapi,
+            news_sources,
+            params: Arc::new(parking_lot::RwLock::new(AnalysisParams::from_env())),
+        }
     }
 
     /// True when today's env-key functions serve this user unchanged: the owner, with the
@@ -367,21 +416,31 @@ impl UserData {
             }
     }
 
-    /// Recent headlines: Alpaca news with the user's keys, NewsAPI as the fallback.
+    /// Recent headlines from the sources the user switched on: Alpaca news first, NewsAPI
+    /// filling in when it returns nothing (today's order).
     pub async fn news(&self, symbol: &str) -> Vec<Article> {
-        if self.env_path() {
-            return news_sources::get_news_articles(symbol).await;
+        let (alpaca, newsapi) = (self.source_on(NewsSource::AlpacaNews), self.source_on(NewsSource::Newsapi));
+        if self.env_path() && newsapi && self.newsapi.as_ref().is_none_or(|c| c.source != KeySource::User) {
+            if alpaca {
+                return news_sources::get_news_articles(symbol).await;
+            }
+            return news_sources::get_newsapi_articles(symbol).await;
         }
-        if let MarketData::User(k) = &self.market {
-            match news_sources::get_alpaca_news_with(k, symbol, None, news_sources::ALPACA_MAX_LIMIT).await {
+        if alpaca {
+            let got = match &self.market {
+                MarketData::User(k) => news_sources::get_alpaca_news_with(k, symbol, None, news_sources::ALPACA_MAX_LIMIT).await,
+                MarketData::Env if crate::http::alpaca_configured() => news_sources::get_alpaca_news(symbol, None, news_sources::ALPACA_MAX_LIMIT).await,
+                _ => Ok(vec![]),
+            };
+            match got {
                 Ok(a) if !a.is_empty() => return a,
                 Ok(_) => {}
-                Err(e) => tracing::warn!("Alpaca news (user keys) failed for {symbol}: HTTP {:?}", crate::http::status_of(&e)),
+                Err(e) => tracing::warn!("Alpaca news failed for {symbol}: HTTP {:?}", crate::http::status_of(&e)),
             }
         }
-        match &self.newsapi {
-            Some(c) => c.articles(symbol).await,
-            None => vec![],
+        match (&self.newsapi, newsapi) {
+            (Some(c), true) => c.articles(symbol).await,
+            _ => vec![],
         }
     }
 
@@ -393,9 +452,14 @@ impl UserData {
         }
     }
 
-    /// The sentiment strategy on the user's own news and model (mirrors `analysis::sentiment_signal`).
-    async fn sentiment(&self, symbol: &str) -> StrategySignal {
+    /// The sentiment strategy on the user's selected news sources and judge chain (mirrors
+    /// `analysis::sentiment_signal`, with the same messages).
+    pub async fn sentiment(&self, symbol: &str) -> StrategySignal {
         if self.model.is_none() {
+            if self.env_path() {
+                // Today's text for an owner on `.env` keys without TYPESAFE_API_KEY.
+                return StrategySignal::hold("Sentiment: Jev not configured (TYPESAFE_API_KEY)");
+            }
             return StrategySignal::hold(format!("Sentiment: {MODEL_NOT_CONNECTED}"));
         }
         let articles = self.news(symbol).await;
@@ -417,15 +481,19 @@ impl UserData {
         analysis::sentiment_from_score(&jev::aggregate(judgments, Utc::now()))
     }
 
-    /// `analysis::analyze` on this user's data. The owner runs today's function unchanged.
-    /// For others the dividend strategy holds: its data source (`dividends.rs`) only knows
-    /// the server's keys.
+    /// The analysis on this user's data and rules. The owner on the env path runs
+    /// `analysis::analyze_with` (env market data and dividends, as today) with the sentiment
+    /// computed here from their selected sources and judges. Everyone else runs on their own
+    /// market data; the dividend strategy holds, because its data source (`dividends.rs`)
+    /// only knows the server's keys.
     pub async fn analyze(&self, symbol: &str, capital: f64, held: f64, capital_source: &str) -> Result<Value> {
-        if self.env_path() {
-            return analysis::analyze(symbol, Some(capital), held, capital_source).await;
-        }
+        let params = self.analysis_params();
         let symbol = symbol.to_uppercase();
-        let tf = analysis::timeframe();
+        if self.env_path() {
+            let sentiment = self.sentiment(&symbol).await;
+            return analysis::analyze_with(&symbol, Some(capital), held, capital_source, &params, Some(sentiment)).await;
+        }
+        let tf = if market_feed::timeframe(&params.timeframe).is_some() { params.timeframe.clone() } else { analysis::timeframe() };
         let bars = self.market.bars(&symbol, &tf, 300).await?.bars;
         let (technical, ind) = technicals::technical_signal(&bars);
         let mut price = ind.current_price;
@@ -437,16 +505,36 @@ impl UserData {
         Ok(analysis::combine(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source))
     }
 
-    /// The autopilot's analysis hook for this user.
+    /// The autopilot's analysis hook for this user. Always `analyze` (v5): headlines on the
+    /// env path are judged by the user's chain too.
     pub fn analyze_fn(self: &Arc<Self>) -> Analyze {
-        if self.env_path() {
-            return crate::autotrader::real_analyze();
-        }
         let me = self.clone();
+        let legacy = crate::autotrader::real_analyze();
         Arc::new(move |symbol, capital, held, source| {
             let me = me.clone();
+            if me.legacy_equivalent() {
+                // Exactly today's inputs: run today's function (no second sentiment pass).
+                return legacy(symbol, capital, held, source);
+            }
             Box::pin(async move { me.analyze(&symbol, capital, held, &source).await })
         })
+    }
+
+    /// True when `analysis::analyze` gives this user exactly what `analyze` would: the env
+    /// path, server defaults for the rules, both news sources, and either no model or only
+    /// the server's Jev on its env model (v5 7.4 acceptance: env keys and no prefs row behave
+    /// as today).
+    fn legacy_equivalent(&self) -> bool {
+        if !self.env_path() || self.news_sources != NewsSource::ALL.to_vec() || self.analysis_params() != AnalysisParams::from_env() {
+            return false;
+        }
+        match &self.model {
+            None => true,
+            Some(m) => {
+                let refs = m.chain().refs();
+                refs.len() == 1 && refs[0].provider == Provider::Model && refs[0].model == jev::env_model() && m.source == KeySource::Env
+            }
+        }
     }
 
     /// The autopilot's price hook for this user.
@@ -515,7 +603,15 @@ mod tests {
 
     #[tokio::test]
     async fn non_owner_analysis_runs_on_their_own_data() {
-        let data = Arc::new(UserData { owner: false, market: MarketData::Demo, model: None, newsapi: None });
+        // v5 (A): `UserData` gained `news_sources` and `params` (Phase 0 contract note 17).
+        let data = Arc::new(UserData {
+            owner: false,
+            market: MarketData::Demo,
+            model: None,
+            newsapi: None,
+            news_sources: NewsSource::ALL.to_vec(),
+            params: Arc::new(parking_lot::RwLock::new(AnalysisParams::from_env())),
+        });
         let r = data.analyze("AAPL", 5000.0, 0.0, "portfolio default").await.unwrap();
         assert_eq!(r["symbol"], "AAPL");
         assert_eq!(r["capital_source"], "portfolio default");
@@ -537,5 +633,24 @@ mod tests {
         assert!(!format!("{c:?}").contains("sk-secret"));
         let d = ModelClient::with_user_key("k", None, None).unwrap();
         assert_eq!(d.base_url, DEFAULT_MODEL_BASE_URL);
+    }
+
+    #[test]
+    fn owner_market_data_follows_a_stored_alpaca_row_and_sources_follow_prefs() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = crate::auth::testing::auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), Some(crate::vault::tests::test_key()));
+        let owner = auth.user(crate::auth::OWNER_ID).unwrap().unwrap();
+        assert!(matches!(MarketData::for_user(&vault, &owner, false), MarketData::Env));
+        vault.save(owner.id, crate::vault::Provider::Alpaca, crate::vault::Env::Paper, &crate::vault::tests::alpaca_fields(), true).unwrap();
+        let m = MarketData::for_user(&vault, &owner, false);
+        assert!(matches!(m, MarketData::User(_)), "{}", m.source());
+        // News sources come from the user's prefs.
+        let mut p = vault.prefs(owner.id).unwrap();
+        p.news_sources = vec![NewsSource::Newsapi];
+        vault.set_prefs(owner.id, &p).unwrap();
+        let data = UserData::for_user(&vault, &owner, true, false);
+        assert_eq!(data.news_sources, vec![NewsSource::Newsapi]);
+        assert!(data.source_on(NewsSource::Newsapi) && !data.source_on(NewsSource::AlpacaNews));
     }
 }

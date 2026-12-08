@@ -5,7 +5,7 @@
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::harness::{run, Call};
+use super::harness::{run_opts, Brokers, Call, Opts};
 use crate::auth::Role;
 
 const OB: &str = "/api/account/onboarding";
@@ -13,7 +13,8 @@ const OB: &str = "/api/account/onboarding";
 #[test]
 #[ignore = "needs merge: B"]
 fn finishing_onboarding_marks_only_your_own_account() {
-    run(|w| async move {
+    // Probe brokers: `configured()` is the real per-user answer (a FakeBroker always says yes).
+    run_opts(Opts::default().brokers(Brokers::Probe), |w| async move {
         let a = w.add("alice", Role::Trader);
         let b = w.add("bob", Role::Trader);
         let v = w.add("vic", Role::Viewer);
@@ -53,7 +54,8 @@ fn finishing_onboarding_marks_only_your_own_account() {
 #[test]
 #[ignore = "needs merge: B"]
 fn the_broker_step_follows_your_own_connections_only() {
-    run(|w| async move {
+    // Probe brokers: `configured()` is the real per-user answer (a FakeBroker always says yes).
+    run_opts(Opts::default().brokers(Brokers::Probe), |w| async move {
         let a = w.add("alice", Role::Trader);
         let b = w.add("bob", Role::Trader);
         const KEY: &str = "PKONBOARDALICE1";

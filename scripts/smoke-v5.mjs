@@ -28,7 +28,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -392,8 +392,20 @@ async function main() {
   const logText = readFileSync(join(SCRATCH, 'desk.log'), 'utf8');
   const leaked = [...SECRETS, ENV.ADT_MASTER_KEY, owner.cookie.split('=')[1], owner.csrf].filter((s) => s && logText.includes(s));
   check(leaked.length === 0, 'desk.log holds no password, key, session token or CSRF token');
-  const authDb = readFileSync(ENV.ADT_AUTH_DB);
-  check(![ANT_KEY, OWNER_KEY].some((k) => authDb.includes(Buffer.from(k))), 'auth.db holds no model key in clear');
+  // Every file the desk wrote (auth.db and its WAL, journals, logs), not just auth.db.
+  const onDisk = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile()) {
+        const bytes = readFileSync(p);
+        if (SECRETS.some((k) => bytes.includes(Buffer.from(k)))) onDisk.push(p);
+      }
+    }
+  };
+  walk(SCRATCH);
+  check(onDisk.length === 0, 'no password or model key is stored in clear in any file the desk wrote', onDisk.join(', '));
 }
 
 async function stop() {

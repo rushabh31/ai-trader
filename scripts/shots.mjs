@@ -419,6 +419,7 @@ function verdict(r) {
   if (r.profile === 'phone' && !r.coarse) warns.push('pointer: coarse did not match; target sizes measured without the coarse-pointer rules');
   if (r.tinyTextCount > 0) fails.push(`${r.tinyTextCount} text nodes under 12px`);
   if (r.h1Count !== 1) fails.push(`${r.h1Count} <h1> elements (want 1)`);
+  if (r.url !== r.path) fails.push(`ended on ${r.url}, not ${r.path} (a client-side redirect: wrong page in the shot)`);
   if (r.theme !== r.theme_wanted) fails.push(`theme is ${r.theme}, wanted ${r.theme_wanted}`);
   if (r.chart) {
     const ok = r.chart.found && r.chart.chartInView && r.chart.buttonsFound && r.chart.buyInView && r.chart.sellInView;

@@ -57,7 +57,7 @@ fn a_selection_belongs_to_its_user_only() {
             assert_eq!(v["automatic"], true, "B sees A's chain: {}", r.text);
             assert_eq!(v["news_sources"], json!(["alpaca_news", "newsapi"]), "B sees A's news sources: {}", r.text);
             assert_eq!(v["newsbot_allow_any_model"], false, "{}", r.text);
-            assert!(!r.text.contains("claude-sonnet-5-5"), "{}", r.text);
+            assert!(chain(&v).iter().all(|(_, m)| m != "claude-sonnet-5-5"), "{}", r.text);
         }
 
         // B's write is B's: A's selection is unchanged.
@@ -72,8 +72,11 @@ fn a_selection_belongs_to_its_user_only() {
         // The selection also rides on GET /api/account/connections.
         let c = w.get("/api/account/connections", &a).await.json();
         assert_eq!(chain(&c["selection"]), vec![("anthropic".to_string(), "claude-sonnet-5-5".to_string())], "{c}");
-        let cb = w.get("/api/account/connections", &b).await;
-        assert!(!cb.text.contains("claude-sonnet-5-5"), "{}", cb.text);
+        // (The Anthropic card lists claude-sonnet-5-5 among its models for everyone, so
+        // compare B's selection, not the whole body.)
+        let cb = w.get("/api/account/connections", &b).await.json();
+        assert_eq!(cb["selection"]["automatic"], true, "B's connections carry A's selection: {cb}");
+        assert!(chain(&cb["selection"]).iter().all(|(p, _)| p != "anthropic"), "{cb}");
     });
 }
 

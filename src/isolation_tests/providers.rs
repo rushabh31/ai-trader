@@ -93,21 +93,29 @@ const INTERNAL_URLS: &[&str] = &[
 #[test]
 fn internal_base_urls_are_refused_at_the_route_and_nothing_is_stored() {
     run(|w| async move {
-        let a = w.add("alice", Role::Trader);
-        let ada = w.add("ada", Role::Admin);
         w.secret(OAI_KEY);
-        for u in [&a, &ada] {
-            for url in INTERNAL_URLS {
+        // A fresh user for every few writes, so A's limit of 10 PUTs a minute per user (2.7)
+        // never turns a refusal into a 429 that would pass for the wrong reason.
+        let mut n = 0;
+        for (role, label) in [(Role::Trader, "trader"), (Role::Admin, "admin")] {
+            for (i, url) in INTERNAL_URLS.iter().enumerate() {
                 for (path, body) in [
                     ("/api/account/connections/openai/default", json!({"api_key": OAI_KEY, "model": "gpt-test", "base_url": url})),
                     ("/api/account/connections/model/default", json!({"api_key": OAI_KEY, "base_url": url})),
                 ] {
-                    let r = w.put(path, u, body).await;
-                    assert!(r.status.is_client_error(), "{} PUT {path} with {url}: {} {}", u.user.username, r.status, r.text);
+                    n += 1;
+                    let u = w.add(&format!("{label}{i}x{n}"), role);
+                    let r = w.put(path, &u, body).await;
+                    assert!(
+                        matches!(r.status, StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY),
+                        "{label} PUT {path} with {url}: {} {}",
+                        r.status,
+                        r.text
+                    );
                     assert!(!r.text.contains("meta-data") && !r.text.contains("passwd"), "the refusal echoes a fetched body: {}", r.text);
+                    assert!(w.vault.list(u.user.id).unwrap().is_empty(), "{label} stored the internal base URL {url}");
                 }
             }
-            assert!(w.vault.list(u.user.id).unwrap().is_empty(), "{} stored an internal base URL", u.user.username);
         }
         assert!(w.files_containing(OAI_KEY).is_empty());
     });
@@ -123,7 +131,7 @@ fn base_urls_on_low_ports_are_refused_at_the_route() {
         w.secret(OAI_KEY);
         for url in ["https://models.example.com:22", "https://models.example.com:80", "https://models.example.com:1023"] {
             let r = w.put("/api/account/connections/openai/default", &a, json!({"api_key": OAI_KEY, "model": "gpt-test", "base_url": url})).await;
-            assert!(r.status.is_client_error(), "PUT with {url}: {} {}", r.status, r.text);
+            assert!(matches!(r.status, StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY), "PUT with {url}: {} {}", r.status, r.text);
         }
         assert!(w.vault.list(a.user.id).unwrap().is_empty(), "a low-port base URL was stored");
     });
@@ -137,7 +145,7 @@ fn the_private_hosts_switch_never_helps_a_non_admin() {
         w.secret(OAI_KEY);
         for url in ["http://192.168.1.20:11434", "https://10.0.0.8", "https://169.254.169.254", "https://localhost"] {
             let r = w.put("/api/account/connections/openai/default", &a, json!({"api_key": OAI_KEY, "model": "llama3", "base_url": url})).await;
-            assert!(r.status.is_client_error(), "trader with {url}: {} {}", r.status, r.text);
+            assert!(matches!(r.status, StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY), "trader with {url}: {} {}", r.status, r.text);
         }
         assert!(w.vault.list(a.user.id).unwrap().is_empty());
     });

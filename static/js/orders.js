@@ -266,6 +266,7 @@
     S.source = fromUrl || UI.store.get('adt_desk_pos', brokerMode() ? 'alpaca' : 'default');
     paintSources();
     setTab(location.hash.slice(1));
+    window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== S.tab) setTab(location.hash.slice(1)); });
     wireSocket();
     await refresh();
   });

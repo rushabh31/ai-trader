@@ -1755,4 +1755,126 @@ pub(crate) mod tests {
         let wrong = Vault::new(auth.db.clone(), Some(test_key()));
         assert!(!wrong.account_for(a, true, true, &ceiling).configured());
     }
+
+    fn record(auth: &AuthState, id: UserId) -> crate::auth::UserRecord {
+        auth.user(id).unwrap().unwrap()
+    }
+
+    fn api(key: &str) -> Fields {
+        [("api_key".to_string(), key.to_string())].into_iter().collect()
+    }
+
+    fn every_env_key() -> ServerKeys {
+        ServerKeys {
+            alpaca_env: Some(AlpacaEnv::Paper),
+            typesafe: Some(Secret::new(Provider::Model, Env::Default, &api("env-typesafe"))),
+            newsapi: Some(Secret::new(Provider::Newsapi, Env::Default, &api("env-news"))),
+            anthropic: Some(Secret::new(Provider::Anthropic, Env::Default, &api("env-anthropic"))),
+            openai: None,
+        }
+    }
+
+    #[test]
+    fn prefs_default_round_trip_and_tolerate_bad_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, vault, a, b) = setup(dir.path(), Some(test_key()));
+        let d = vault.prefs(a).unwrap();
+        assert_eq!(d, UserPrefs::default());
+        assert!(d.automatic() && d.updated_at.is_none());
+        let mut p = d.clone();
+        p.judge_chain = vec![crate::judge::JudgeRef::new(Provider::Anthropic, "claude-sonnet-5-5")];
+        p.news_sources = vec![NewsSource::Newsapi];
+        p.newsbot_allow_any_model = true;
+        vault.set_prefs(a, &p).unwrap();
+        let got = vault.prefs(a).unwrap();
+        assert_eq!((got.judge_chain.clone(), got.news_sources.clone(), got.newsbot_allow_any_model), (p.judge_chain.clone(), p.news_sources.clone(), true));
+        assert!(got.updated_at.is_some());
+        assert_eq!(vault.prefs(b).unwrap(), UserPrefs::default(), "one user's prefs are not another's");
+        // A fourth judge is refused by the store.
+        let mut long = p.clone();
+        long.judge_chain = (0..4).map(|i| crate::judge::JudgeRef::new(Provider::Openai, format!("m{i}"))).collect();
+        assert!(vault.set_prefs(a, &long).is_err());
+        // Rows that do not parse fall back to the defaults.
+        auth.db
+            .connect()
+            .unwrap()
+            .execute("UPDATE user_prefs SET judge_chain = 'nope', news_sources = '[\"x\"]' WHERE user_id = ?1", params![a])
+            .unwrap();
+        let got = vault.prefs(a).unwrap();
+        assert!(got.automatic());
+        assert_eq!(got.news_sources, NewsSource::ALL.to_vec());
+    }
+
+    #[test]
+    fn resolution_order_truth_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let (auth, vault, a, _) = setup(dir.path(), Some(test_key()));
+        let owner = record(&auth, crate::auth::OWNER_ID);
+        let alice = record(&auth, a);
+        let keys = every_env_key();
+        let src = |r: &[ResolvedConnection], p: Provider, e: Env| r.iter().find(|c| c.provider == p && c.env == e).map(|c| c.source);
+        // Owner, nothing stored: env for every key the server has.
+        let r = vault.resolved_with(&owner, false, &keys).unwrap();
+        assert_eq!(src(&r, Provider::Alpaca, Env::Paper), Some(ConnectionSource::Env));
+        assert_eq!(src(&r, Provider::Alpaca, Env::Live), None);
+        assert_eq!(src(&r, Provider::Model, Env::Default), Some(ConnectionSource::Env));
+        assert_eq!(src(&r, Provider::Anthropic, Env::Default), Some(ConnectionSource::Env));
+        assert_eq!(src(&r, Provider::Openai, Env::Default), None);
+        // Owner's own row wins; one Alpaca row ends the env fallback for both Alpaca slots.
+        vault.save(crate::auth::OWNER_ID, Provider::Anthropic, Env::Default, &api("owner-own"), true).unwrap();
+        vault.save(crate::auth::OWNER_ID, Provider::Alpaca, Env::Live, &alpaca_fields(), true).unwrap();
+        let r = vault.resolved_with(&owner, false, &keys).unwrap();
+        assert_eq!(src(&r, Provider::Anthropic, Env::Default), Some(ConnectionSource::Vault));
+        assert_eq!(src(&r, Provider::Alpaca, Env::Live), Some(ConnectionSource::Vault));
+        assert_eq!(src(&r, Provider::Alpaca, Env::Paper), None);
+        // Non-owner: nothing without sharing; with sharing, model and news only, never trading
+        // and never the owner's own rows.
+        assert!(vault.resolved_with(&alice, false, &keys).unwrap().is_empty());
+        let r = vault.resolved_with(&alice, true, &keys).unwrap();
+        assert_eq!(src(&r, Provider::Model, Env::Default), Some(ConnectionSource::Shared));
+        assert_eq!(src(&r, Provider::Newsapi, Env::Default), Some(ConnectionSource::Shared));
+        assert_eq!(src(&r, Provider::Anthropic, Env::Default), Some(ConnectionSource::Shared), "the env key, not the owner's row");
+        assert!(r.iter().all(|c| c.provider != Provider::Alpaca && c.info.is_none()));
+        // The user's own row wins over a shared key.
+        vault.save(a, Provider::Newsapi, Env::Default, &api("alice-news"), true).unwrap();
+        let r = vault.resolved_with(&alice, true, &keys).unwrap();
+        assert_eq!(src(&r, Provider::Newsapi, Env::Default), Some(ConnectionSource::Vault));
+        // No server keys at all: only the user's rows.
+        let r = vault.resolved_with(&alice, true, &ServerKeys::default()).unwrap();
+        assert_eq!(r.len(), 1);
+        assert!(!format!("{r:?}").contains("alice-news") && !format!("{r:?}").contains("env-news"));
+    }
+
+    #[test]
+    fn owner_broker_follows_a_stored_alpaca_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_auth, vault, _, _) = setup(dir.path(), Some(test_key()));
+        assert!(!vault.owner_uses_stored_alpaca(crate::auth::OWNER_ID));
+        vault.save(crate::auth::OWNER_ID, Provider::Alpaca, Env::Paper, &alpaca_fields(), true).unwrap();
+        assert!(vault.owner_uses_stored_alpaca(crate::auth::OWNER_ID));
+        let acct = vault.account_for(crate::auth::OWNER_ID, true, false, &server());
+        assert!(acct.configured());
+    }
+
+    #[test]
+    fn master_key_file_is_created_once_private_and_never_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub").join(MASTER_KEY_FILE);
+        let k1 = MasterKey::load_or_create(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let k2 = MasterKey::load_or_create(&path).unwrap();
+        assert_eq!(k1.bytes(), k2.bytes(), "the second start reuses the key");
+        std::fs::write(&path, "not a key").unwrap();
+        let err = MasterKey::load_or_create(&path).err().unwrap().to_string();
+        assert!(err.contains("not a valid master key"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "not a key", "a bad file is never overwritten");
+        assert_eq!(autogen_enabled(None).unwrap(), true);
+        assert_eq!(autogen_enabled(Some("")).unwrap(), true);
+        assert_eq!(autogen_enabled(Some("False")).unwrap(), false);
+        assert!(autogen_enabled(Some("maybe")).is_err());
+    }
 }

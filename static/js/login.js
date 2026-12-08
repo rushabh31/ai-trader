@@ -1,6 +1,6 @@
 /**
- * /login: username and password (with show/hide), the lockout wait, and the first-run notice
- * while no account exists (docs/design/v5.md 5.3 Login). Owner: workstream D.
+ * /login (canvas Login.dc.html): username and password (with Show / Hide), the lockout wait, and
+ * the first-run notice while no account exists. The page has no app shell and does not load ui.js.
  */
 (() => {
   'use strict';
@@ -8,12 +8,10 @@
   const params = new URLSearchParams(location.search);
   const next = API.safeNext(params.get('next') || '/');
   const PATH = {
-    eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-    eyeOff: 'M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9 M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6 M9.9 9.9a3 3 0 0 0 4.2 4.2',
-    moon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z',
-    sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
+    moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
+    sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
   };
-  const svg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${PATH[k]}"/></svg>`;
+  const svg = (k) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${PATH[k]}"/></svg>`;
   let lockTimer = null;
 
   $('brand-name').textContent = Brand.name;
@@ -36,16 +34,23 @@
   const eye = $('login-eye');
   const paintEye = () => {
     const shown = $('login-pass').type === 'text';
-    eye.innerHTML = svg(shown ? 'eyeOff' : 'eye');
+    eye.textContent = shown ? 'Hide' : 'Show';
     eye.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
     eye.setAttribute('aria-pressed', String(shown));
   };
   paintEye();
   eye.addEventListener('click', () => { const p = $('login-pass'); p.type = p.type === 'password' ? 'text' : 'password'; paintEye(); p.focus(); });
 
+  const HEAD = {
+    setup: ['Create the owner account', 'This desk has no accounts yet.'],
+    down: ['Server unreachable', 'The sign-in page could not reach your desk.'],
+    checking: ['Sign in', 'Checking your session…'],
+  };
   function show(which) {
     for (const id of ['checking', 'setup', 'login-form', 'down']) $(id).hidden = id !== which;
-    $('auth-title').textContent = { setup: 'Set up', down: 'Server unreachable' }[which] || 'Sign in';
+    const [title, sub] = HEAD[which] || ['Sign in', 'Welcome back to your desk.'];
+    $('auth-title').textContent = title;
+    $('auth-sub').textContent = sub;
     if (which === 'login-form') ($('login-user').value ? $('login-pass') : $('login-user')).focus();
   }
 

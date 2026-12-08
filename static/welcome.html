@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Welcome · DeskPilot</title>
-  <meta name="description" content="DeskPilot welcome: Connect a broker, pick a model, set your risk, start in signals mode.">
+  <title>Set up · DeskPilot</title>
+  <meta name="description" content="DeskPilot setup: connect a broker, pick a model, set your risk, choose how the autopilot starts.">
   <meta name="theme-color" content="#F4F5F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
@@ -17,18 +17,36 @@
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/welcome.css?v=__ADT_VERSION__">
 </head>
-<body class="app" data-page="welcome">
-  <main id="main" class="wl-page">
-    <div class="wl-narrow">
-      <p class="wl-count" id="wl-count" aria-live="polite">Getting ready…</p>
-      <ol class="steps wl-steps" id="wl-steps" aria-label="Setup progress">
-        <li class="step"><span class="sr-only">Connect a broker</span></li>
-        <li class="step"><span class="sr-only">Pick a model</span></li>
-        <li class="step"><span class="sr-only">Set your risk</span></li>
-        <li class="step"><span class="sr-only">Start in signals mode</span></li>
-      </ol>
-      <h1 class="wl-h1" id="wl-h1" tabindex="-1">Welcome</h1>
-      <div id="wl-body"><p class="muted">Loading…</p></div>
+<body class="app sp ob">
+  <a class="app-skip" href="#main">Skip to content</a>
+  <aside class="sp-side ob-side" aria-label="Setup progress">
+    <div class="sp-brand"><svg class="app-logo" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="app-logo-bg" width="28" height="28" rx="8"/><path class="app-logo-line" d="M7 18.5l5-5 3.2 3.2L21 10"/><circle class="app-logo-dot" cx="21" cy="10" r="2"/></svg><span id="ob-brand">DeskPilot</span></div>
+    <p class="ob-pitch">Four short steps. Nothing is ordered until you say so.</p>
+    <ol class="ob-steps" id="ob-steps">
+      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">1</span><div><div class="ob-step-t">Connect a broker</div><div class="ob-step-s">Alpaca paper keys</div></div></li>
+      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">2</span><div><div class="ob-step-t">Pick a model</div><div class="ob-step-s">Optional</div></div></li>
+      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">3</span><div><div class="ob-step-t">Set your risk</div><div class="ob-step-s">Three presets</div></div></li>
+      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">4</span><div><div class="ob-step-t">Start</div><div class="ob-step-s">Signals only or paper</div></div></li>
+    </ol>
+    <span class="sp-grow"></span>
+    <p class="ob-keys-note" id="ob-keys-note"></p>
+  </aside>
+  <main id="main" class="sp-main ob-main" tabindex="-1">
+    <div class="sp-bar">
+      <span class="ob-count" id="ob-count" aria-live="polite">Getting ready…</span>
+      <span class="sp-grow"></span>
+      <button type="button" class="app-icon-btn" id="ob-theme" aria-label="Switch between dark and light theme"></button>
+      <button type="button" class="btn btn-ghost" id="ob-later">Set up later</button>
+    </div>
+    <ol class="steps ob-bar" id="ob-bar" aria-hidden="true">
+      <li class="step"></li><li class="step"></li><li class="step"></li><li class="step"></li>
+    </ol>
+    <div class="sp-center">
+      <div class="ob-col">
+        <span class="ob-done-ico" id="ob-done-ico" hidden></span>
+        <h1 class="ob-h1" id="ob-h1" tabindex="-1">Set up your desk</h1>
+        <div id="ob-body"><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span></div>
+      </div>
     </div>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>

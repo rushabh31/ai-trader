@@ -1,5 +1,11 @@
-/* Live activity feed for the Agents page (spec agents-v4 sections 3.1-3.3 and 5.5; v5 section 5:
-   each buy or sell row carries the chart's signal tag and opens Chart on that signal).
+/* Activity feed for the Agents page (redesign fix #5).
+   Three views of the same events:
+     key     Important: orders, closed trades, errors, held-back signals, starts and stops.
+             Checks that did nothing collapse into one "Quiet" line (count, best confidence
+             against the rule), with a button that opens Every check.
+     orders  Orders and fills: orders, closed trades, failed and cancelled orders.
+     all     Every check: the raw list, one row per decision.
+   An agent filter (all / autopilot / newsbot / desk) applies to every view.
    Read-only. It never calls the network and only touches the elements handed to init().
    The page owns the websocket and polling and forwards events here. */
 (() => {
@@ -8,32 +14,26 @@
   const MAX_EVENTS = 1000;     // memory cap for stored events
   const MAX_SIGNALS = 400;     // strategy_signal reasons kept for "why" lines
   const TWIN_MS = 5000;        // a journal row and its live twin land within this window
-  const NEW_MS = 2400;         // length of the new-row highlight (agents.css .feed-row.new)
-  const HOLDS_SHOWN = 6;
+  const NEW_MS = 2400;         // length of the new-row highlight (agents.css .fd-row.new)
+  const PAGE = 60;             // rows shown per "Show earlier" step
+  const QUIET_SYMS = 4;        // symbols named on a Quiet line
 
-  const CYCLE_TYPES = new Set(['analysis_started', 'strategy_signal', 'decision', 'order_submitted', 'order_skipped', 'order_failed', 'analysis_error']);
-  const ORDER_TYPES = new Set(['order_submitted', 'order_failed', 'order_skipped', 'order_cancelled', 'flatten']);
   const NAMES = { autopilot: 'Autopilot', newsbot: 'News bot', desk: 'You', claude: 'Claude', other: 'Other' };
-  const FILTER_SUB = {
-    all: 'all symbols · newest first',
-    autopilot: 'Autopilot only · newest first',
-    newsbot: 'News bot only · newest first',
-    desk: 'Your activity only · newest first',
-    orders: 'Orders only · newest first',
+  const VIEWS = ['key', 'orders', 'all'];
+  const AGENTS = ['all', 'autopilot', 'newsbot', 'desk'];
+  const EMPTY = {
+    key: ['Nothing to report yet', 'Orders, closed trades, errors and held-back signals show here as they happen.'],
+    orders: ['No orders yet', 'Orders, fills and closed trades show here.'],
+    all: ['No checks yet', 'Every check an agent makes shows here, including the ones that did nothing.'],
   };
-  const FILTER_EMPTY = {
-    autopilot: 'Nothing from the Autopilot yet.',
-    newsbot: 'Nothing from the News bot yet.',
-    desk: 'Nothing from you yet.',
-    orders: 'No orders yet.',
-  };
-  const FILTERS = Object.keys(FILTER_SUB);
-  const CAR = '<svg class="ico car" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  // Skip rules that mean "the check did nothing": they fold into a Quiet line.
+  const QUIET_RULES = new Set(['min_confidence', 'quantity_zero', 'market_closed']);
 
   const esc = (s) => Theme.esc(s);
+  const icon = (name) => UI.icon(name, 'icon-sm');
   const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ── who did it (spec 3.1) ── */
+  /* ── who did it ── */
   function actorOf(ev) {
     if (!ev) return null;
     const type = String(ev.type || '');
@@ -60,22 +60,16 @@
   /* ── small formatters ── */
   const ET = { timeZone: 'America/New_York' };
   const fmtDay = new Intl.DateTimeFormat('en-US', { ...ET, year: 'numeric', month: '2-digit', day: '2-digit' });
-  const fmtHms = new Intl.DateTimeFormat('en-US', { ...ET, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const fmtMd = new Intl.DateTimeFormat('en-US', { ...ET, month: 'short', day: 'numeric' });
   const fmtHm = new Intl.DateTimeFormat('en-US', { ...ET, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
-  let today = '';
-  function clock(t) {
-    const d = new Date(t);
-    const hms = fmtHms.format(d);
-    return fmtDay.format(d) === (today || fmtDay.format(new Date())) ? hms : `${fmtMd.format(d)} ${hms}`;
-  }
   const hm = (t) => fmtHm.format(new Date(t));
+  let todayKey = '';
+  const isToday = (t) => fmtDay.format(new Date(t)) === (todayKey || fmtDay.format(new Date()));
   const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v);
   const price = (v) => { const n = num(v); return n === null ? '—' : n.toFixed(Math.abs(n) >= 1 ? 2 : 4); };
-  const pct = (v) => { const n = num(v); return n === null ? null : `${Math.round(n <= 1 ? n * 100 : n)}% confidence`; };
+  const conf01 = (v) => { const n = num(v); return n === null ? null : n > 1 ? n / 100 : n; };
+  const pct0 = (c) => `${Math.round(c * 100)}%`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const signedUsd = (v) => (v > 0 ? `+${Theme.usd(v)}` : Theme.usd(v));
-  const tone = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : 'flat');
   const every = (s) => {
     const n = num(s);
     if (n === null) return '';
@@ -88,6 +82,8 @@
   const timeOf = (ev) => { const t = Date.parse(ev.timestamp); return Number.isFinite(t) ? t : Date.now(); };
   const isLive = (ev) => String(ev.id).startsWith('a');
   const isJournal = (ev) => /^[de]\d/.test(String(ev.id));
+  const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+  const join = (parts) => parts.filter(Boolean).join(' · ');
 
   // BUY / SELL / HOLD for a decision event, or ''.
   function actionOf(ev) {
@@ -96,19 +92,14 @@
     return String(raw).toUpperCase();
   }
   const orderSide = (ev) => { const m = String(ev.message || ''); return /\bSELL\b/i.test(m) ? 'sell' : /\bBUY\b/i.test(m) ? 'buy' : ''; };
-  const isHold = (ev) => ev.type === 'decision' && actionOf(ev) === 'HOLD';
-  const completeN = (ev) => {
-    if (ev.type !== 'autopilot') return null;
-    const m = String(ev.message || '').match(/^Autopilot cycle (\d+) complete/i);
-    return m ? +m[1] : null;
-  };
   const isStart = (ev) => ev.type === 'autopilot' && /^Autopilot ON\b/.test(String(ev.message || ''));
 
   /* ── state ── */
   const S = {
     els: null,
-    cb: { onFilter: null, onSymbol: null },
-    filter: 'all',
+    cb: { onView: null, onAgent: null },
+    view: 'key',
+    agent: 'all',
     list: [],              // stored events, newest first: {ev, t, actor}
     byId: new Map(),       // id -> record
     sigs: [],              // strategy_signal reasons {id, t, symbol, name, text}, newest first
@@ -118,15 +109,16 @@
     auto: null,            // /api/desk/autopilot status
     loaded: false,
     freshAt: new Map(),    // id -> time it arrived live (for the highlight)
-    open: new Map(),       // group key -> the user's open/closed choice
-    holdsAll: new Set(),   // group keys whose hold list is expanded
+    limit: PAGE,
     newCount: 0,
     lastAt: null,
     raf: 0,
     focusKey: null,        // a data-fk to focus after the next paint
+    html: null,            // the last painted HTML (an unchanged feed is not repainted)
   };
+  const minConf = () => conf01(S.auto && S.auto.limits && S.auto.limits.min_confidence);
 
-  /* ── event store and dedupe (spec 3.2) ── */
+  /* ── event store and dedupe ── */
   function twinKey(rec) {
     const { ev } = rec;
     if (ev.type === 'decision') {
@@ -198,67 +190,18 @@
     return S.byId.has(ev.id) ? result : null;
   }
 
-  /* ── autopilot cycles (spec 3.3) ── */
-  function buildCycles() {
-    const auto = S.auto || {};
-    const interval = num(auto.config && auto.config.interval_seconds) || 300;
-    const gap = Math.max(45000, (interval * 1000) / 3);
-    const asc = S.list.slice().reverse();
-    let liveOldest = null;
-    for (const r of asc) {
-      if (r.ev.type === 'analysis_started' || (isHold(r.ev) && isLive(r.ev))) { liveOldest = r.t; break; }
-    }
-    const cycles = [];
-    let cur = null;
-    let seg = 0;
-    let boundary = false;   // the last autopilot event seen was "Autopilot ON" or "cycle N complete"
-    for (const r of asc) {
-      const n = completeN(r.ev);
-      if (n !== null) {
-        if (cur && !cur.closed) { cur.n = n; cur.closed = true; }
-        cur = null;
-        boundary = true;
-        continue;
-      }
-      if (isStart(r.ev)) { seg += 1; cur = null; boundary = true; continue; }
-      if (r.actor !== 'autopilot' || !CYCLE_TYPES.has(r.ev.type)) continue;
-      if (!cur || cur.closed || r.t - cur.end > gap) {
-        cur = { recs: [], start: r.t, end: r.t, n: null, closed: false, seg, bounded: boundary, key: `c${r.ev.id}` };
-        cycles.push(cur);
-      }
-      cur.recs.push(r);
-      cur.end = r.t;
-      boundary = false;
-    }
-    // Number them: "cycle N complete" first; the cycle after N is N+1 unless the autopilot restarted.
-    for (let i = 1; i < cycles.length; i++) {
-      const c = cycles[i];
-      const p = cycles[i - 1];
-      if (c.n === null && p.n !== null && p.seg === c.seg && p.closed) c.n = p.n + 1;
-    }
-    const newest = cycles[cycles.length - 1];
-    if (newest && !newest.closed) {
-      newest.inProgress = S.auto ? Boolean(auto.running && auto.current_symbol) : Date.now() - newest.end < gap;
-      // The autopilot counts a cycle when it starts, so `cycles` is the one in progress.
-      if (newest.inProgress && newest.n === null && num(auto.cycles)) newest.n = num(auto.cycles);
-    }
-    // Complete = started after the oldest live-only event. The cycle holding that event may have been
-    // cut by the 200-event history, unless a start or "cycle N complete" event sits right before it.
-    for (const c of cycles) c.grouped = liveOldest !== null && (c.start > liveOldest || (c.start === liveOldest && c.bounded));
-    return cycles;
-  }
-
   /* A buy or sell decision is only an order once an order_submitted event shows it was placed. */
   const PLACE_MS = 60000;      // an order follows its decision within this window
   const PENDING_MS = 15000;    // younger than this and still unmatched: the order may be on its way
-  function skipReason(ev) {
+  function skipInfo(ev) {
     const m = String(ev.message || '');
-    if (ev.type === 'order_failed') return 'the order failed';
+    const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
+    if (ev.type === 'order_failed') return { reason: 'the order failed', rule: null, failed: true };
     const i = m.indexOf('not placed - ');
-    return i >= 0 ? m.slice(i + 13) : '';
+    return { reason: i >= 0 ? m.slice(i + 13) : '', rule: d.skip_rule || null, failed: false };
   }
-  // For an autopilot BUY/SELL decision: {placed:true}, {placed:false, reason}, or null (not a trade
-  // decision, or too new to tell).
+  // For an autopilot BUY/SELL decision: {placed:true}, {placed:false, reason, rule, failed}, or null
+  // (not a trade decision, or too new to tell).
   function placement(rec) {
     const a = actionOf(rec.ev);
     const sym = symOf(rec.ev);
@@ -271,11 +214,11 @@
       if (o.ev.type === 'order_submitted' && o.ev.level !== 'error' && orderSide(o.ev) === a.toLowerCase()) return { placed: true };
       if ((o.ev.type === 'order_skipped' || o.ev.type === 'order_failed') && !skip) skip = o;
     }
-    if (skip) return { placed: false, reason: skipReason(skip.ev) };
+    if (skip) return { placed: false, ...skipInfo(skip.ev) };
     if (Date.now() - rec.t < PENDING_MS) return null;
-    return { placed: false, reason: '' };
+    return { placed: false, reason: '', rule: null, failed: false };
   }
-  // A skipped/failed order row is folded into its decision row ("Not placed: …") when that row is shown.
+  // A skipped/failed order row is folded into its decision row when that row exists.
   function coveredSkip(rec) {
     if (rec.ev.type !== 'order_skipped' && rec.ev.type !== 'order_failed') return false;
     const sym = symOf(rec.ev);
@@ -288,32 +231,23 @@
     return false;
   }
 
-  function cycleStats(c) {
-    const checked = new Set();
-    const s = { placed: 0, skippedBuys: 0, skippedSells: 0, holds: 0, errors: 0 };
-    for (const r of c.recs) {
-      const { ev } = r;
-      if ((ev.type === 'decision' || ev.type === 'analysis_started') && symOf(ev)) checked.add(symOf(ev));
-      if (ev.type === 'decision') {
-        const a = actionOf(ev);
-        if (a === 'HOLD') s.holds += 1;
-        const p = placement(r);
-        if (p && !p.placed) { if (a === 'BUY') s.skippedBuys += 1; else s.skippedSells += 1; }
-      } else if (ev.type === 'order_submitted' && ev.level !== 'error') s.placed += 1;
-      else if (ev.type === 'analysis_error' || (ev.type === 'order_failed' && !coveredSkip(r))) s.errors += 1;
-    }
-    s.checked = checked.size;
-    return s;
+  /* ── wording ── */
+  // The server's skip reason in plain words.
+  function plainReason(reason) {
+    const r = String(reason || '').trim();
+    let m;
+    if ((m = r.match(/^confidence (\d+%) (?:<|is under your) (\d+%)/))) return `${m[1]} is below your ${m[2]} rule`;
+    if (/nothing held to sell/.test(r)) return 'nothing held to sell';
+    if (/^quantity 0/.test(r)) return 'the size worked out to 0 shares';
+    if (r === 'signals only') return 'signals only, nothing is ordered';
+    if ((m = r.match(/^within (\d+) min of the open/))) return `too soon after the open: your rule waits ${m[1]} minutes`;
+    if ((m = r.match(/^within (\d+) min of the close/))) return `too close to the close: no new buys in the last ${m[1]} minutes`;
+    if ((m = r.match(/^daily trade limit reached \((\d+)\/(\d+)\)/))) return `daily limit reached: ${m[1]} of ${m[2]} entries today`;
+    if ((m = r.match(/^cooldown: traded (\S+) within (\d+) min/))) return `${m[1]} was traded less than ${m[2]} minutes ago`;
+    if ((m = r.match(/^price \$([\d.]+) < \$([\d.]+)/))) return `price ${m[1]} is under your ${m[2]} minimum`;
+    return r;
   }
-  function universeSize() {
-    const a = S.auto || {};
-    if (Array.isArray(a.universe) && a.universe.length) return a.universe.length;
-    const syms = a.config && Array.isArray(a.config.symbols) ? a.config.symbols.filter((x) => String(x).toUpperCase() !== 'AUTO') : [];
-    return syms.length || null;
-  }
-
-  /* ── row content (spec 5.5 table) ── */
-  // Why line for a live decision with no reason: the same symbol's strategy signal just before it.
+  // Why line for a decision or order with no reason: the same symbol's strategy signal just before it.
   function signalWhy(ev, t) {
     const sym = symOf(ev);
     const want = String((ev.data && ev.data.primary_strategy) || '').toLowerCase();
@@ -322,325 +256,277 @@
       if (s.t > t + 1000) continue;
       if (s.t < t - 120000) break;
       if (s.symbol !== sym) continue;
-      if (!want || s.name === want) return `${s.name}: ${s.text}`;
-      if (!any) any = `${s.name}: ${s.text}`;
+      if (!want || s.name === want) return `${cap(s.name)}: ${s.text}`;
+      if (!any) any = `${cap(s.name)}: ${s.text}`;
     }
     return any;
   }
   const newsParts = (ev) => String(ev.message || '').split(' · ');
-
-  function content(rec) {
-    const { ev } = rec;
-    const type = String(ev.type || '');
-    const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
-    const msg = String(ev.message || '');
-    const out = { tag: type.replace(/_/g, ' ').toUpperCase() || 'EVENT', cls: '', msg: Theme.rich(stripActor(msg)), why: '', error: false };
-    const actionTag = (a) => ({ BUY: ['Buy', 'buy'], SELL: ['Sell', 'sell'], HOLD: ['Hold', ''] }[a] || [a || 'Decision', '']);
-
-    switch (type) {
-      case 'decision': {
-        const a = actionOf(ev);
-        const p = placement(rec);
-        const notPlaced = p && !p.placed;
-        const [tag, cls] = notPlaced ? [`${a === 'BUY' ? 'Buy' : 'Sell'} signal`, ''] : actionTag(a);
-        const lead = notPlaced ? `<b>Not placed${p.reason ? `: ${Theme.rich(p.reason)}` : ''}</b> · ` : '';
-        const r = (o) => ({ ...o, msg: lead + o.msg });
-        if (d.recommendation !== undefined) {                     // live autopilot / analyze result
-          const q = num(d.quantity);
-          const parts = [q ? `${q} shares` : null, pct(d.confidence), d.primary_strategy || null].filter(Boolean);
-          const why = d.reason || signalWhy(ev, rec.t) || '';
-          return r({ ...out, tag, cls, msg: parts.length ? esc(parts.join(' · ')) : Theme.rich(stripActor(msg)), why: why ? Theme.rich(why) : '' });
-        }
-        if (d.action !== undefined) {                             // journal decision row
-          const parts = [num(d.price) !== null ? `at ${price(d.price)}` : null, pct(d.confidence)].filter(Boolean);
-          const thesis = String(d.thesis || '').replace(/^\[\w+\]\s*/, '');
-          return r({ ...out, tag, cls, msg: parts.length ? esc(parts.join(' · ')) : Theme.rich(stripActor(msg)), why: thesis ? Theme.rich(thesis) : '' });
-        }
-        return r({ ...out, tag, cls });
-      }
-      case 'analysis_started':
-        return { ...out, tag: 'Checking', msg: 'Analysis started' };
-      case 'order_submitted':
-        return { ...out, tag: 'Order', cls: orderSide(ev) };
-      case 'order_skipped': {
-        const i = msg.indexOf('not placed - ');
-        return { ...out, tag: 'Not placed', msg: Theme.rich(i >= 0 ? msg.slice(i + 13) : stripActor(msg)) };
-      }
-      case 'order_failed':
-      case 'analysis_error':
-        return { ...out, tag: 'Failed', cls: 'sell', error: true };
-      case 'order_cancelled':
-        return { ...out, tag: 'Cancelled' };
-      case 'news_signal': {
-        const r = d.record || {};
-        const parts = newsParts(ev);
-        const call = String(r.signal || parts[0] || '').trim().split(/\s/)[0].toUpperCase();
-        const head = r.headline || (parts.length > 1 ? parts[parts.length - 1] : msg);
-        const p = num(r.probability) !== null ? `p=${num(r.probability).toFixed(2)}` : ((parts[0] || '').match(/p=[\d.]+/) || [''])[0];
-        const blocked = r.blocked || (parts.length > 2 && !/^Jev\b/.test(parts[parts.length - 2]) ? parts[parts.length - 2] : '');
-        const why = [p, blocked].filter(Boolean).join(' · ');
-        return { ...out, tag: call === 'BUY' ? 'Buy signal' : call === 'BEARISH' || call === 'SELL' ? 'Sell signal' : 'Signal', cls: call === 'BUY' ? 'buy' : call === 'BEARISH' || call === 'SELL' ? 'sell' : '', msg: esc(head), why: why ? esc(why) : '' };
-      }
-      case 'news_skip': {
-        const r = d.record || {};
-        const parts = newsParts(ev);
-        const reason = r.reason || parts[0] || msg;
-        const head = r.headline || (parts.length > 1 ? parts[parts.length - 1] : '');
-        return { ...out, tag: 'Skipped', msg: Theme.rich(reason), why: head ? esc(head) : '' };
-      }
-      case 'flatten':
-        return { ...out, tag: 'Sold before close', msg: Theme.rich(stripActor(msg).replace(/^Flatten:\s*/, '')) };
-      case 'guard':
-        return { ...out, tag: 'Guard', msg: Theme.rich(msg.replace(/^Guard\s+/, '')) };
-      case 'autopilot': {
-        if (isStart(ev)) return { ...out, tag: 'Started', msg: esc(startedText(msg)) };
-        if (/^Autopilot OFF\b/.test(msg)) return { ...out, tag: 'Stopped', msg: 'Autopilot stopped' };
-        if (ev.level === 'error') return { ...out, tag: 'Failed', cls: 'sell', error: true, msg: Theme.rich(msg) };
-        return { ...out, tag: 'Autopilot', msg: Theme.rich(msg) };
-      }
-      default:
-        return out;
-    }
-  }
   // "Autopilot ON · PAPER · AUTO every 300s · portfolio x" -> plain words (no figure added).
-  function startedText(msg) {
+  function startedParts(msg) {
     const m = msg.match(/^Autopilot ON · (\w+) · (.*?) every (\d+)s(?: · portfolio (.+))?$/);
-    if (!m) return stripActor(msg);
+    if (!m) return { title: 'Autopilot started', sub: stripActor(msg) };
     const mode = m[1].toLowerCase();
-    const where = mode === 'record' ? `Recording to portfolio ${m[4] || 'default'}, no broker orders` : `Orders go to the Alpaca ${mode} account`;
+    const label = { signals: 'signals only', record: 'paper', paper: 'paper', live: 'live' }[mode] || mode;
     let what = m[2];
     if (what.toUpperCase() === 'AUTO') {
       const a = S.auto || {};
       const n = Array.isArray(a.universe) && a.universe.length ? a.universe.length : null;
-      what = n ? `${n} in-play stocks` : 'in-play stocks';
+      what = n ? `AUTO (${plural(n, 'stock', 'stocks')})` : 'AUTO';
     } else {
       what = what.split(',').join(', ');
     }
-    return `${where} · ${what} · ${every(m[3])}`;
-  }
-
-  /* ── HTML ── */
-  const glyph = (actor) => (actor ? Theme.glyph(actor, 'xs') : Theme.neutralGlyph('xs'));
-  function freshAttr(id) {
-    const at = S.freshAt.get(id);
-    if (at === undefined) return { cls: '', style: '' };
-    const age = Date.now() - at;
-    if (age >= NEW_MS) { S.freshAt.delete(id); return { cls: '', style: '' }; }
-    // A repaint keeps the highlight where it was instead of starting it again.
-    return { cls: ' new', style: age > 50 ? ` style="animation-delay:-${age}ms,-${age}ms"` : '' };
-  }
-  // The chart's B/S tag (UI.signalTag, v5 section 3.3) with the agent glyph, so a signal looks the
-  // same in the feed as on the chart. Rows that are not a buy or sell keep the plain glyph.
-  function tagHtml(sig, actor) {
-    if (!sig || !window.UI || typeof UI.signalTag !== 'function') return glyph(actor);
-    const t = UI.signalTag(sig);
-    if (!t.querySelector('.sig-who')) t.insertAdjacentHTML('afterbegin', `<span class="sig-who" aria-hidden="true">${glyph(actor)}</span>`);
-    return t.outerHTML;
+    const where = mode === 'record' ? ` · recording to local portfolio ${m[4] || 'default'}` : '';
+    return { title: `Autopilot started in ${label} mode`, sub: `Watching ${what} ${every(m[3])}${where}` };
   }
   const QTY_RE = /\b(?:BUY|SELL)\s+(\d+(?:\.\d+)?)\b/i;
   const qtyIn = (msg) => { const m = String(msg || '').match(QTY_RE); return m ? +m[1] : null; };
-  // A row's buy or sell as a `signals[]`-shaped object for the tag, or null for any other row.
-  function pseudoSignal(rec) {
-    const { ev } = rec;
-    const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
-    const msg = String(ev.message || '');
-    const agent = rec.actor && rec.actor !== 'other' ? rec.actor : null;
-    const conf = num(d.confidence);
-    const confidence = conf === null ? undefined : conf > 1 ? conf / 100 : conf;
-    switch (ev.type) {
-      case 'decision': {
-        const a = actionOf(ev);
-        if (a !== 'BUY' && a !== 'SELL') return null;
-        const p = placement(rec);
-        const placed = !!(p && p.placed);
-        return { agent, side: a.toLowerCase(), placed, status: placed ? undefined : 'signal_only', qty: num(d.quantity) || undefined, confidence };
-      }
-      case 'order_submitted': {
-        const side = orderSide(ev);
-        return side && ev.level !== 'error' ? { agent, side, placed: true, qty: qtyIn(msg) || undefined } : null;
-      }
-      case 'order_failed': {
-        const side = orderSide(ev);
-        return side ? { agent, side, placed: false, status: 'failed', qty: qtyIn(msg) || undefined } : null;
-      }
-      case 'order_skipped': {
-        const side = orderSide(ev);
-        return side ? { agent, side, placed: false, status: 'skipped', confidence } : null;
-      }
-      case 'news_signal': {
-        const r = d.record || {};
-        const call = String(r.signal || newsParts(ev)[0] || '').trim().split(/\s/)[0].toUpperCase();
-        const side = call === 'BUY' ? 'buy' : call === 'SELL' || call === 'BEARISH' ? 'sell' : '';
-        const pr = num(r.probability);
-        return side ? { agent: 'newsbot', side, placed: false, status: 'signal_only', confidence: pr === null ? undefined : pr } : null;
-      }
-      case 'flatten':
-        return { agent, side: 'sell', placed: true, qty: qtyIn(msg) || undefined };
-      default:
-        return null;
-    }
-  }
-  // Where a row opens: the chart on that signal (by id when the event carries one, else by time and side).
-  function chartHref(sym, sig, ev, t) {
+  const pxIn = (msg) => { const m = String(msg || '').match(/@\s*\$?(\d+(?:\.\d+)?)/); return m ? +m[1] : null; };
+  const shares = (q) => (q ? ` · ${plural(q, 'share', 'shares')}` : '');
+
+  // Where a symbol opens: the chart on that signal (by id when the event carries one, else by time and side).
+  function chartHref(sym, side, ev, t) {
     const base = `/trade/${encodeURIComponent(sym)}`;
     const id = ev && (ev.signal_id || (ev.data && typeof ev.data === 'object' && ev.data.signal_id));
     if (id) return `${base}?signal=${encodeURIComponent(id)}`;
-    if (sig) return `${base}?t=${Math.round(t / 1000)}&side=${sig.side}`;
+    if (side && t) return `${base}?t=${Math.round(t / 1000)}&side=${side}`;
     return base;
   }
-  function rowHtml({ id, actor, t, sym, tag, cls, msg, why, error, sig, href }) {
-    const f = freshAttr(id);
-    const name = actor ? `<span class="a">${esc(NAMES[actor] || actor)}</span>` : '';
-    const head = `<span class="fr-h">${sym ? `<b class="fr-sym">${esc(sym)}</b>` : ''}${name}<span class="t"><time datetime="${new Date(t).toISOString()}">${clock(t)}</time></span></span>`;
-    const body = `<span class="fr-tag">${tagHtml(sig, actor)}</span><span class="fr-body">${head}`
-      + `<span class="m"><em${cls ? ` class="${cls}"` : ''}>${esc(tag)}</em>${msg}</span>`
-      + `${why ? `<span class="why">${why}</span>` : ''}</span>`;
-    const klass = `feed-row${error ? ' lv-error' : ''}${f.cls}`;
-    return sym
-      ? `<a class="${klass}" href="${esc(href || `/trade/${encodeURIComponent(sym)}`)}" data-k="${esc(id)}" data-fk="s:${esc(id)}"${f.style}>${body}</a>`
-      : `<div class="${klass}" data-k="${esc(id)}"${f.style}>${body}</div>`;
+  const symLink = (sym, href) => (sym ? `<a class="fd-sym" href="${esc(href || `/trade/${encodeURIComponent(sym)}`)}">${esc(sym)}</a>` : '');
+  const kindChip = (ico, label, cls = '') => `<span class="fd-kind ${cls}">${icon(ico)}${esc(label)}</span>`;
+  const who = (actor) => (actor ? NAMES[actor] || actor : '');
+  const note = (text) => `<span class="fd-note">${esc(text)}</span>`;
+  const FAILED = '<span class="pill pill-bad">Failed</span>';
+  const errChip = () => kindChip('alert', 'Error', 'fd-bad');
+  const heldChip = () => kindChip('pause', 'Held back', 'fd-warn');
+
+  /* ── one event -> one row model, or null when it never shows ──
+     kind: order | closed | error | held | signal | sys | quiet */
+  function model(rec) {
+    const { ev, t, actor } = rec;
+    const type = String(ev.type || '');
+    const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
+    const msg = String(ev.message || '');
+    const sym = symOf(ev);
+    const base = { id: String(ev.id), t, actor, sym };
+    const text = Theme.rich(stripActor(msg));
+
+    switch (type) {
+      case 'analysis_started':
+      case 'strategy_signal':
+      case 'fill':
+        return null;
+      case 'decision': {
+        const a = actionOf(ev);
+        const c = conf01(d.confidence);
+        const why = d.reason || (d.thesis ? String(d.thesis).replace(/^\[\w+\]\s*/, '') : '') || signalWhy(ev, t) || '';
+        const whyHtml = why ? Theme.rich(why) : '';
+        const at = num(d.price) !== null ? `at ${price(d.price)}` : '';
+        if (a !== 'BUY' && a !== 'SELL') {
+          return { ...base, kind: 'quiet', conf: null, chip: UI.signalChip('hold', c !== null ? pct0(c) : ''), line: esc(join(['Hold: no trade', at])) };
+        }
+        const side = a.toLowerCase();
+        const href = sym ? chartHref(sym, side, ev, t) : '';
+        const chip = UI.signalChip(side, c !== null ? pct0(c) : '');
+        const head = `${symLink(sym, href)} ${side} signal${c !== null ? ` at ${pct0(c)}` : ''}`;
+        const p = placement(rec);
+        if (p && p.placed) return null;                                     // its order row tells it
+        if (!p) {                                                           // another actor, or too new to tell
+          if (actor === 'autopilot') return { ...base, kind: 'quiet', conf: c, side, chip, href, line: esc(join([`${cap(side)} signal`, at])) };
+          return { ...base, kind: 'signal', chip, href, title: head, sub: join([esc(who(actor)), whyHtml]), right: note('Signal only') };
+        }
+        if (p.failed) return { ...base, kind: 'error', order: true, chip: errChip(), href, title: `${symLink(sym, href)} ${side} order failed`, sub: join([esc(who(actor)), whyHtml]), right: FAILED };
+        const min = minConf();
+        const below = c !== null && min !== null && c < min;
+        const nothingHeld = a === 'SELL' && (num(d.quantity) === 0 || /nothing held to sell/.test(`${p.reason} ${d.reason || ''}`));
+        const signalsMode = p.rule === 'signals_mode' || p.reason === 'signals only'
+          || (!p.reason && !!(S.auto && S.auto.config && S.auto.config.mode === 'signals'));
+        const reason = nothingHeld ? 'nothing held to sell' : p.reason && !signalsMode ? plainReason(p.reason) : below ? `${pct0(c)} is below your ${pct0(min)} rule` : '';
+        const quiet = QUIET_RULES.has(p.rule) || below || nothingHeld || /^confidence /.test(p.reason) || p.reason === 'market closed'
+          || (!p.reason && !signalsMode);
+        if (quiet) return { ...base, kind: 'quiet', conf: c, side, chip, href, line: esc(join([`Not placed${reason ? `: ${reason}` : ''}`, at])) };
+        if (signalsMode) return { ...base, kind: 'signal', chip, href, title: head, sub: join([esc(who(actor)), 'signals only: nothing was ordered', whyHtml]), right: note('Signal only') };
+        return { ...base, kind: 'held', chip: heldChip(), href, title: `${head} was not ordered`,
+          sub: esc(reason ? `${cap(reason)}.` : 'One of your rules held it back.'), right: note('Your rule') };
+      }
+      case 'order_submitted': {
+        if (ev.level === 'error') return { ...base, kind: 'error', order: true, chip: errChip(), title: text, sub: esc(who(actor)), right: FAILED };
+        const side = orderSide(ev);
+        const q = qtyIn(msg);
+        const px = pxIn(msg);
+        const href = sym ? chartHref(sym, side, ev, t) : '';
+        const recorded = /\brecorded\b/.test(msg);
+        const verb = side === 'sell' ? 'Sold' : side === 'buy' ? 'Bought' : 'Order for';
+        const mode = /\bLIVE\b/.test(msg) ? 'live' : /\bpaper\b/.test(msg) ? 'paper' : recorded ? 'local portfolio' : '';
+        const why = signalWhy(ev, t);
+        return { ...base, kind: 'order', chip: side ? UI.signalChip(side, q ? String(q) : '', { placed: true }) : kindChip('check', 'Order'), href,
+          title: `${verb} ${symLink(sym, href)}${shares(q)}${px !== null ? ` at ${price(px)}` : ''}`,
+          sub: join([esc(who(actor)), esc(mode), why ? Theme.rich(why) : '']), right: note(recorded ? 'Recorded' : 'Order placed') };
+      }
+      case 'order_skipped': {
+        if (coveredSkip(rec)) return null;
+        const s = skipInfo(ev);
+        if (s.rule === 'signals_mode') return null;
+        const side = orderSide(ev);
+        const href = sym ? chartHref(sym, side, ev, t) : '';
+        if (QUIET_RULES.has(s.rule) || /^confidence /.test(s.reason) || s.reason === 'market closed') {
+          const c = (s.reason.match(/^confidence (\d+)%/) || [])[1];
+          return { ...base, kind: 'quiet', conf: c ? +c / 100 : null, side, chip: UI.signalChip(side || 'hold', c ? `${c}%` : ''), href, line: esc(`Not placed: ${plainReason(s.reason)}`) };
+        }
+        return { ...base, kind: 'held', chip: heldChip(), href, title: `${symLink(sym, href)} ${side ? `${side} ` : ''}signal was not ordered`,
+          sub: esc(s.reason ? `${cap(plainReason(s.reason))}.` : 'One of your rules held it back.'), right: note('Your rule') };
+      }
+      case 'order_failed':
+        if (coveredSkip(rec)) return null;
+        return { ...base, kind: 'error', order: true, chip: errChip(), title: text, sub: esc(who(actor)), right: FAILED };
+      case 'analysis_error':
+        return { ...base, kind: 'error', chip: errChip(), title: sym ? `${symLink(sym)} check failed` : 'Check failed', sub: text };
+      case 'order_cancelled':
+        return { ...base, kind: 'order', chip: kindChip('x', 'Cancelled'), title: 'Order cancelled', sub: join([esc(who(actor)), Theme.rich(stripActor(msg).replace(/^cancel · /, ''))]) };
+      case 'news_signal': {
+        const r = d.record || {};
+        const parts = newsParts(ev);
+        const call = String(r.signal || parts[0] || '').trim().split(/\s/)[0].toUpperCase();
+        const side = call === 'BUY' ? 'buy' : call === 'BEARISH' || call === 'SELL' ? 'sell' : '';
+        const head = r.headline || (parts.length > 1 ? parts[parts.length - 1] : msg);
+        const pr = num(r.probability) ?? num(((parts[0] || '').match(/p=([\d.]+)/) || [])[1]);
+        const blocked = r.blocked || (parts.length > 2 && !/^Jev\b/.test(parts[parts.length - 2]) ? parts[parts.length - 2] : '');
+        const href = sym ? chartHref(sym, side, ev, t) : '';
+        const chip = side ? UI.signalChip(side, pr !== null ? pct0(pr) : '') : kindChip('news', 'News');
+        const title = `${symLink(sym, href) || 'News'} ${side || 'news'} signal${pr !== null ? ` at ${pct0(pr)}` : ''}`;
+        if (blocked && /market closed/i.test(blocked)) return { ...base, kind: 'quiet', conf: pr, side, chip, href, line: esc(join([`Not placed: ${blocked}`, head])) };
+        if (blocked) return { ...base, kind: 'held', chip: heldChip(), href, title: `${title} was not ordered`, sub: join([esc(`${cap(blocked)}.`), esc(head)]), right: note('Your rule') };
+        return { ...base, kind: 'signal', chip, href, title, sub: join(['News bot', esc(head)]), right: note('Signal only') };
+      }
+      case 'news_skip': {
+        const r = d.record || {};
+        const parts = newsParts(ev);
+        const head = r.headline || (parts.length > 1 ? parts[parts.length - 1] : '');
+        return { ...base, kind: 'quiet', conf: null, chip: UI.signalChip('hold', ''), line: esc(join([`Skipped: ${r.reason || parts[0] || msg}`, head])) };
+      }
+      case 'flatten': {
+        if (/^News bot trading (PAUSED|RESUMED)/.test(msg)) {
+          const paused = /PAUSED/.test(msg);
+          return { ...base, actor: 'newsbot', kind: 'sys', chip: kindChip(paused ? 'pause' : 'play', paused ? 'Paused' : 'Resumed'), title: `News bot trading ${paused ? 'paused' : 'resumed'}`, sub: '' };
+        }
+        return { ...base, kind: 'order', chip: kindChip('clock', 'Before close'), title: 'Positions sold before the close', sub: join([esc(who(actor)), Theme.rich(stripActor(msg).replace(/^Flatten:\s*/, ''))]) };
+      }
+      case 'guard': {
+        const bad = ev.level === 'error';
+        return { ...base, kind: bad ? 'error' : 'sys', chip: kindChip('shield', bad ? 'Blocked' : 'Guard', bad ? 'fd-bad' : ''), title: Theme.rich(msg.replace(/^Guard\s+/, '')), sub: esc(who(actor)) };
+      }
+      case 'autopilot': {
+        if (/^Autopilot cycle \d+ complete/i.test(msg) || /^Autopilot universe:/.test(msg)) return null;
+        if (isStart(ev)) { const s = startedParts(msg); return { ...base, kind: 'sys', chip: kindChip('play', 'Started'), title: esc(s.title), sub: esc(s.sub) }; }
+        if (/^Autopilot OFF\b/.test(msg)) return { ...base, kind: 'sys', chip: kindChip('stop', 'Stopped'), title: 'Autopilot stopped', sub: 'Nothing new will be ordered.' };
+        if (ev.level === 'error') return { ...base, kind: 'error', chip: errChip(), title: 'Autopilot error', sub: Theme.rich(msg) };
+        return { ...base, kind: 'sys', chip: kindChip('autopilot', 'Autopilot'), title: Theme.rich(msg), sub: '' };
+      }
+      default: {
+        if (/^FILL\b/.test(stripActor(msg))) return null;                   // an entry is its order row, an exit its closed row
+        const bad = ev.level === 'error';
+        return { ...base, kind: bad ? 'error' : 'sys', chip: bad ? errChip() : kindChip('info', 'Note'), title: text, sub: esc(who(actor)) };
+      }
+    }
   }
-  function eventRow(rec) {
-    const sym = symOf(rec.ev);
-    const sig = pseudoSignal(rec);
-    return rowHtml({ id: String(rec.ev.id), actor: rec.actor, t: rec.t, sym, ...content(rec), sig, href: sym ? chartHref(sym, sig, rec.ev, rec.t) : '' });
-  }
-  // "Stop hit:" / "Target hit:" only when the trade carries its exit kind or its lot's stop/target
-  // (equal to the exit price within 0.5%). /pnl trades carry neither today, so usually nothing.
-  function exitLead(tr) {
-    const kind = String(tr.exit_reason || tr.exit_kind || tr.exit || '').toLowerCase();
-    if (kind === 'stop' || kind === 'stop_loss') return 'Stop hit: ';
-    if (kind === 'target' || kind === 'take_profit') return 'Target hit: ';
-    const exit = num(tr.exit_price);
-    const near = (v) => { const n = num(v); return exit !== null && n !== null && n > 0 && Math.abs(exit - n) / n <= 0.005; };
-    if (near(tr.stop ?? tr.stop_price)) return 'Stop hit: ';
-    if (near(tr.target ?? tr.target_price)) return 'Target hit: ';
-    return '';
-  }
-  function tradeRow(rec) {
+  function tradeModel(rec) {
     const tr = rec.trade;
     const pnl = num(tr.pnl) || 0;
-    const msg = `${exitLead(tr)}Sold ${esc(num(tr.qty) ?? tr.qty)} @ ${price(tr.exit_price)}, bought @ ${price(tr.entry_price)} · booked <b class="${tone(pnl)}">${esc(signedUsd(pnl))}</b>`;
     const sym = String(tr.symbol || '').toUpperCase();
-    const sig = { agent: rec.actor && rec.actor !== 'other' ? rec.actor : null, side: 'sell', placed: true, qty: num(tr.qty) || undefined, fill_price: num(tr.exit_price) ?? undefined };
-    return rowHtml({ id: rec.id, actor: rec.actor, t: rec.t, sym, tag: 'Closed', cls: 'sell', msg, why: '', error: false, sig, href: sym ? chartHref(sym, sig, tr, rec.t) : '' });
+    const q = num(tr.qty);
+    const entry = num(tr.entry_price);
+    const exit = num(tr.exit_price);
+    const kind = String(tr.exit_reason || tr.exit_kind || tr.exit || '').toLowerCase();
+    const how = kind === 'stop' || kind === 'stop_loss' ? 'stop hit' : kind === 'target' || kind === 'take_profit' ? 'target hit' : '';
+    const pc = entry && exit !== null ? ((exit - entry) / entry) * 100 : null;
+    const href = sym ? chartHref(sym, 'sell', tr, rec.t) : '';
+    return { id: rec.id, t: rec.t, actor: rec.actor, sym, kind: 'closed', href,
+      chip: UI.signalChip('sell', q ? String(q) : '', { placed: true }),
+      title: `Sold ${symLink(sym, href)}${shares(q)} at ${price(exit)}`,
+      sub: esc(join([who(rec.actor), 'trade closed', how, entry !== null ? `bought at ${price(entry)}` : ''])),
+      right: UI.delta(pnl, `${UI.fmt.money(pnl, true)}${pc !== null ? ` (${UI.fmt.pct(pc)})` : ''}`) };
   }
 
-  function holdsHtml(key, syms) {
-    if (!syms.length) return '';
-    const all = S.holdsAll.has(key) || syms.length <= HOLDS_SHOWN;
-    const shown = all ? syms : syms.slice(0, HOLDS_SHOWN);
-    const btns = shown.map((s, i) => `<button type="button" data-sym="${esc(s)}" data-fk="h:${esc(key)}:${i}" title="Chart ${esc(s)}">${esc(s)}</button>`).join(', ');
-    const more = all ? '' : ` and <button type="button" data-more="${esc(key)}" data-fk="m:${esc(key)}" aria-label="Show all ${syms.length} symbols that held">${syms.length - HOLDS_SHOWN} more</button>`;
-    return `<div class="holds" data-k="h:${esc(key)}">${plural(syms.length, 'hold', 'holds')}: ${btns}${more}</div>`;
+  /* ── HTML ── */
+  function freshCls(id) {
+    const at = S.freshAt.get(id);
+    if (at === undefined) return '';
+    if (Date.now() - at >= NEW_MS) { S.freshAt.delete(id); return ''; }
+    return ' new';
   }
-
-  function groupHtml(c, ordersOnly) {
-    const st = cycleStats(c);
-    const recs = c.recs.slice().reverse();               // newest first
-    const body = [];
-    let shownHold = null;
-    let checking = null;
-    if (c.inProgress && !ordersOnly) {
-      const last = recs.find((r) => r.ev.type === 'analysis_started');
-      if (last && !recs.some((r) => r.t >= last.t && r.ev.type === 'decision' && symOf(r.ev) === symOf(last.ev))) checking = last;
-      shownHold = recs.find((r) => isHold(r.ev)) || null;
+  const timeHtml = (t) => `<time class="fd-t" datetime="${new Date(t).toISOString()}">${isToday(t) ? '' : `<span class="fd-d">${esc(fmtMd.format(new Date(t)))}</span> `}${hm(t)}</time>`;
+  function rowHtml(m) {
+    return `<li class="fd-row fd-${m.kind}${freshCls(m.id)}" data-k="${esc(m.id)}">${timeHtml(m.t)}<span class="fd-chip">${m.chip}</span>`
+      + `<div class="fd-main"><div class="fd-title">${m.title}</div>${m.sub ? `<div class="fd-sub">${m.sub}</div>` : ''}</div>`
+      + `${m.right ? `<span class="fd-right">${m.right}</span>` : ''}</li>`;
+  }
+  // Every check: one compact line per check that did nothing.
+  function lineHtml(m) {
+    if (m.kind !== 'quiet') return rowHtml(m);
+    return `<li class="fd-row fd-line${freshCls(m.id)}" data-k="${esc(m.id)}">${timeHtml(m.t)}<span class="fd-chip">${m.chip}</span>`
+      + `<div class="fd-main">${symLink(m.sym, m.href)} <span class="fd-sub">${m.line}</span></div></li>`;
+  }
+  function quietHtml(run) {
+    const newest = run[0];
+    const oldest = run[run.length - 1];
+    const syms = [];
+    let best = null;
+    for (const m of run) {
+      if (m.sym && !syms.includes(m.sym)) syms.push(m.sym);
+      if (m.side && m.conf !== null && m.conf !== undefined && (best === null || m.conf > best)) best = m.conf;
     }
-    for (const r of recs) {
-      const type = r.ev.type;
-      let keep;
-      if (ordersOnly) keep = ORDER_TYPES.has(type);
-      else keep = r === checking || r === shownHold
-        || (type === 'decision' && !isHold(r.ev))
-        || type === 'order_submitted' || type === 'analysis_error'
-        || ((type === 'order_skipped' || type === 'order_failed') && !coveredSkip(r));
-      if (keep) body.push(eventRow(r));
-    }
-    if (ordersOnly && !body.length) return '';
-    const holdSyms = [];
-    if (!ordersOnly) {
-      for (const r of c.recs) {
-        const s = symOf(r.ev);
-        if (isHold(r.ev) && r !== shownHold && s && !holdSyms.includes(s)) holdSyms.push(s);
-      }
-    }
-    const title = c.n !== null ? `Autopilot · cycle ${c.n}` : `Autopilot · ${hm(c.start)}`;
-    const when = c.inProgress ? `started ${clock(c.start)}` : c.end - c.start < 1000 ? clock(c.start) : `${clock(c.start)} – ${clock(c.end)}`;
-    // "placed" counts only orders that were actually submitted; decisions that were not are named apart.
-    const placed = plural(st.placed, 'order placed', 'orders placed');
-    const placedHtml = st.placed ? `<b>${placed}</b>` : placed;
-    const skipped = `${st.skippedBuys ? ` · ${plural(st.skippedBuys, 'buy signal', 'buy signals')} skipped` : ''}${st.skippedSells ? ` · ${plural(st.skippedSells, 'sell signal', 'sell signals')} skipped` : ''}`;
-    const errors = st.errors ? ` · ${plural(st.errors, 'error', 'errors')}` : '';
-    let sum;
-    if (c.inProgress) {
-      const total = universeSize();
-      sum = `In progress · ${st.checked}${total ? ` of ${Math.max(total, st.checked)}` : ''} checked · ${placedHtml} so far${skipped}${errors}`;
-    } else {
-      sum = `${st.checked} checked · ${placedHtml}${skipped} · ${plural(st.holds, 'hold', 'holds')}${errors}`;
-    }
-    const busy = st.placed || st.skippedBuys || st.skippedSells || st.errors;
-    // A user's choice holds until an order arrives in the group: a placed order is never left folded away.
-    const choice = S.open.get(c.key);
-    const open = choice && st.placed <= choice.orders ? choice.open : Boolean(c.inProgress || busy || ordersOnly);
-    return `<details class="grp" data-g="${esc(c.key)}" data-orders="${st.placed}"${open ? ' open' : ''}>`
-      + `<summary data-k="g:${esc(c.key)}" data-fk="g:${esc(c.key)}">${Theme.glyph('autopilot', 'xs')}<span><b>${esc(title)}</b><span class="t">${esc(when)}</span></span>${CAR}<span class="sum">${sum}</span></summary>`
-      + body.join('') + holdsHtml(c.key, holdSyms) + '</details>';
+    const min = minConf();
+    const names = syms.slice(0, QUIET_SYMS).join(', ') + (syms.length > QUIET_SYMS ? ` and ${syms.length - QUIET_SYMS} more` : '');
+    const bestLine = best !== null
+      ? `Best signal ${pct0(best)} confidence${min !== null ? `, your rule needs ${pct0(min)}` : ''}.`
+      : 'No buy or sell signal.';
+    const since = `${isToday(oldest.t) ? '' : `${fmtMd.format(new Date(oldest.t))} `}${hm(oldest.t)}`;
+    const k = `q:${oldest.id}`;
+    return `<li class="fd-row fd-quiet" data-k="${esc(k)}">${timeHtml(newest.t)}<span class="fd-chip">${kindChip('layers', 'Quiet')}</span>`
+      + `<div class="fd-main"><div class="fd-title">${esc(`${plural(run.length, 'check', 'checks')} since ${since}, no action`)}</div>`
+      + `<div class="fd-sub">${esc(bestLine)}${names ? ` ${esc(names)}.` : ''}</div></div>`
+      + `<span class="fd-right"><button type="button" class="btn btn-sm" data-view="all" data-fk="${esc(k)}">Show checks</button></span></li>`;
   }
 
-  const NOTE = '<div class="feed-note" data-k="note">Earlier autopilot checks that ended in a hold are not kept after a reload. Decisions to buy or sell, orders and closed trades below are complete.</div>';
-
-  // Whether a plain (ungrouped) event shows as a row at all.
-  function plainVisible(rec) {
-    const { ev } = rec;
-    if (ev.type === 'autopilot' && (completeN(ev) !== null || /^Autopilot universe:/.test(String(ev.message || '')))) return false;
-    if (ev.type === 'analysis_started' || ev.type === 'strategy_signal') return false;
-    if (rec.actor === 'autopilot' && isHold(ev)) return false;   // a hold outside a group has no cycle to sit in
-    // Spec 5.5: no separate fill rows. An entry is its Order row, an exit its Closed row (from setTrades).
-    if (ev.type === 'fill' || /^FILL\b/.test(stripActor(ev.message))) return false;
-    return true;
+  const passAgent = (m) => S.agent === 'all' || m.actor === S.agent;
+  const inOrders = (m) => m.kind === 'order' || m.kind === 'closed' || (m.kind === 'error' && m.order === true);
+  const inView = (m) => S.view === 'all' || (S.view === 'orders' ? inOrders(m) : m.kind !== 'quiet');
+  function models() {
+    const out = [];
+    for (const r of S.list) { const m = model(r); if (m && passAgent(m)) out.push(m); }
+    for (const tr of S.trades) { const m = tradeModel(tr); if (passAgent(m)) out.push(m); }
+    out.sort((a, b) => b.t - a.t);
+    return out;
   }
-  function passes(actor, type, isTrade) {
-    const f = S.filter;
-    if (f === 'all') return true;
-    if (f === 'orders') return isTrade || ORDER_TYPES.has(type);
-    return actor === f;
-  }
-
   function buildHtml() {
-    const cycles = buildCycles();
-    const inGroup = new Set();
-    for (const c of cycles) if (c.grouped) for (const r of c.recs) inGroup.add(r);
-    const oldestGroup = cycles.find((c) => c.grouped);
-    const blocks = [];                                      // {t, html, olderAuto}
-    const groupsAllowed = S.filter === 'all' || S.filter === 'autopilot' || S.filter === 'orders';
-    if (groupsAllowed) {
-      for (const c of cycles) {
-        if (!c.grouped) continue;
-        const html = groupHtml(c, S.filter === 'orders');
-        if (html) blocks.push({ t: c.inProgress ? Math.max(c.end, Date.now()) : c.end, html });
+    const all = models();
+    const rows = [];
+    if (S.view === 'key') {
+      let run = [];
+      const flush = () => { if (run.length) { rows.push(quietHtml(run)); run = []; } };
+      for (const m of all) {
+        if (m.kind === 'quiet') { run.push(m); continue; }
+        flush();
+        rows.push(rowHtml(m));
       }
+      flush();
+    } else if (S.view === 'orders') {
+      for (const m of all) if (inOrders(m)) rows.push(rowHtml(m));
+    } else {
+      for (const m of all) rows.push(lineHtml(m));
     }
-    for (const r of S.list) {
-      if (inGroup.has(r) || !plainVisible(r) || !passes(r.actor, r.ev.type, false)) continue;
-      if (S.filter !== 'orders' && coveredSkip(r)) continue;   // shown as "Not placed: …" on its decision
-      const olderAuto = r.actor === 'autopilot' && CYCLE_TYPES.has(r.ev.type) && (!oldestGroup || r.t < oldestGroup.start);
-      blocks.push({ t: r.t, html: eventRow(r), olderAuto });
+    if (!rows.length) {
+      const [title, body] = EMPTY[S.view];
+      const from = S.agent === 'all' ? '' : S.agent === 'desk' ? ' from you' : ` from the ${NAMES[S.agent].toLowerCase()}`;
+      return UI.empty({ icon: S.view === 'orders' ? 'orders' : 'clock', title: `${title}${from}`, body });
     }
-    for (const tr of S.trades) {
-      if (passes(tr.actor, 'closed', true)) blocks.push({ t: tr.t, html: tradeRow(tr) });
-    }
-    blocks.sort((a, b) => b.t - a.t);
-    const i = blocks.findIndex((b) => b.olderAuto);
-    if (i >= 0) blocks.splice(i, 0, { html: NOTE });
-    if (!blocks.length) {
-      return S.filter === 'all'
-        ? '<div class="empty">Nothing has happened in this window.<br>Autopilot checks, news judgements, orders and fills from every symbol show here as they happen.</div>'
-        : `<div class="empty">${esc(FILTER_EMPTY[S.filter])}</div>`;
-    }
-    return blocks.map((b) => b.html).join('');
+    const shown = rows.slice(0, S.limit);
+    const rest = rows.length - shown.length;
+    return `<ul class="fd-list">${shown.join('')}</ul>`
+      + (rest > 0 ? `<div class="fd-more"><span>${esc(plural(rest, 'earlier row is', 'earlier rows are'))} not shown.</span><button type="button" class="btn btn-sm" data-more="1" data-fk="more">Show earlier</button></div>` : '');
   }
 
-  /* ── painting: keeps scroll position, focus and open groups ── */
+  /* ── painting: keeps scroll position and focus ── */
   function anchor(root) {
     if (root.scrollTop <= 0) return null;
     const top = root.getBoundingClientRect().top;
@@ -652,17 +538,20 @@
   }
   function paint() {
     S.raf = 0;
-    if (!S.els) return;
+    if (!S.els || !S.els.root || !S.loaded) return;
     const root = S.els.root;
-    if (!S.loaded) return;
+    todayKey = fmtDay.format(new Date());
+    const html = buildHtml();
+    todayKey = '';
+    if (S.html === html) { updateNewBtn(); return; }
     const a = anchor(root);
     const active = document.activeElement;
     const hadFocus = Boolean(active && root.contains(active) && active !== root);
     const fk = S.focusKey || (hadFocus ? active.dataset.fk : null);
     S.focusKey = null;
-    today = fmtDay.format(new Date());
-    root.innerHTML = buildHtml();
-    today = '';
+    S.html = html;
+    root.innerHTML = html;
+    root.setAttribute('aria-busy', 'false');
     if (a) {
       const el = [...root.querySelectorAll('[data-k]')].find((x) => x.dataset.k === a.key);
       if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - a.off;
@@ -678,7 +567,7 @@
     if (S.raf) return;
     S.raf = (window.requestAnimationFrame || ((f) => setTimeout(f, 16)))(paint);
   }
-  const awayFromTop = () => S.els && S.els.root.scrollTop > 8;
+  const awayFromTop = () => !!(S.els && S.els.root && S.els.root.scrollTop > 8);
   function updateNewBtn() {
     const btn = S.els && S.els.newBtn;
     if (!btn) return;
@@ -691,60 +580,74 @@
     }
   }
 
-  /* ── filter ── */
-  function applyFilter(agent) {
-    S.filter = FILTERS.includes(agent) ? agent : 'all';
-    const { filterEl, subEl } = S.els || {};
-    if (filterEl) {
-      filterEl.querySelectorAll('button').forEach((b) => {
-        const on = (b.dataset.agent || b.dataset.f) === S.filter;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-pressed', String(on));
+  /* ── view tabs and agent filter ── */
+  function syncControls() {
+    const { tabsEl, agentEl } = S.els || {};
+    if (tabsEl) {
+      tabsEl.querySelectorAll('[data-view]').forEach((b) => {
+        const on = b.dataset.view === S.view;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
       });
     }
-    if (subEl) subEl.textContent = FILTER_SUB[S.filter];
+    if (agentEl) agentEl.querySelectorAll('[data-agent]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.agent === S.agent)));
+  }
+  function applyView(view, focusTab) {
+    S.view = VIEWS.includes(view) ? view : 'key';
+    S.limit = PAGE;
     S.newCount = 0;
+    syncControls();
+    if (S.els && S.els.root) S.els.root.scrollTop = 0;
+    if (focusTab && S.els && S.els.tabsEl) {
+      const tab = S.els.tabsEl.querySelector(`[data-view="${S.view}"]`);
+      if (tab) tab.focus();
+    }
+    if (S.cb.onView) S.cb.onView(S.view);
+    schedule();
+  }
+  function applyAgent(agent) {
+    S.agent = AGENTS.includes(agent) ? agent : 'all';
+    S.limit = PAGE;
+    S.newCount = 0;
+    syncControls();
     schedule();
   }
 
   /* ── public API ── */
   function init(opts = {}) {
-    const { root, filterEl, newBtn, subEl } = opts;
-    S.els = { root, filterEl, newBtn, subEl };
-    S.cb.onFilter = typeof opts.onFilter === 'function' ? opts.onFilter : null;
-    S.cb.onSymbol = typeof opts.onSymbol === 'function' ? opts.onSymbol : null;
-    applyFilter(opts.filter || 'all');
+    const { root, tabsEl, agentEl, newBtn } = opts;
+    S.els = { root, tabsEl, agentEl, newBtn };
+    S.cb.onView = typeof opts.onView === 'function' ? opts.onView : null;
+    S.cb.onAgent = typeof opts.onAgent === 'function' ? opts.onAgent : null;
+    if (VIEWS.includes(opts.view)) S.view = opts.view;
+    syncControls();
 
-    if (filterEl) {
-      filterEl.addEventListener('click', (e) => {
-        const b = e.target.closest('button');
-        if (!b || !filterEl.contains(b)) return;
-        const agent = b.dataset.agent || b.dataset.f;
-        if (!FILTERS.includes(agent) || agent === S.filter) return;
-        applyFilter(agent);
-        if (S.cb.onFilter) S.cb.onFilter(agent);
+    if (tabsEl) {
+      tabsEl.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-view]');
+        if (b && tabsEl.contains(b) && b.dataset.view !== S.view) applyView(b.dataset.view);
+      });
+      tabsEl.addEventListener('keydown', (e) => {
+        const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!step) return;
+        e.preventDefault();
+        applyView(VIEWS[(VIEWS.indexOf(S.view) + step + VIEWS.length) % VIEWS.length], true);
+      });
+    }
+    if (agentEl) {
+      agentEl.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-agent]');
+        if (!b || !agentEl.contains(b) || b.dataset.agent === S.agent) return;
+        applyAgent(b.dataset.agent);
+        if (S.cb.onAgent) S.cb.onAgent(S.agent);
       });
     }
     if (root) {
       root.addEventListener('click', (e) => {
-        const sym = e.target.closest('[data-sym]');
-        if (sym && root.contains(sym)) {
-          if (S.cb.onSymbol) S.cb.onSymbol(sym.dataset.sym);
-          return;
-        }
+        const view = e.target.closest('[data-view]');
+        if (view && root.contains(view)) { applyView(view.dataset.view, true); return; }
         const more = e.target.closest('[data-more]');
-        if (more && root.contains(more)) {
-          S.holdsAll.add(more.dataset.more);
-          S.focusKey = `h:${more.dataset.more}:${HOLDS_SHOWN}`;  // first symbol that was hidden
-          schedule();
-          return;
-        }
-        const summary = e.target.closest('summary');
-        const grp = summary && summary.parentElement;
-        if (grp && grp.matches('details.grp') && root.contains(grp)) {
-          // Recorded before the browser toggles it, so the choice is the opposite of now.
-          S.open.set(grp.dataset.g, { open: !grp.open, orders: +grp.dataset.orders || 0 });
-        }
+        if (more && root.contains(more)) { S.limit += PAGE; S.focusKey = 'more'; schedule(); }
       });
       root.addEventListener('scroll', () => { if (!awayFromTop() && S.newCount) updateNewBtn(); }, { passive: true });
     }
@@ -774,8 +677,8 @@
       const rec = S.byId.get(String(ev.id));
       if (rec) {
         S.freshAt.set(String(rec.ev.id), Date.now());
-        const counts = plainVisible(rec) && !isHold(rec.ev) && passes(rec.actor, rec.ev.type, false);
-        if (counts && awayFromTop()) S.newCount += 1;
+        const m = model(rec);
+        if (m && passAgent(m) && inView(m) && awayFromTop()) S.newCount += 1;
       }
     }
     if (res) schedule();
@@ -791,8 +694,7 @@
     S.loaded = true;
     const list = Array.isArray(trades) ? trades : [];
     const counts = new Map();
-    const prev = S.tradeSeen;
-    const prevLeft = prev ? new Map(prev) : null;
+    const prevLeft = S.tradeSeen ? new Map(S.tradeSeen) : null;
     const prevMax = S.trades.reduce((m, r) => Math.max(m, r.t), 0);
     const out = [];
     for (const tr of list) {
@@ -808,9 +710,9 @@
       if (prevLeft) {
         const n = prevLeft.get(sig) || 0;
         if (n > 0) prevLeft.set(sig, n - 1);
-        else if (t > prevMax) {             // a wider booked window brings older trades: not new
+        else if (t > prevMax) {             // a wider results period brings older trades: not new
           S.freshAt.set(id, Date.now());
-          if (awayFromTop() && passes(actor, 'closed', true)) S.newCount += 1;
+          if (awayFromTop() && (S.agent === 'all' || S.agent === actor)) S.newCount += 1;
         }
       }
       out.push({ id, t, actor, trade: tr, sig });
@@ -823,12 +725,9 @@
     schedule();
   }
 
-  function setFilter(agent) {
-    if (!S.els) { S.filter = FILTERS.includes(agent) ? agent : 'all'; return; }
-    applyFilter(agent);
-  }
-
+  const setFilter = (agent) => applyAgent(agent);
+  const setView = (view) => applyView(view);
   const lastChangeAt = () => (S.lastAt ? new Date(S.lastAt) : null);
 
-  window.AgentsFeed = { actorOf, init, load, push, setAutopilot, setTrades, setFilter, lastChangeAt };
+  window.AgentsFeed = { actorOf, init, load, push, setAutopilot, setTrades, setFilter, setView, lastChangeAt };
 })();

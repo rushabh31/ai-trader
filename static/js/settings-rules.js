@@ -22,40 +22,40 @@
 
   const SECTIONS = { when: 'When to trade', size: 'How much', exits: 'When to get out', universe: 'What to trade', run: 'How it runs', newsbot: 'News bot' };
   const SECTION_NOTES = {
-    run: 'These fill the autopilot Start form. They are not gates: they apply the next time the autopilot starts.',
-    newsbot: 'Thresholds for your news bot. Execution (off, paper or live) stays a server setting.',
+    run: 'Starting values for the autopilot. They apply the next time it starts.',
+    newsbot: 'When your news bot acts on a headline. Whether it places orders is set on the server.',
   };
   const F = {
-    min_confidence: ['Minimum confidence', 'The autopilot only acts on a signal at least this sure.'],
-    max_trades_per_day: ['Most trades per day', '0 means the autopilot places no orders.'],
+    min_confidence: ['Minimum confidence', 'Agents only act on a signal at least this sure.'],
+    max_trades_per_day: ['Most entries per day', 'A buy that opens a position counts as one entry. 0 means no orders.'],
     cooldown_minutes: ['Wait between trades in one stock'],
     min_price: ['Lowest share price', 'Skips stocks cheaper than this.'],
-    entry_start_minutes: ['First buy after the open'],
+    entry_start_minutes: ['First buy after the open', 'Skips the noisy first minutes.'],
     entry_cutoff_minutes: ['Last buy before the close'],
-    flatten_minutes: ['Close everything before the bell', 'Not more than the last-buy time.'],
+    flatten_minutes: ['Close everything before the bell', 'Sells open positions ahead of the market close.'],
     max_open_positions: ['Most open positions'],
     sentiment_threshold: ['News sentiment needed to count'],
     long_only: ['Long only', 'Short selling is not supported.'],
     sizing_method: ['Position size'],
-    min_position_pct: ['Smallest position', 'Used by "by confidence": a weak signal gets this much.'],
-    max_position_pct: ['Largest position', 'Also caps every other sizing method.'],
+    min_position_pct: ['Smallest position', 'A weak signal gets this much.'],
+    max_position_pct: ['Largest position', 'Caps the size of any single position.'],
     fixed_usd: ['Dollars per trade'],
-    risk_per_trade_pct: ['Risk per trade', 'Equity lost if the stop is hit.'],
+    risk_per_trade_pct: ['Risk per trade', 'The most one trade may lose if its stop is hit.'],
     max_position_usd: ['Most dollars in one position'],
-    max_symbol_pct: ['Most in one stock', 'Held value plus a new buy stays under this share of equity.'],
+    max_symbol_pct: ['Most in one stock', 'What you hold plus a new buy stays under this share of equity.'],
     exit_method: ['Stop and target'],
-    atr_stop_mult: ['Stop distance'],
-    atr_target_mult: ['Target distance'],
+    atr_stop_mult: ['Stop distance', 'In multiples of the stock\'s typical daily range (ATR).'],
+    atr_target_mult: ['Target distance', 'In multiples of the stock\'s typical daily range (ATR).'],
     stop_loss_pct: ['Stop loss'],
     take_profit_pct: ['Take profit'],
-    symbols: ['Stocks to watch', 'AUTO picks today\'s in-play stocks; or list symbols, separated by commas.'],
+    symbols: ['Stocks to watch', 'AUTO picks today\'s most active stocks. Or list symbols, separated by commas.'],
     max_symbols: ['Most stocks per check'],
     allowed_symbols: ['Only these symbols', 'Leave empty to allow any stock.'],
     blocked_symbols: ['Never these'],
     timeframe: ['Candle size'],
-    mode: ['Start in', 'Live is chosen at start, each time, with a typed confirmation.'],
+    mode: ['Start in', 'Live is never a default: it is chosen at each start and asks for the word LIVE.'],
     interval_seconds: ['Check every'],
-    portfolio: ['Portfolio for record mode'],
+    portfolio: ['Practice portfolio'],
     nb_min_probability: ['Minimum probability'],
     nb_min_relevance: ['Minimum relevance'],
     nb_min_materiality: ['Minimum materiality'],
@@ -72,11 +72,12 @@
   };
   const CHOICES = {
     sizing_method: { confidence: 'By confidence: smallest to largest % of equity', fixed_usd: 'Fixed dollars per trade', pct_equity: 'A fixed % of equity', risk_based: 'Risk-based: a fixed % of equity at risk' },
-    exit_method: { atr: 'From volatility (ATR)', percent: 'Fixed percent' },
-    mode: { signals: 'Signals only: nothing is ordered', record: 'Record: a local portfolio', paper: 'Paper: Alpaca paper orders' },
+    exit_method: { atr: 'From how much the stock usually moves', percent: 'Fixed percent' },
+    mode: { signals: 'Signals only: nothing is ordered', record: 'Practice: a portfolio kept on this server', paper: 'Paper: Alpaca paper orders' },
     timeframe: { '1Min': '1 minute', '5Min': '5 minutes', '15Min': '15 minutes', '30Min': '30 minutes', '1Hour': '1 hour', '1Day': '1 day' },
   };
-  const UNIT = { percent: '%', fraction: '%', minutes: 'min', seconds: 's', multiplier: '× ATR', count: '', usd: '' };
+  const UNIT = { percent: '%', fraction: '%', minutes: 'minutes', seconds: 'seconds', multiplier: '× range', count: '', usd: '' };
+  const UNIT_WORD = { max_trades_per_day: 'entries', nb_max_trades_per_day: 'trades', max_open_positions: 'positions', max_symbols: 'stocks', nb_max_symbols_per_headline: 'stocks' };
   // When a field matters (others are hidden, still sent unchanged). Unknown fields always show.
   const RELEVANT = {
     min_position_pct: (d) => d.sizing_method === 'confidence',
@@ -128,7 +129,7 @@
   /* ═══ build the form from the GET answer ═══ */
   function mount(root) {
     R.root = root;
-    root.innerHTML = '<p class="muted">Loading your rules…</p>';
+    root.innerHTML = '<p class="st-loading">Loading your rules…</p>';
     window.addEventListener('beforeunload', (e) => { if (changes().length) { e.preventDefault(); e.returnValue = ''; } });
     Settings.on('settings_changed', (data) => {
       if (!R.data || (data && data.what && data.what !== 'trade_params')) return;
@@ -143,7 +144,7 @@
       setData(d);
     } catch (err) {
       if (err.redirecting) return;
-      R.root.innerHTML = `<div class="notice ${Settings.unavailable(err) ? 'notice-info' : 'notice-bad'}" role="alert">${Settings.unavailable(err) ? 'Trading rules need a newer desk server: this one does not offer them yet. The autopilot uses the server defaults.' : esc(Settings.errText(err))}</div>`;
+      R.root.innerHTML = `<div class="notice ${Settings.unavailable(err) ? 'notice-info' : 'notice-bad'}" role="alert">${Settings.unavailable(err) ? 'Trading rules need a newer DeskPilot server. Until then the autopilot uses the server defaults.' : esc(Settings.errText(err))}</div>`;
     }
   }
 
@@ -172,24 +173,25 @@
     const openAll = Settings.isWide();
     R.root.innerHTML = `
       <div class="rl-notices" data-r="notices"></div>
-      <div class="card rl-summary"><p data-r="summary"></p></div>
-      ${presets.length ? `<div class="rl-presets">
-        <div class="seg rl-seg" role="group" aria-label="Preset">${presets.map((p) => `<button type="button" class="seg-btn" data-preset="${esc(p)}" aria-pressed="false"${w ? '' : ' disabled'}>${esc(PRESET_LABEL[p] || human(p))}</button>`).join('')}</div>
-        <p class="muted rl-preset-state" data-r="preset" aria-live="polite"></p></div>` : ''}
+      <div class="card rl-presets">
+        ${presets.length ? `<p class="field-label" id="rl-pre">Start from a preset</p>
+        <div class="seg rl-seg" role="group" aria-labelledby="rl-pre">${presets.map((p) => `<button type="button" class="seg-btn" data-preset="${esc(p)}" aria-pressed="false"${w ? '' : ' disabled'}>${esc(PRESET_LABEL[p] || human(p))}</button>`).join('')}</div>` : ''}
+        <p class="rl-summary" data-r="summary"></p>
+        <p class="st-small rl-preset-state" data-r="preset" aria-live="polite"></p>
+      </div>
       <form class="rl-form" data-r="form" novalidate>
         <div class="rl-groups">${groups.map((sec, gi) => `
           <details class="card rl-group" data-sec="${esc(sec)}"${openAll || gi === 0 ? ' open' : ''}>
-            <summary class="rl-group-h"><h3 class="card-title">${esc(SECTIONS[sec] || human(sec))}</h3><span class="pill rl-group-count" data-count="${esc(sec)}" hidden></span></summary>
-            ${SECTION_NOTES[sec] ? `<p class="muted st-small rl-sec-note">${esc(SECTION_NOTES[sec])}</p>` : ''}
+            <summary class="rl-group-h"><h3 class="card-title">${esc(SECTIONS[sec] || human(sec))}</h3><span class="pill pill-info rl-group-count" data-count="${esc(sec)}" hidden></span><span class="rl-chev" aria-hidden="true">${UI.icon('chevD')}</span></summary>
+            ${SECTION_NOTES[sec] ? `<p class="st-small rl-sec-note">${esc(SECTION_NOTES[sec])}</p>` : ''}
             <div class="rl-fields">${visible.filter((k) => (bounds[k].section || 'other') === sec).map(fieldHtml).join('')}</div>
-            ${sec === 'when' ? '<p class="rl-derived muted" data-r="window"></p>' : ''}
+            ${sec === 'when' ? '<p class="rl-derived" data-r="window"></p>' : ''}
             ${sec === 'exits' ? '<p class="rl-derived" data-r="rr"></p>' : ''}
           </details>`).join('')}
         </div>
-        ${w ? `<div class="rl-reset"><button type="button" class="btn btn-ghost" data-r="reset">Reset every rule to the server defaults</button></div>
-        <div class="card rl-bar" data-r="bar">
-          <span class="rl-bar-count" data-r="count" aria-live="polite">No changes</span>
-          <span class="rl-bar-btns"><button type="button" class="btn" data-r="discard">Discard</button><button type="submit" class="btn btn-go" data-r="save">Save rules</button></span>
+        ${w ? `<div class="card rl-bar" data-r="bar">
+          <span class="rl-bar-count" data-r="count" role="status">No changes.</span>
+          <span class="rl-bar-btns"><button type="button" class="btn btn-quiet" data-r="reset">Reset to server defaults</button><button type="button" class="btn" data-r="discard" hidden>Discard</button><button type="submit" class="btn btn-go" data-r="save" hidden>Save rules</button></span>
         </div>` : ''}
         <p class="st-msg" data-r="msg" role="status"></p>
       </form>`;
@@ -207,6 +209,7 @@
     refreshDerived();
   }
 
+  // One row per rule: its name and one line of help on the left, the control on the right.
   function fieldHtml(k) {
     const b = R.data.bounds[k];
     const id = `rl-${k}`;
@@ -215,28 +218,35 @@
     const desc = `${id}-hint ${id}-err`;
     const help = helpOf(k);
     let control;
+    let kind = 'num';
     if (b.unit === 'choice') {
+      kind = 'wide';
       const choices = b.choices && b.choices.length ? b.choices : [R.draft[k]].filter((x) => x !== null && x !== undefined);
       control = `<select class="field-input" id="${id}" data-k="${esc(k)}" aria-describedby="${desc}"${dis}>${choices.map((c) => `<option value="${esc(c)}">${esc(choiceText(k, c))}</option>`).join('')}</select>`;
     } else if (b.unit === 'flag') {
-      control = `<label class="switch rl-switch" for="${id}"><input class="switch-input" type="checkbox" role="switch" id="${id}" data-k="${esc(k)}" aria-describedby="${desc}"${dis}><span class="switch-track" aria-hidden="true"></span><span>${b.locked ? 'Always on' : 'On'}</span></label>`;
+      kind = 'flag';
+      control = `<label class="switch rl-switch" for="${id}"><input class="switch-input" type="checkbox" role="switch" id="${id}" data-k="${esc(k)}" aria-describedby="${desc}"${dis}><span class="switch-track" aria-hidden="true"></span><span class="rl-switch-text">${b.locked ? 'Always on' : 'On'}</span></label>`;
     } else if (b.unit === 'symbols') {
+      kind = 'wide';
       control = `<input class="field-input" id="${id}" data-k="${esc(k)}" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${k === 'symbols' ? 'AUTO' : 'Any'}" aria-describedby="${desc}"${dis}>`;
     } else {
       const isInt = (b.step || 0) >= 1 && Number.isInteger(b.step);
-      const unit = UNIT[b.unit] || '';
+      const unit = UNIT_WORD[k] || UNIT[b.unit] || '';
       const slider = b.unit === 'fraction' && Number.isFinite(b.min) && Number.isFinite(b.max)
         ? `<input class="slider rl-slider" type="range" data-slider="${esc(k)}" min="${roundTo(b.min * 100, 1)}" max="${roundTo(b.max * 100, 1)}" step="${roundTo((b.step || 0.01) * 100, 0.01)}" aria-label="${esc(labelOf(k))}" aria-describedby="${desc}"${dis}>` : '';
-      control = `${slider}<div class="rl-input-row">${b.unit === 'usd' ? '<span class="rl-prefix" aria-hidden="true">$</span>' : ''}<input class="field-input rl-num" id="${id}" data-k="${esc(k)}" type="text" inputmode="${isInt ? 'numeric' : 'decimal'}" autocomplete="off" aria-describedby="${desc}"${dis}>${unit ? `<span class="field-unit" aria-hidden="true">${esc(unit)}</span>` : ''}</div>
+      if (slider) kind = 'range';
+      control = `${slider}<div class="rl-input-row">${b.unit === 'usd' ? '<span class="rl-prefix" aria-hidden="true">$</span>' : ''}<input class="field-input rl-num" id="${id}" data-k="${esc(k)}" type="text" inputmode="${isInt ? 'numeric' : 'decimal'}" autocomplete="off" aria-describedby="${desc}"${dis}><span class="rl-unit" aria-hidden="true">${esc(unit)}</span></div>
         ${b.nullable ? `<label class="rl-null" for="${id}-null"><input type="checkbox" id="${id}-null" data-null="${esc(k)}"${dis}> No limit</label>` : ''}`;
     }
-    const unitWord = { percent: ' (% of equity)', fraction: ' (%)', minutes: ' (minutes)', seconds: ' (seconds)', multiplier: ' (× ATR)', usd: ' (USD)' }[b.unit] || '';
-    return `<div class="field rl-field" data-field="${esc(k)}">
-      <div class="rl-label-row"><label class="field-label" for="${id}">${esc(labelOf(k))}<span class="sr-only">${esc(unitWord)}</span></label>${b.unit === 'fraction' ? `<output class="rl-val num" data-out="${esc(k)}" for="${id}"></output>` : ''}</div>
-      ${control}
-      <span class="field-hint" id="${id}-hint">${help ? `${esc(help)} ` : ''}<span data-hint="${esc(k)}"></span></span>
-      <button type="button" class="btn btn-ghost rl-default" data-default="${esc(k)}" hidden>Use server default</button>
-      <span class="field-error" id="${id}-err" role="alert"></span>
+    const unitWord = { percent: ' (percent)', fraction: ' (percent)', minutes: ' (minutes)', seconds: ' (seconds)', multiplier: ' (times the typical daily range)', usd: ' (US dollars)' }[b.unit] || '';
+    return `<div class="rl-field rl-kind-${kind}" data-field="${esc(k)}">
+      <div class="rl-text">
+        <label class="rl-label" for="${id}">${esc(labelOf(k))}<span class="sr-only">${esc(unitWord)}</span></label>
+        <p class="rl-help" id="${id}-hint">${help ? `${esc(help)} ` : ''}<span data-hint="${esc(k)}"></span></p>
+        <span class="field-error" id="${id}-err" role="alert"></span>
+        <button type="button" class="btn btn-ghost btn-sm rl-default" data-default="${esc(k)}" hidden>Use server default</button>
+      </div>
+      <div class="rl-ctl">${control}</div>
     </div>`;
   }
 
@@ -362,7 +372,7 @@
     R.presetBase = name;
     R.presetClean = true;
     refreshDerived();
-    msg(R.root.querySelector('[data-r="msg"]'), `${PRESET_LABEL[name] || human(name)} filled in. Nothing is saved until you press Save rules.`);
+    msg(R.root.querySelector('[data-r="msg"]'), `${PRESET_LABEL[name] || human(name)} filled in. Nothing is saved until you choose Save rules.`);
   }
 
   /** [[field, value]] that differ from what the server holds. */
@@ -387,22 +397,22 @@
     const sum = R.root.querySelector('[data-r="summary"]');
     if (sum) {
       const parts = [];
-      if (num('min_confidence') !== null) parts.push(`buys when confidence is at least <b>${esc(words('min_confidence', d.min_confidence))}</b>`);
-      if (num('max_trades_per_day') !== null) parts.push(d.max_trades_per_day === 0 ? 'but places <b>no orders</b> (0 trades a day)' : `up to <b>${esc(d.max_trades_per_day)} time${d.max_trades_per_day === 1 ? '' : 's'} a day</b>`);
+      if (num('min_confidence') !== null) parts.push(`act only on signals of <b>${esc(words('min_confidence', d.min_confidence))}</b> confidence or more`);
+      if (num('max_trades_per_day') !== null) parts.push(d.max_trades_per_day === 0 ? 'place <b>no orders</b> (0 entries a day)' : `open at most <b>${esc(d.max_trades_per_day)} position${d.max_trades_per_day === 1 ? '' : 's'} a day</b>`);
       const sz = has('sizing_method') ? d.sizing_method : null;
-      if (sz === 'risk_based' && num('risk_per_trade_pct') !== null) parts.push(`risking <b>${esc(fmt.pct(d.risk_per_trade_pct))}</b> of equity per trade`);
-      else if (sz === 'confidence' && num('min_position_pct') !== null && num('max_position_pct') !== null) parts.push(`putting <b>${esc(fmt.num(d.min_position_pct))} to ${esc(fmt.pct(d.max_position_pct))}</b> of equity in each trade`);
-      else if (sz === 'fixed_usd' && num('fixed_usd') !== null) parts.push(`putting <b>${esc(fmt.usd(d.fixed_usd))}</b> in each trade`);
-      else if (sz === 'pct_equity' && num('max_position_pct') !== null) parts.push(`putting <b>${esc(fmt.pct(d.max_position_pct))}</b> of equity in each trade`);
-      const end = num('flatten_minutes') !== null ? `, and closes everything <b>${esc(d.flatten_minutes)} minute${d.flatten_minutes === 1 ? '' : 's'}</b> before the bell` : '';
-      sum.innerHTML = parts.length ? `The autopilot ${parts.slice(0, -1).join(', ')}${parts.length > 1 ? ', ' : ''}${parts[parts.length - 1]}${end}.` : 'Your autopilot rules.';
+      if (sz === 'risk_based' && num('risk_per_trade_pct') !== null) parts.push(`risk <b>${esc(fmt.pct(d.risk_per_trade_pct))}</b> of your equity on each trade`);
+      else if (sz === 'confidence' && num('min_position_pct') !== null && num('max_position_pct') !== null) parts.push(`put <b>${esc(fmt.num(d.min_position_pct))} to ${esc(fmt.pct(d.max_position_pct))}</b> of your equity in each trade`);
+      else if (sz === 'fixed_usd' && num('fixed_usd') !== null) parts.push(`put <b>${esc(fmt.usd(d.fixed_usd))}</b> in each trade`);
+      else if (sz === 'pct_equity' && num('max_position_pct') !== null) parts.push(`put <b>${esc(fmt.pct(d.max_position_pct))}</b> of your equity in each trade`);
+      if (num('flatten_minutes') !== null) parts.push(`close everything <b>${esc(d.flatten_minutes)} minute${d.flatten_minutes === 1 ? '' : 's'}</b> before the bell`);
+      sum.innerHTML = parts.length ? `In plain words: ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')}, and ` : ''}${parts[parts.length - 1]}.` : 'Your autopilot rules.';
     }
     // the entry window
     const win = R.root.querySelector('[data-r="window"]');
     if (win && num('entry_start_minutes') !== null && num('entry_cutoff_minutes') !== null) {
       const t = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
       const a = 570 + d.entry_start_minutes, z = 960 - d.entry_cutoff_minutes;
-      win.textContent = a < z ? `New buys ${t(a)} to ${t(z)} ET on market days. Selling and the pre-close flatten are never blocked.` : 'No time is left for new buys: the first-buy time is after the last-buy time.';
+      win.textContent = a < z ? `New buys from ${t(a)} to ${t(z)} ET on market days. Selling is never blocked.` : 'No time is left for new buys: the first buy would come after the last one.';
       win.classList.toggle('cx-warn', a >= z);
     }
     // risk : reward
@@ -413,7 +423,7 @@
       const target = atr ? num('atr_target_mult') : num('take_profit_pct');
       if (stop && target) {
         const ratio = target / stop;
-        rr.innerHTML = `Risk : reward <b class="num">${esc(ratio.toFixed(1))}</b>${ratio < 1 ? ' · <span class="cx-warn">the target is closer than the stop, so a win earns less than a loss costs</span>' : ''}${atr ? '<br><span class="muted">The percent stop and target are used when volatility data is missing.</span>' : ''}`;
+        rr.innerHTML = `A win earns <b class="num">${esc(ratio.toFixed(1))}×</b> what a loss costs${ratio < 1 ? ' · <span class="cx-warn">the target is closer than the stop</span>' : ''}${atr ? ' · the percent stop and target are the fallback' : ''}`;
       } else rr.textContent = '';
     }
     // per-field hints, relevance, default buttons
@@ -426,10 +436,10 @@
       const hint = node.querySelector(`[data-hint="${CSS.escape(k)}"]`);
       const def = R.data.defaults ? R.data.defaults[k] : undefined;
       const bits = [];
-      if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Server default: ${words(k, def)}`);
+      if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Default ${words(k, def)}`);
       if (k in live && live[k] !== null && live[k] !== undefined) {
         const v = d[k];
-        if (typeof v !== 'symbol' && (v === null || (Number.isFinite(+v) && +live[k] < +v))) bits.push(`live ceiling ${words(k, live[k])} applies to real-money orders`);
+        if (typeof v !== 'symbol' && (v === null || (Number.isFinite(+v) && +live[k] < +v))) bits.push(`real-money orders are capped at ${words(k, live[k])}`);
       }
       if (hint) hint.textContent = bits.join(' · ');
       const out = node.querySelector(`[data-out="${CSS.escape(k)}"]`);
@@ -443,19 +453,20 @@
     for (const [k] of ch) { const s = R.data.bounds[k].section || 'other'; bySec[s] = (bySec[s] || 0) + 1; }
     R.root.querySelectorAll('[data-count]').forEach((p) => { const n = bySec[p.dataset.count] || 0; p.hidden = !n; p.textContent = `${n} changed`; });
     const count = R.root.querySelector('[data-r="count"]');
-    if (count) count.textContent = ch.length ? `${ch.length} change${ch.length === 1 ? '' : 's'}` : 'No changes';
+    const savedName = R.data.preset ? PRESET_LABEL[R.data.preset] || human(R.data.preset) : '';
+    if (count) count.textContent = ch.length ? `You have ${ch.length} change${ch.length === 1 ? '' : 's'} that ${ch.length === 1 ? 'is' : 'are'} not saved yet.` : `No changes.${savedName ? ` Saved preset: ${savedName}.` : ''}`;
     const bar = R.root.querySelector('[data-r="bar"]');
     if (bar) bar.classList.toggle('rl-bar-dirty', ch.length > 0);
     const saveBtn = R.root.querySelector('[data-r="save"]');
-    if (saveBtn) saveBtn.disabled = R.busy || !ch.length;
+    if (saveBtn) { saveBtn.disabled = R.busy || !ch.length; saveBtn.hidden = !ch.length; }
     const discard = R.root.querySelector('[data-r="discard"]');
-    if (discard) discard.disabled = R.busy || !ch.length;
+    if (discard) { discard.disabled = R.busy || !ch.length; discard.hidden = !ch.length; }
     // the preset state
     R.root.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(R.presetClean && b.dataset.preset === R.presetBase)));
     const ps = R.root.querySelector('[data-r="preset"]');
     if (ps) {
       const name = R.presetBase ? PRESET_LABEL[R.presetBase] || human(R.presetBase) : '';
-      ps.textContent = R.presetClean && name ? `Preset: ${name}${ch.length ? ' (not saved yet)' : ''}` : name ? `Custom (from ${name})` : 'Custom';
+      ps.textContent = R.presetClean && name ? '' : name ? `Your own rules, started from ${name}.` : 'Your own rules.';
     }
     renderNotices();
   }
@@ -465,9 +476,9 @@
     if (!box) return;
     const n = [];
     if (!Settings.canWrite()) n.push('<div class="notice notice-info">You have view-only access, so you cannot change trading rules.</div>');
-    if (R.data.autopilot_running) n.push('<div class="notice notice-info">Your autopilot is running. Saved rules apply from the next stock it checks; how it runs (mode, symbols, interval) applies at its next start.</div>');
-    if (R.stale) n.push('<div class="notice notice-warn" role="alert">These rules were changed in another tab. <button type="button" class="btn" data-r="reload">Reload them</button> (your unsaved changes are dropped).</div>');
-    if (R.restartNote) n.push('<div class="notice notice-info rl-restart">How it runs changed. It applies the next time the autopilot starts. <button type="button" class="btn btn-go" data-r="restart">Restart now</button></div>');
+    if (R.data.autopilot_running) n.push('<div class="notice notice-info">Your autopilot is running. Saved rules apply from the next stock it checks.</div>');
+    if (R.stale) n.push('<div class="notice notice-warn" role="alert">These rules were changed somewhere else. Reloading drops your unsaved changes. <button type="button" class="btn btn-sm" data-r="reload">Reload rules</button></div>');
+    if (R.restartNote) n.push('<div class="notice notice-info rl-restart">The new start settings apply the next time the autopilot starts. <button type="button" class="btn btn-go btn-sm" data-r="restart">Restart now</button></div>');
     box.innerHTML = n.join('');
     const rl = box.querySelector('[data-r="reload"]');
     if (rl) rl.addEventListener('click', load);

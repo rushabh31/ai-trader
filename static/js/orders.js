@@ -1,8 +1,11 @@
 /**
- * Portfolio (/portfolio): "What do I hold, what is working, what happened?" (docs/design/v5.md 5.3).
- * Positions (with stop, target and the agent that opened them), open orders (Cancel) and history,
- * for the Alpaca account or a local portfolio. "Close position" opens the order ticket with a
- * sell prefilled; it never sends by itself. Owner: workstream D.
+ * Portfolio (/portfolio): "What do I hold, what is working, what happened?"
+ * A summary strip, then Positions (stop, target and who opened them), Open orders and History as
+ * full-width tables, for the Alpaca account or a local portfolio. Spec: design canvas Portfolio.
+ *
+ * "Close…" and "Cancel…" are quiet buttons that only open a confirmation sheet. The sheet states
+ * the order that would be sent, the estimated result and the open orders that go with it; the
+ * solid red button exists only there. LIVE keeps the typed confirmation.
  */
 (() => {
   'use strict';
@@ -12,24 +15,74 @@
   const OPEN = new Set(['new', 'accepted', 'pending_new', 'partially_filled', 'held', 'accepted_for_bidding', 'pending_replace', 'pending_cancel']);
   const TABS = ['positions', 'open', 'history'];
   const VIEW_ONLY = 'View-only access: ask an admin for the trader role to trade.';
-  const ORIGIN = { bot: 'News bot', autopilot: 'Autopilot', desk: 'You', other: 'Other' };
-  const S = { user: null, config: null, source: 'alpaca', tab: 'positions', account: null, lots: null, portfolio: null, portfolios: [], quotes: {} };
+  const ORIGIN = { bot: 'newsbot', autopilot: 'autopilot', desk: 'desk' };
+  const SOURCE = { autopilot: 'autopilot', desk: 'desk', manual: 'desk', simulation: 'simulation' };
+  const PAGE = 25;
+  const S = {
+    user: null, config: null, source: 'alpaca', tab: 'positions', account: null, lots: null, portfolio: null, portfolios: [],
+    quotes: {}, booked: null, flash: null, shown: PAGE, loaded: false,
+  };
 
   const isViewer = () => S.user?.role === 'viewer';
   const brokerMode = () => !!S.config?.alpaca_configured && !S.config?.demo_mode;
   const live = () => UI.isLive(S.config);
-  const dirClass = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
-  const arrow = (v) => (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '');
+  const onBroker = () => S.source === 'alpaca';
   const later = (fn, ms) => { let t = null; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
-  const empty = (title, body) => `<div class="card empty"><p class="empty-title">${esc(title)}</p><p class="empty-body">${esc(body)}</p></div>`;
-  const sideLabel = (s) => `<span class="orders-side orders-side-${s === 'sell' ? 'sell' : 'buy'}">${s === 'sell' ? 'Sell' : 'Buy'}</span>`;
-  const statusPill = (st) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const locked = () => (isViewer() ? ` disabled title="${esc(VIEW_ONLY)}"` : '');
+  const shares = (n) => `${n.toLocaleString('en-US')} share${n === 1 ? '' : 's'}`;
+  const qtyText = (v) => { const n = fmt.num(v); return n === null ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: 6 }); };
+  const listText = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+  const dash = '<span class="pf-quiet">—</span>';
+
+  /* ═══ Small renderers ═══ */
+  const etDay = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'short', day: 'numeric' });
+  /** "Today 10:42" or "Dec 7 15:12", in Eastern time. */
+  function whenEt(iso) {
+    const t = Date.parse(iso || '');
+    if (!Number.isFinite(t)) return '—';
+    const day = etDay(t), today = etDay(API.now());
+    const label = day === today ? 'Today' : day.slice(-4) === today.slice(-4) ? day.replace(/,? \d{4}$/, '') : day;
+    return `${label} ${fmt.etTime(t)}`;
+  }
+  function by(agent) {
+    if (!agent) return dash;
+    const known = Object.prototype.hasOwnProperty.call(UI.AGENTS, agent);
+    const glyph = window.Theme && Theme.glyph ? (known ? Theme.glyph(agent, 'xs') : Theme.neutralGlyph('xs')) : '';
+    return `<span class="pf-by">${glyph}${esc(agent === 'several' ? 'Several agents' : UI.agentName(agent))}</span>`;
+  }
+  const sideChip = (side) => UI.signalChip(side === 'sell' ? 'sell' : 'buy', '', { placed: true });
+  function statusPill(st) {
     const s = String(st || '').toLowerCase();
     const kind = s === 'filled' ? 'pill-ok' : ['canceled', 'cancelled', 'expired', 'rejected'].includes(s) ? 'pill-bad' : OPEN.has(s) ? 'pill-warn' : '';
-    return `<span class="pill ${kind}">${esc(s.replace(/_/g, ' ') || '—')}</span>`;
-  };
+    const text = s.replace(/_/g, ' ').replace('canceled', 'cancelled') || '—';
+    return `<span class="pill ${kind}">${esc(text.charAt(0).toUpperCase() + text.slice(1))}</span>`;
+  }
+  function money(v, pct) {
+    const n = fmt.num(v);
+    if (n === null) return dash;
+    const p = fmt.num(pct);
+    return UI.delta(n, `${fmt.money(n, true)}${p === null ? '' : ` (${fmt.pct(p)})`}`);
+  }
+  /**
+   * One table. cols: [{label, cls?, sr?}] (sr: the heading is for screen readers only);
+   * rows: [[cell html, ...]]. On a phone the CSS stacks each row as a card and shows data-label
+   * before each cell, so the explicit roles keep the table semantics there.
+   */
+  function table(kind, cols, rows) {
+    const head = cols.map((c) => `<th scope="col" role="columnheader"${c.cls ? ` class="${c.cls}"` : ''}>${c.sr ? `<span class="sr-only">${esc(c.label)}</span>` : esc(c.label)}</th>`).join('');
+    const body = rows.map((r) => `<tr role="row">${r.map((cell, i) => `<td role="cell" data-label="${esc(cols[i].label)}"${cols[i].cls ? ` class="${cols[i].cls}"` : ''}>${cell}</td>`).join('')}</tr>`).join('');
+    return `<div class="table-wrap pf-wrap"><table class="table pf-table pf-table-${kind}" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${body}</tbody></table></div>`;
+  }
+  /** Repaint a region without losing keyboard focus on one of its buttons. */
+  function swap(node, html) {
+    const key = node.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    node.innerHTML = html;
+    if (key) node.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
 
-  /* ═══ Source and tabs ═══ */
+  /* ═══ Source and section switch ═══ */
+  function accountWord() { return live() ? 'LIVE' : 'paper'; }
   function sourceLabel(src) { return src === 'alpaca' ? (live() ? 'Alpaca LIVE account' : 'Alpaca paper account') : `Portfolio · ${src}`; }
   function paintSources() {
     const opts = [...(brokerMode() ? ['alpaca'] : []), ...S.portfolios];
@@ -42,51 +95,46 @@
     S.source = src;
     UI.store.set('adt_desk_pos', src);
     S.portfolio = null;
+    S.flash = null;
+    S.shown = PAGE;
     paintSources();
     refresh();
   }
-  function setTab(tab, focus = false) {
+  function setTab(tab) {
     S.tab = TABS.includes(tab) ? tab : 'positions';
-    for (const t of TABS) {
-      const b = $(`tab-${t}`);
-      const on = t === S.tab;
-      b.setAttribute('aria-selected', String(on));
-      b.tabIndex = on ? 0 : -1;
-      $(`panel-${t}`).hidden = !on;
-    }
-    if (focus) $(`tab-${S.tab}`).focus();
-    if (location.hash.slice(1) !== S.tab) history.replaceState(null, '', `${location.pathname}${location.search}#${S.tab}`);
+    $('pf-root').dataset.tab = S.tab;
+    $('tabs').querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === S.tab)));
   }
-  document.querySelector('.orders-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
-  document.querySelector('.orders-tabs').addEventListener('keydown', (e) => {
-    const i = TABS.indexOf(S.tab);
-    const next = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i - 1 + TABS.length) % TABS.length : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : -1;
-    if (next < 0) return;
-    e.preventDefault();
-    setTab(TABS[next], true);
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (!b) return;
+    setTab(b.dataset.tab);
+    history.replaceState(null, '', `${location.pathname}${location.search}#${S.tab}`);
   });
   $('src').addEventListener('change', (e) => setSource(e.target.value));
 
   /* ═══ Data ═══ */
   async function refresh() {
     const note = $('note');
-    note.hidden = true;
+    let problem = null;
     try {
-      if (S.source === 'alpaca') {
-        const [acct, pos] = await Promise.all([API.getDeskAccount(), API.getPositions().catch(() => null)]);
+      if (onBroker()) {
+        const [acct, pos, pnl] = await Promise.all([API.getDeskAccount(), API.getPositions().catch(() => null), API.getPnl(1).catch(() => null)]);
         S.account = acct;
         S.lots = pos && pos.connected ? pos.positions : null;
-        if (!acct.connected) { note.hidden = false; note.className = 'notice notice-warn orders-note'; note.textContent = acct.message || 'The broker account is not available right now.'; }
+        S.booked = fmt.num(pnl?.total?.booked);
+        if (!acct.connected) problem = { kind: 'warn', text: acct.message || 'The broker account is not available right now.' };
       } else {
         S.portfolio = await API.getPortfolio(S.source);
       }
     } catch (err) {
       if (err.redirecting) return;
-      if (err.status === 404 && S.source !== 'alpaca') { UI.toast(`The portfolio ${S.source} no longer exists.`, { kind: 'warn' }); await loadPortfolios(); setSource(brokerMode() ? 'alpaca' : S.portfolios[0] || 'default'); return; }
-      note.hidden = false;
-      note.className = 'notice notice-bad orders-note';
-      note.textContent = err.network ? "Can't reach the server. This page tries again by itself." : `Could not load (${err.message}).`;
+      if (err.status === 404 && !onBroker()) { UI.toast(`The portfolio ${S.source} no longer exists.`, { kind: 'warn' }); await loadPortfolios(); setSource(brokerMode() ? 'alpaca' : S.portfolios[0] || 'default'); return; }
+      problem = { kind: 'bad', text: err.network ? "Can't reach the server. This page tries again by itself." : `Could not load (${err.message}).` };
     }
+    note.hidden = !problem;
+    if (problem) { note.className = `notice notice-${problem.kind} pf-note`; note.textContent = problem.text; }
+    S.loaded = true;
     paint();
   }
   const refreshSoon = later(refresh, 1000);
@@ -94,9 +142,9 @@
     try { S.portfolios = (await API.getPortfolios()).map((p) => p.name); } catch (err) { if (err.redirecting) throw err; }
   }
 
-  /* ═══ Rendering ═══ */
+  /* ═══ Model ═══ */
   function positions() {
-    if (S.source === 'alpaca') {
+    if (onBroker()) {
       const snap = S.account?.connected ? S.account.positions || [] : [];
       const lots = new Map((S.lots || []).map((p) => [p.symbol, p]));
       return snap.map((p) => ({ ...p, lots: lots.get(p.symbol)?.lots || [], unattributed_qty: lots.get(p.symbol)?.unattributed_qty || 0 }));
@@ -105,112 +153,343 @@
     return (S.portfolio?.positions || []).map((p) => {
       const buys = fills.filter((f) => f.symbol === p.symbol && f.side === 'buy');
       const src = buys.length ? buys[buys.length - 1].source : null;
-      return { ...p, agent: src === 'autopilot' ? 'Autopilot' : src === 'desk' || src === 'manual' ? 'You' : src === 'simulation' ? 'Simulation' : '' };
+      return { ...p, agent: SOURCE[src] || '' };
     });
   }
   function who(p) {
     if (p.agent !== undefined) return p.agent;
     const agents = [...new Set((p.lots || []).map((l) => l.agent))];
     if (!agents.length) return '';
-    return agents.length === 1 && !(p.unattributed_qty > 0) ? UI.agentName(agents[0]) : 'Several agents';
+    return agents.length === 1 && !(p.unattributed_qty > 0) ? agents[0] : 'several';
   }
-  function levels(p) {
+  /** Live figures for one position: the streamed last price when there is one. */
+  function figures(p) {
+    const qty = fmt.num(p.qty) || 0, entry = fmt.num(p.avg_entry_price);
+    const q = fmt.num(S.quotes[p.symbol]?.last);
+    const last = q ?? fmt.num(p.current_price);
+    const fresh = q !== null && entry !== null;
+    return {
+      qty, entry, last,
+      value: last === null ? fmt.num(p.market_value) : last * qty,
+      upl: fresh ? (last - entry) * qty : fmt.num(p.unrealized_pl),
+      pct: fresh && entry ? (last / entry - 1) * 100 * Math.sign(qty || 1) : fmt.num(p.unrealized_plpc),
+    };
+  }
+  /** The one stop and target every lot shares, or null when lots differ or have none. */
+  function sharedLevels(p) {
     const lots = (p.lots || []).filter((l) => l.stop || l.take_profit);
-    if (!lots.length) return 'No stop or target';
-    if (lots.length === 1 || lots.every((l) => l.stop === lots[0].stop && l.take_profit === lots[0].take_profit)) {
-      const l = lots[0];
-      return [l.stop ? `Stop ${fmt.px(l.stop)}` : '', l.take_profit ? `Target ${fmt.px(l.take_profit)}` : ''].filter(Boolean).join(' → ');
-    }
-    return lots.map((l) => `${+l.qty} by ${UI.agentName(l.agent)}: stop ${fmt.px(l.stop)} → target ${fmt.px(l.take_profit)}`).join(' · ');
+    if (!lots.length) return null;
+    if (!lots.every((l) => l.stop === lots[0].stop && l.take_profit === lots[0].take_profit)) return null;
+    return { stop: fmt.num(lots[0].stop), target: fmt.num(lots[0].take_profit) };
   }
+  function levelsCell(p, f) {
+    const lots = (p.lots || []).filter((l) => l.stop || l.take_profit);
+    if (!lots.length) return '<span class="pf-quiet">None set</span>';
+    const lv = sharedLevels(p);
+    if (!lv) return `<span class="pf-levels-text">${esc(lots.map((l) => `${qtyText(l.qty)}: ${fmt.px(l.stop)} → ${fmt.px(l.take_profit)}`).join(' · '))}</span>`;
+    if (lv.stop === null || lv.target === null || !(lv.target > lv.stop)) {
+      return `<span class="pf-levels">${lv.stop !== null ? `Stop ${esc(fmt.px(lv.stop))}` : ''}${lv.target !== null ? `Target ${esc(fmt.px(lv.target))}` : ''}</span>`;
+    }
+    const at = (v) => Math.max(0, Math.min(100, ((v - lv.stop) / (lv.target - lv.stop)) * 100)).toFixed(1);
+    const dir = f.last !== null && f.entry !== null ? (f.last >= f.entry ? 'up' : 'down') : '';
+    return `<span class="pf-levels"><span><span class="sr-only">Stop </span>${esc(fmt.px(lv.stop))}</span>`
+      + `<span class="pf-range" aria-hidden="true">${f.entry !== null ? `<i class="pf-range-entry" data-at="${at(f.entry)}"></i>` : ''}${f.last !== null ? `<i class="pf-range-now ${dir}" data-at="${at(f.last)}"></i>` : ''}</span>`
+      + `<span><span class="sr-only">target </span>${esc(fmt.px(lv.target))}</span></span>`;
+  }
+  /** CSP forbids style attributes in markup, so the range marks are placed through the CSSOM. */
+  function placeMarks(root) { root.querySelectorAll('[data-at]').forEach((n) => { n.style.left = `${n.dataset.at}%`; }); }
+
+  const openOrders = () => (onBroker() ? (S.account?.orders || []).filter((o) => OPEN.has(String(o.status))) : []);
+  /** The stop price of a stop order: the account snapshot has no stop price, the position lots do. */
+  function stopPrice(o) {
+    const lots = ((S.lots || []).find((p) => p.symbol === o.symbol)?.lots || []).filter((l) => l.stop);
+    const same = lots.filter((l) => fmt.num(l.qty) === fmt.num(o.qty));
+    const pick = same.length ? same : lots;
+    return pick.length && pick.every((l) => l.stop === pick[0].stop) ? fmt.num(pick[0].stop) : null;
+  }
+  function orderKind(o) {
+    const type = String(o.type || 'market').toLowerCase(), sell = o.side === 'sell';
+    if (type.startsWith('stop')) return { word: 'Stop', hint: sell ? 'sell if it falls to' : 'buy if it rises to', price: stopPrice(o) ?? (type === 'stop_limit' ? fmt.num(o.limit_price) : null), stop: true };
+    if (type === 'limit') return { word: 'Limit', hint: sell ? 'sell if it rises to' : 'buy if it falls to', price: fmt.num(o.limit_price) };
+    if (type === 'trailing_stop') return { word: 'Trailing stop', hint: 'follows the price', price: null, stop: true };
+    return { word: type === 'market' ? 'Market' : type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), hint: 'at the next price', price: null };
+  }
+  /** "stop at 350.31", "target at 364.99", "limit buy at 120.00": how a sheet names an order. */
+  function orderName(o) {
+    const k = orderKind(o);
+    const word = k.stop ? 'stop' : k.word === 'Limit' && o.side === 'sell' ? 'target' : `${k.word.toLowerCase()} ${o.side}`;
+    return k.price === null ? `${word} order` : `${word} at ${fmt.px(k.price)}`;
+  }
+
+  /* ═══ Rendering ═══ */
+  const stat = (label, html) => `<div class="pf-stat"><span class="pf-stat-l">${esc(label)}</span>${html}</div>`;
+  const figure = (v) => `<span class="pf-stat-v">${esc(fmt.money(v))}</span>`;
+  function paintSummary() {
+    const list = positions();
+    const open = list.length ? list.reduce((sum, p) => sum + (figures(p).upl || 0), 0) : 0;
+    let html;
+    if (onBroker()) {
+      const a = S.account?.connected ? S.account.account || {} : {};
+      html = stat('Equity', figure(a.equity)) + stat('Today', money(a.day_pl, a.day_pl_pct))
+        + stat('Open P&L', S.account?.connected ? money(open) : dash)
+        + stat('Booked, last 24 hours', money(S.booked)) + stat('Buying power', figure(a.buying_power));
+    } else {
+      const p = S.portfolio || {};
+      html = stat('Equity', figure(p.equity)) + stat('Cash', figure(p.cash))
+        + stat('Open P&L', S.portfolio ? money(open) : dash)
+        + stat('Booked, all time', money(p.realized_pl))
+        + stat('Total return', fmt.num(p.total_return_pct) === null ? dash : UI.delta(p.total_return_pct, fmt.pct(p.total_return_pct)));
+    }
+    $('sum').innerHTML = html;
+  }
+
+  function flashHtml() {
+    if (!S.flash) return '';
+    return `<div class="notice notice-ok pf-flash" role="status">${UI.icon('check')}<div><b>${esc(S.flash.title)}</b><span class="pf-flash-body">${esc(S.flash.body)}</span></div></div>`;
+  }
+  function positionRow(p) {
+    const f = figures(p), sym = esc(p.symbol);
+    return [
+      `<b class="pf-sym">${sym}</b>`,
+      esc(qtyText(p.qty)),
+      esc(fmt.px(f.entry)),
+      `<span data-f="last">${esc(fmt.px(f.last))}</span>`,
+      `<span data-f="value">${esc(fmt.money(f.value))}</span>`,
+      `<span data-f="upl">${money(f.upl, f.pct)}</span>`,
+      `<span data-f="levels">${levelsCell(p, f)}</span>`,
+      by(who(p)),
+      `<span class="pf-acts"><a class="btn btn-sm" href="/trade/${encodeURIComponent(p.symbol)}" data-key="chart-${sym}">${UI.icon('chart', 'icon-md')}Chart<span class="sr-only"> ${sym}</span></a>`
+        + `<button type="button" class="btn btn-stop btn-sm" data-close="${sym}" data-key="close-${sym}"${locked()}>Close…<span class="sr-only"> ${sym} position</span></button></span>`,
+    ];
+  }
+  const POS_COLS = [
+    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Qty', cls: 'r' }, { label: 'Entry', cls: 'r' }, { label: 'Last', cls: 'r' }, { label: 'Value', cls: 'r' },
+    { label: 'Open P&L', cls: 'r' }, { label: 'Stop → target' }, { label: 'Opened by' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
+  ];
   function paintPositions() {
     const list = positions();
-    const grid = $('pos-grid');
-    if (!list.length) { grid.innerHTML = `<div class="col-12">${empty('No open positions', S.source === 'alpaca' ? 'Buy from the Chart page, or let the autopilot trade.' : 'Trades recorded in this portfolio show up here.')}</div>`; return; }
-    grid.innerHTML = list.map((p) => {
-      const q = S.quotes[p.symbol];
-      const now = q ? q.last : p.current_price;
-      const upl = fmt.num(p.unrealized_pl);
-      const w = who(p);
-      return `<section class="card col-6 orders-pos" aria-labelledby="pos-${esc(p.symbol)}">
-        <div class="row between orders-pos-h">
-          <div class="grow"><h2 class="card-title" id="pos-${esc(p.symbol)}">${esc(p.symbol)} <span class="list-row-meta">${esc(+p.qty)} share${+p.qty === 1 ? '' : 's'}${w ? ` · ${esc(w)}` : ''}</span></h2>
-            <p class="list-row-meta num">Entry ${esc(fmt.px(p.avg_entry_price))} · now ${esc(fmt.px(now))}</p></div>
-          <b class="num orders-pnl ${dirClass(upl)}">${upl === null ? '—' : `${arrow(upl)}${esc(fmt.money(upl, true))}`}<span class="sr-only"> unrealised</span></b>
-        </div>
-        <p class="list-row-meta num orders-levels">${esc(levels(p))}</p>
-        <div class="orders-actions">
-          <a class="btn" href="/trade/${encodeURIComponent(p.symbol)}">Chart<span class="sr-only"> ${esc(p.symbol)}</span></a>
-          <button type="button" class="btn btn-sell" data-close="${esc(p.symbol)}" data-qty="${esc(Math.abs(+p.qty))}"${isViewer() ? ` disabled title="${esc(VIEW_ONLY)}"` : ''}>Close position<span class="sr-only"> ${esc(p.symbol)}</span></button>
-        </div>
-      </section>`;
-    }).join('');
-  }
-  function orderAgent(o) { return ORIGIN[o.origin] || ''; }
-  function orderRows(list, withCancel) {
-    const cards = list.map((o) => `<li class="card orders-card">
-        <div class="row between"><div><b class="list-row-title">${esc(o.symbol)}</b> ${sideLabel(o.side)} <span class="list-row-meta">${o.submitted_at ? esc(fmt.etHm(o.submitted_at)) : ''}${orderAgent(o) ? ` · ${esc(orderAgent(o))}` : ''}</span></div>${statusPill(o.status)}</div>
-        <p class="list-row-meta num">${esc(fmt.num(o.filled_qty) || 0)} of ${esc(fmt.num(o.qty) ?? '—')} filled${o.filled_avg_price ? ` at ${esc(fmt.px(o.filled_avg_price))}` : o.limit_price ? ` · limit ${esc(fmt.px(o.limit_price))}` : ''} · ${esc(String(o.type || 'market').replace(/_/g, ' '))}</p>
-        ${withCancel ? `<button type="button" class="btn btn-stop btn-block" data-cancel="${esc(o.id)}"${isViewer() ? ` disabled title="${esc(VIEW_ONLY)}"` : ''}>Cancel order<span class="sr-only"> ${esc(o.side)} ${esc(o.qty)} ${esc(o.symbol)}</span></button>` : ''}
-      </li>`).join('');
-    const rows = list.map((o) => `<tr>
-        <td>${o.submitted_at ? esc(fmt.etHm(o.submitted_at)) : '—'}</td><td class="strong">${esc(o.symbol)}</td><td>${sideLabel(o.side)}</td>
-        <td class="r">${esc(fmt.num(o.qty) ?? '—')}</td><td class="r">${esc(fmt.num(o.filled_qty) ?? 0)}</td>
-        <td class="r">${esc(fmt.px(o.filled_avg_price ?? o.limit_price))}</td><td>${statusPill(o.status)}</td><td>${esc(orderAgent(o))}</td>
-        ${withCancel ? `<td class="r"><button type="button" class="btn btn-stop btn-sm" data-cancel="${esc(o.id)}"${isViewer() ? ` disabled title="${esc(VIEW_ONLY)}"` : ''}>Cancel<span class="sr-only"> ${esc(o.side)} ${esc(o.qty)} ${esc(o.symbol)}</span></button></td>` : ''}
-      </tr>`).join('');
-    return `<ul class="list orders-cards m-only">${cards}</ul>
-      <div class="card orders-table d-only"><div class="table-wrap"><table class="table">
-        <thead><tr><th scope="col">Time (ET)</th><th scope="col">Symbol</th><th scope="col">Side</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Filled</th><th scope="col" class="r">Price</th><th scope="col">Status</th><th scope="col">By</th>${withCancel ? '<th scope="col" class="r"><span class="sr-only">Actions</span></th>' : ''}</tr></thead>
-        <tbody>${rows}</tbody></table></div></div>`;
-  }
-  function paintOpen() {
-    const panel = $('panel-open');
-    if (S.source !== 'alpaca') { panel.innerHTML = empty('Nothing waits here', 'Local portfolios fill at the last price at once, so they never have open orders.'); return; }
-    const list = (S.account?.orders || []).filter((o) => OPEN.has(String(o.status)));
-    panel.innerHTML = list.length ? orderRows(list, true) : empty('No open orders', 'Orders that are still working show up here, with a Cancel button.');
-  }
-  function paintHistory() {
-    const panel = $('panel-history');
-    if (S.source !== 'alpaca') {
-      const fills = (S.portfolio?.fills || []).slice().reverse();
-      if (!fills.length) { panel.innerHTML = empty('No trades yet', 'Every trade recorded in this portfolio shows up here.'); return; }
-      const src = (f) => (f.source === 'autopilot' ? 'Autopilot' : f.source === 'desk' || f.source === 'manual' ? 'You' : f.source === 'simulation' ? 'Simulation' : f.source || '');
-      const pl = (f) => (fmt.num(f.realized_pl) === null ? '' : `<span class="${dirClass(f.realized_pl)}">${arrow(f.realized_pl)}${esc(fmt.money(f.realized_pl, true))}</span>`);
-      panel.innerHTML = `<ul class="list orders-cards m-only">${fills.map((f) => `<li class="card orders-card"><div class="row between"><div><b class="list-row-title">${esc(f.symbol)}</b> ${sideLabel(f.side)} <span class="list-row-meta">${esc(fmt.when(f.ts))}${src(f) ? ` · ${esc(src(f))}` : ''}</span></div>${pl(f)}</div>
-          <p class="list-row-meta num">${esc(+f.qty)} at ${esc(fmt.px(f.price))}</p></li>`).join('')}</ul>
-        <div class="card orders-table d-only"><div class="table-wrap"><table class="table"><thead><tr><th scope="col">When</th><th scope="col">Symbol</th><th scope="col">Side</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Price</th><th scope="col" class="r">Realised P&amp;L</th><th scope="col">By</th></tr></thead>
-        <tbody>${fills.map((f) => `<tr><td>${esc(fmt.when(f.ts))}</td><td class="strong">${esc(f.symbol)}</td><td>${sideLabel(f.side)}</td><td class="r">${esc(+f.qty)}</td><td class="r">${esc(fmt.px(f.price))}</td><td class="r">${pl(f) || '—'}</td><td>${esc(src(f))}</td></tr>`).join('')}</tbody></table></div></div>`;
+    const count = $('pos-count');
+    count.hidden = !S.loaded;
+    count.textContent = `${list.length} open`;
+    $('tabn-positions').textContent = S.loaded ? String(list.length) : '';
+    const body = $('pos-body');
+    if (!list.length) {
+      const text = onBroker() ? 'When you or an agent buys a stock, it shows up here with its stop and target.' : 'Trades recorded in this portfolio show up here.';
+      swap(body, `${flashHtml()}<div class="pf-empty">${UI.empty({ icon: 'portfolio', title: 'No open positions', body: text })}<a class="btn" href="/trade" data-key="go-trade">Go to Trade</a></div>`);
       return;
     }
-    const list = (S.account?.orders || []).filter((o) => !OPEN.has(String(o.status)));
-    panel.innerHTML = list.length ? `${orderRows(list, false)}<p class="muted small orders-foot">The 25 most recent orders on the broker.</p>` : empty('No orders yet', 'Filled, canceled and rejected orders show up here.');
+    swap(body, flashHtml() + table('pos', POS_COLS, list.map(positionRow)));
+    body.querySelectorAll('tbody tr').forEach((tr, i) => { tr.dataset.sym = list[i].symbol; });
+    placeMarks(body);
   }
-  function paint() { paintSources(); paintPositions(); paintOpen(); paintHistory(); UI.socket.watch('orders', positions().map((p) => p.symbol)); }
+  /** New prices change four cells of a row; the row itself, and focus inside it, stay put. */
+  function patchPositions() {
+    const list = positions();
+    const rows = [...$('pos-body').querySelectorAll('tbody tr')];
+    if (rows.length !== list.length || rows.some((tr, i) => tr.dataset.sym !== list[i].symbol)) { paintPositions(); paintSummary(); return; }
+    rows.forEach((tr, i) => {
+      const f = figures(list[i]);
+      const set = (key, html) => { const n = tr.querySelector(`[data-f="${key}"]`); if (n && n.innerHTML !== html) n.innerHTML = html; };
+      set('last', esc(fmt.px(f.last)));
+      set('value', esc(fmt.money(f.value)));
+      set('upl', money(f.upl, f.pct));
+      set('levels', levelsCell(list[i], f));
+      placeMarks(tr);
+    });
+    paintSummary();
+  }
 
-  /* ═══ Actions ═══ */
-  document.getElementById('main').addEventListener('click', async (e) => {
+  const ORD_COLS = [
+    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Side' }, { label: 'Type' }, { label: 'Qty', cls: 'r' }, { label: 'Price', cls: 'r' },
+    { label: 'Placed' }, { label: 'By' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
+  ];
+  function paintOpen() {
+    const body = $('open-body'), count = $('open-count');
+    const list = openOrders();
+    count.hidden = !S.loaded || !onBroker();
+    count.textContent = String(list.length);
+    $('tabn-open').textContent = S.loaded && onBroker() ? String(list.length) : '';
+    $('open-sub').textContent = onBroker() ? 'Waiting at the broker' : '';
+    if (!onBroker()) { swap(body, UI.empty({ icon: 'clock', title: 'Nothing waits here', body: 'Local portfolios fill at the last price at once, so they never have open orders.' })); return; }
+    if (!list.length) { swap(body, UI.empty({ icon: 'clock', title: 'No open orders', body: 'Stops, targets and orders that are still working show up here.' })); return; }
+    swap(body, table('ord', ORD_COLS, list.map((o) => {
+      const k = orderKind(o), filled = fmt.num(o.filled_qty) || 0, id = esc(o.id);
+      return [
+        `<b class="pf-sym">${esc(o.symbol)}</b>`,
+        sideChip(o.side),
+        `<span class="pf-type">${esc(k.word)} <small>${esc(k.hint)}</small></span>`,
+        esc(filled > 0 ? `${qtyText(filled)} of ${qtyText(o.qty)} filled` : qtyText(o.qty)),
+        k.price === null ? dash : esc(fmt.px(k.price)),
+        esc(whenEt(o.submitted_at)),
+        by(ORIGIN[o.origin] || (o.origin ? 'other' : '')),
+        `<span class="pf-acts"><button type="button" class="btn btn-stop btn-sm" data-cancel="${id}" data-key="cancel-${id}"${locked()}>Cancel…<span class="sr-only"> ${esc(orderName(o))} for ${esc(o.symbol)}</span></button></span>`,
+      ];
+    })));
+  }
+
+  const HIS_COLS = [
+    { label: 'When', cls: 'pf-c-when' }, { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Side' }, { label: 'Qty', cls: 'r' }, { label: 'Price', cls: 'r' }, { label: 'Result' }, { label: 'By' },
+  ];
+  function paintHistory() {
+    const body = $('hist-body');
+    let rows, note = '';
+    if (onBroker()) {
+      const list = (S.account?.orders || []).filter((o) => !OPEN.has(String(o.status)));
+      $('hist-sub').textContent = 'Finished orders, newest first · times in ET';
+      if (!list.length) { swap(body, UI.empty({ icon: 'clock', title: 'No orders yet', body: 'Filled, cancelled and rejected orders show up here.' })); return; }
+      rows = list.map((o) => {
+        const filled = fmt.num(o.filled_qty) || 0, qty = fmt.num(o.qty);
+        return [
+          esc(whenEt(o.submitted_at)), `<b class="pf-sym">${esc(o.symbol)}</b>`, sideChip(o.side),
+          esc(filled > 0 && qty !== null && filled < qty ? `${qtyText(filled)} of ${qtyText(qty)}` : qtyText(filled > 0 ? filled : qty)),
+          o.filled_avg_price ? esc(fmt.px(o.filled_avg_price)) : dash,
+          statusPill(o.status), by(ORIGIN[o.origin] || (o.origin ? 'other' : '')),
+        ];
+      });
+      note = 'The 25 most recent orders at the broker.';
+    } else {
+      const fills = (S.portfolio?.fills || []).slice().reverse();
+      $('hist-sub').textContent = 'Recorded trades, newest first · times in ET';
+      if (!fills.length) { swap(body, UI.empty({ icon: 'clock', title: 'No trades yet', body: 'Every trade recorded in this portfolio shows up here.' })); return; }
+      rows = fills.map((f) => [
+        esc(whenEt(f.ts)), `<b class="pf-sym">${esc(f.symbol)}</b>`, sideChip(f.side), esc(qtyText(f.qty)), esc(fmt.px(f.price)),
+        f.side === 'buy' ? '<span class="pf-quiet">Opened</span>' : fmt.num(f.realized_pl) === null ? dash : money(f.realized_pl),
+        by(SOURCE[f.source] || (f.source ? 'other' : '')),
+      ]);
+    }
+    const more = rows.length > S.shown;
+    swap(body, `${table('his', HIS_COLS, rows.slice(0, S.shown))}<div class="pf-foot"><span>${esc(more ? `Showing ${S.shown} of ${rows.length}.` : note)}</span>`
+      + `${more ? '<button type="button" class="btn btn-sm" data-older data-key="older">Show older</button>' : ''}</div>`);
+  }
+  function paint() {
+    paintSources(); paintSummary(); paintPositions(); paintOpen(); paintHistory();
+    UI.socket.watch('orders', positions().map((p) => p.symbol));
+  }
+
+  /* ═══ Close a position: quiet button, then a sheet that says exactly what happens ═══ */
+  function askClose(symbol) {
+    const p = positions().find((x) => x.symbol === symbol);
+    if (!p) return;
+    const f = figures(p), broker = onBroker(), isLive = broker && live();
+    const side = f.qty < 0 ? 'buy' : 'sell', verb = side === 'sell' ? 'Sell' : 'Buy';
+    const whole = Math.floor(Math.abs(f.qty) + 1e-9), part = Math.abs(f.qty) - whole > 1e-9;
+    const exits = openOrders().filter((o) => o.symbol === symbol && o.side === side);
+    const about = f.last === null ? null : f.last * whole;
+    const result = f.last === null || f.entry === null ? null : (f.last - f.entry) * whole * Math.sign(f.qty || 1);
+    const account = !broker ? `Portfolio ${S.source} (recorded only)` : isLive ? 'Alpaca LIVE (real money)' : 'Alpaca paper (pretend money)';
+    const exitNames = exits.map(orderName);
+    const working = (p.lots || []).some((l) => l.legs_status === 'working');
+    const fact = (k, v) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
+
+    const form = document.createElement('form');
+    form.className = 'stack pf-close';
+    form.noValidate = true;
+    if (whole < 1) {
+      form.innerHTML = `<p class="muted">You hold ${esc(qtyText(Math.abs(f.qty)))} of a share. Orders from here are whole shares, so this position cannot be closed from this page.</p>
+        <div class="sheet-foot"><button type="button" class="btn" data-x data-autofocus>Keep position</button></div>`;
+    } else {
+      form.innerHTML = `<p class="muted">${esc(broker ? `This ${side === 'sell' ? 'sells' : 'buys back'} ${part ? `${shares(whole)}` : `all ${shares(whole)}`} now, at the market price. It cannot be undone.`
+        : `This records a ${side} of ${part ? shares(whole) : `all ${shares(whole)}`} at the last price. It cannot be undone.`)}${part ? esc(` The remaining ${qtyText(Math.abs(f.qty) - whole)} of a share stays.`) : ''}</p>
+        <dl class="confirm-facts">
+          ${fact('Order', esc(`${verb} ${whole.toLocaleString('en-US')} ${symbol} ${broker ? 'at market' : 'at the last price'}`))}
+          ${fact('About', about === null ? 'Unknown until it fills' : `<span class="num">${esc(fmt.money(about))}</span>`)}
+          ${fact('Estimated result', result === null ? 'Unknown until it fills' : money(result, f.pct))}
+          ${broker ? fact('Also cancels', esc(exitNames.length ? listText(exitNames).replace(/^./, (c) => c.toUpperCase()) : 'No open orders')) : ''}
+          ${fact('Account', esc(account))}
+        </dl>
+        ${broker && !exits.length && working ? '<p class="notice pf-close-warn">This position has a stop or target that is not in the recent orders list. If the broker refuses the sale, cancel it under Open orders first.</p>' : ''}
+        ${isLive ? `<div class="notice notice-warn"><p><b>REAL MONEY.</b> This order goes to your LIVE Alpaca account.</p></div>
+          <div class="field"><label class="field-label" for="pf-live">Type LIVE to send it</label>
+          <input class="field-input" id="pf-live" autocomplete="off" autocapitalize="characters" spellcheck="false" data-autofocus aria-describedby="pf-close-err"></div>` : ''}
+        <p class="field-error" id="pf-close-err" role="alert"></p>
+        <div class="sheet-foot">
+          <button type="button" class="btn" data-x${isLive ? '' : ' data-autofocus'}>Keep position</button>
+          <button type="submit" class="btn btn-danger"${isLive ? ' disabled' : ''}>${isLive ? 'Close LIVE position' : 'Close position'}</button>
+        </div>`;
+    }
+    const sh = UI.sheet({ title: `Close your ${symbol} position?`, body: form, danger: true });
+    form.querySelector('[data-x]').addEventListener('click', () => sh.close());
+    if (whole < 1) return;
+    const err = form.querySelector('#pf-close-err'), go = form.querySelector('[type=submit]'), liveIn = form.querySelector('#pf-live');
+    const typed = () => !isLive || liveIn.value.trim().toUpperCase() === 'LIVE';
+    if (liveIn) liveIn.addEventListener('input', () => { go.disabled = !typed(); });
+    let busy = false;
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (busy) return;
+      if (!typed()) { err.textContent = 'Type LIVE to send a real-money order.'; return; }
+      busy = true;
+      const label = go.textContent;
+      go.disabled = true; go.textContent = 'Closing…';
+      err.textContent = '';
+      let cancelled = 0;
+      try {
+        // The exit orders hold the shares, so they go first; a pair's second leg may already be gone.
+        const done = await Promise.allSettled(exits.map((o) => API.cancelOrder(o.id)));
+        if (done.some((d) => d.status === 'rejected' && d.reason?.redirecting)) return;
+        cancelled = done.filter((d) => d.status === 'fulfilled').length;
+        let res = null;
+        for (let i = 0; i < 8; i += 1) { // the broker releases the held shares a moment after the cancel
+          res = await API.submitPaperOrder(symbol, side, whole, S.source, isLive);
+          if (res?.submitted || !cancelled) break;
+          await sleep(700);
+        }
+        if (!res || !res.submitted) {
+          err.textContent = `${res?.skipped_reason || 'The order was not sent.'}${cancelled ? ` The ${listText(exitNames)} ${exitNames.length === 1 ? 'was' : 'were'} cancelled first, so this position now has no automatic exit.` : ''}`;
+          go.disabled = !typed(); go.textContent = label;
+          refreshSoon();
+          return;
+        }
+        S.flash = res.fill
+          ? { title: `${verb} of ${whole} ${symbol} recorded at ${fmt.px(res.fill.price)}`, body: 'It appears in History.' }
+          : { title: `${verb} order sent for ${whole} ${symbol}`, body: `${cancelled ? `Its ${listText(exitNames)} ${exitNames.length === 1 ? 'was' : 'were'} cancelled. ` : ''}The fill appears in History.` };
+        sh.close();
+        paintPositions();
+        refresh();
+        refreshSoon();
+      } catch (e2) {
+        if (e2.redirecting) return;
+        err.textContent = `${e2.network ? 'Lost the connection to the server, so this order may or may not have been sent. Check the tables before sending it again.' : e2.message || 'The order was refused.'}${cancelled ? ' Its exit orders were already cancelled.' : ''}`;
+        go.disabled = !typed(); go.textContent = label;
+        refreshSoon();
+      } finally { busy = false; }
+    });
+  }
+
+  async function askCancel(id, btn) {
+    const o = (S.account?.orders || []).find((x) => String(x.id) === id);
+    const name = o ? orderName(o) : 'order';
+    const k = o ? orderKind(o) : {};
+    const held = o && positions().some((p) => p.symbol === o.symbol);
+    let text = o ? `The ${name} for ${o.symbol} would be removed.` : 'This order would be removed.';
+    if (o && held && k.stop) text += ` Your ${o.symbol} position would have no automatic exit if the price falls.`;
+    else if (o && held && o.side === 'sell' && k.word === 'Limit') text += ` Your ${o.symbol} position would not take profit automatically.`;
+    else text += ' Shares already filled stay filled.';
+    if (o && ['bracket', 'oco', 'oto'].includes(String(o.order_class))) text += ' If it is one of a stop and target pair, the broker cancels the other one too.';
+    if (!(await UI.confirm({ title: `Cancel this ${accountWord()} order?`, text, ok: 'Cancel order', cancel: 'Keep order', danger: true }))) return;
+    if (btn.isConnected) btn.disabled = true;
+    try {
+      await API.cancelOrder(id);
+      UI.toast(o ? `Cancel sent for the ${name} on ${o.symbol}` : 'Cancel sent', { kind: 'ok' });
+      refreshSoon();
+    } catch (err) {
+      if (!err.redirecting) UI.toast(err.message, { kind: 'bad', ms: 7000 });
+      if (btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  $('main').addEventListener('click', (e) => {
     const close = e.target.closest('[data-close]');
-    if (close) {
+    const cancel = e.target.closest('[data-cancel]');
+    if (close || cancel) {
       if (isViewer()) { UI.toast(VIEW_ONLY, { kind: 'warn' }); return; }
-      const res = await Ticket.open({ symbol: close.dataset.close, side: 'sell', qty: Number(close.dataset.qty), route: S.source });
-      if (res) refreshSoon();
+      if (close) askClose(close.dataset.close); else askCancel(cancel.dataset.cancel, cancel);
       return;
     }
-    const cancel = e.target.closest('[data-cancel]');
-    if (cancel) {
-      if (isViewer()) { UI.toast(VIEW_ONLY, { kind: 'warn' }); return; }
-      const o = (S.account?.orders || []).find((x) => String(x.id) === cancel.dataset.cancel);
-      const what = o ? `${String(o.side).toUpperCase()} ${o.qty} ${o.symbol}` : 'this order';
-      if (!(await UI.confirm({ title: `Cancel this ${live() ? 'LIVE' : 'paper'} order?`, text: `${what} stops working. Shares already filled stay filled.`, ok: 'Cancel order', cancel: 'Keep it', danger: true }))) return;
-      cancel.disabled = true;
-      try { await API.cancelOrder(cancel.dataset.cancel); UI.toast(`Cancel sent for ${what}`, { kind: 'ok' }); refreshSoon(); } catch (err) {
-        if (!err.redirecting) UI.toast(err.message, { kind: 'bad', ms: 7000 });
-        cancel.disabled = false;
-      }
-    }
+    if (e.target.closest('[data-older]')) { S.shown += PAGE; paintHistory(); }
   });
 
+  /* ═══ New portfolio ═══ */
   $('pf-new').addEventListener('click', () => {
     if (isViewer()) { UI.toast(VIEW_ONLY, { kind: 'warn' }); return; }
     const form = document.createElement('form');
@@ -243,18 +522,18 @@
   });
 
   /* ═══ Live updates ═══ */
+  const patchSoon = later(patchPositions, 1500);
   function wireSocket() {
-    UI.socket.on('account', (d) => { if (S.source === 'alpaca' && d) { S.account = d; paint(); } });
+    UI.socket.on('account', (d) => { if (onBroker() && d) { S.account = d; paint(); } });
     UI.socket.on('event', (ev) => { if (ev && /^order_|^flatten/.test(ev.type)) refreshSoon(); });
     UI.socket.on('quotes', (data) => {
       Object.assign(S.quotes, data || {});
-      if (S.tab === 'positions' && Object.keys(data || {}).some((s) => positions().some((p) => p.symbol === s))) paintSoon();
+      if (Object.keys(data || {}).some((s) => positions().some((p) => p.symbol === s))) patchSoon();
     });
     UI.socket.on('hello', (d) => { if (Array.isArray(d?.portfolios)) { S.portfolios = d.portfolios; paintSources(); } });
     UI.socket.on('socket', (d) => { if (d.state === 'open' && d.again) refresh(); });
   }
-  const paintSoon = later(paintPositions, 1500);
-  setInterval(() => { if (!document.hidden && S.source !== 'alpaca' && S.config) refresh(); }, 15000);
+  setInterval(() => { if (!document.hidden && !onBroker() && S.config) refresh(); }, 15000);
 
   UI.boot(async () => {
     const user = await shell.ready;

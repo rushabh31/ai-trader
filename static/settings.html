@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Settings · DeskPilot</title>
-  <meta name="description" content="DeskPilot settings: Connections, AI models and news, trading rules, live trading, security and activity.">
+  <meta name="description" content="DeskPilot settings: connections, trading rules, live trading, security and activity.">
   <meta name="theme-color" content="#F4F5F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
@@ -21,44 +21,64 @@
   <main id="main" class="st-page">
     <div class="st-head">
       <h1 class="page-h1" id="st-h1">Settings</h1>
-      <p class="muted st-who" id="st-who"></p>
+      <p class="st-who" id="st-who"></p>
     </div>
 
     <div class="notice notice-warn st-restricted-note" id="st-restricted" role="alert" hidden>
-      <b>Choose a new password first.</b> Your password was set by an administrator. The rest of the desk opens once you replace it.
+      <b>Choose a new password first.</b> An administrator set your password. The rest of DeskPilot opens once you replace it.
     </div>
 
     <div class="st-layout">
-      <nav class="card st-nav" id="st-nav" aria-label="Settings sections">
+      <nav class="st-nav" id="st-nav" aria-label="Settings sections">
         <ul class="st-nav-list">
-          <li><a class="st-nav-link" href="#connections" data-sec="connections"><span class="st-nav-text"><b>Connections</b><span class="st-nav-sub">Broker, AI models and news</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
-          <li><a class="st-nav-link" href="#rules" data-sec="rules"><span class="st-nav-text"><b>Trading rules</b><span class="st-nav-sub">When, how much, when to get out</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
-          <li><a class="st-nav-link" href="#live" data-sec="live"><span class="st-nav-text"><b>Live trading</b><span class="st-nav-sub">Paper or real money, live limits</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
-          <li><a class="st-nav-link" href="#security" data-sec="security"><span class="st-nav-text"><b>Security</b><span class="st-nav-sub">Password and signed-in devices</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
-          <li><a class="st-nav-link" href="#activity" data-sec="activity"><span class="st-nav-text"><b>Activity</b><span class="st-nav-sub">What changed on your account</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
-          <li id="st-admin-item" hidden><a class="st-nav-link" href="/admin"><span class="st-nav-text"><b>Admin</b><span class="st-nav-sub">Users, roles and the server audit</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
+          <li><a class="st-nav-link" href="#connections" data-sec="connections"><span class="st-nav-text"><span class="st-nav-label">Connections</span><span class="st-nav-sub">Broker, AI model and news</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
+          <li><a class="st-nav-link" href="#rules" data-sec="rules"><span class="st-nav-text"><span class="st-nav-label">Trading rules</span><span class="st-nav-sub">When, how much, when to get out</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
+          <li><a class="st-nav-link" href="#live" data-sec="live"><span class="st-nav-text"><span class="st-nav-label">Live trading</span><span class="st-nav-sub">Paper or real money, live limits</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
+          <li><a class="st-nav-link" href="#security" data-sec="security"><span class="st-nav-text"><span class="st-nav-label">Security</span><span class="st-nav-sub">Password and signed-in devices</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
+          <li><a class="st-nav-link" href="#activity" data-sec="activity"><span class="st-nav-text"><span class="st-nav-label">Activity</span><span class="st-nav-sub">What changed on your account</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
+          <li id="st-admin-item" hidden><a class="st-nav-link" href="/admin"><span class="st-nav-text"><span class="st-nav-label">Admin</span><span class="st-nav-sub">Users, roles and the server audit</span></span><span class="st-chev" aria-hidden="true">›</span></a></li>
         </ul>
       </nav>
 
       <div class="st-panes">
         <section class="st-pane" id="connections" data-pane="connections" aria-labelledby="h-connections" hidden>
-          <div class="st-pane-h"><a class="st-back" href="/settings" data-back>‹ Settings</a><h2 class="st-pane-title" id="h-connections" tabindex="-1">Connections</h2></div>
+          <div class="st-pane-h">
+            <a class="st-back" href="/settings" data-back><span aria-hidden="true">‹</span> Settings</a>
+            <h2 class="st-pane-title" id="h-connections" tabindex="-1">Connections</h2>
+            <p class="st-pane-lead">The accounts and services DeskPilot uses for you. Keys are stored encrypted and never shown again.</p>
+          </div>
           <div class="st-pane-body" data-root></div>
         </section>
         <section class="st-pane" id="rules" data-pane="rules" aria-labelledby="h-rules" hidden>
-          <div class="st-pane-h"><a class="st-back" href="/settings" data-back>‹ Settings</a><h2 class="st-pane-title" id="h-rules" tabindex="-1">Trading rules</h2></div>
+          <div class="st-pane-h">
+            <a class="st-back" href="/settings" data-back><span aria-hidden="true">‹</span> Settings</a>
+            <h2 class="st-pane-title" id="h-rules" tabindex="-1">Trading rules</h2>
+            <p class="st-pane-lead">Limits every agent must respect. They apply from the next stock the autopilot checks.</p>
+          </div>
           <div class="st-pane-body" data-root></div>
         </section>
         <section class="st-pane" id="live" data-pane="live" aria-labelledby="h-live" hidden>
-          <div class="st-pane-h"><a class="st-back" href="/settings" data-back>‹ Settings</a><h2 class="st-pane-title" id="h-live" tabindex="-1">Live trading</h2></div>
+          <div class="st-pane-h">
+            <a class="st-back" href="/settings" data-back><span aria-hidden="true">‹</span> Settings</a>
+            <h2 class="st-pane-title" id="h-live" tabindex="-1">Live trading</h2>
+            <p class="st-pane-lead">Paper uses pretend money. Live uses real money. Switching is deliberate, never one click.</p>
+          </div>
           <div class="st-pane-body" data-root></div>
         </section>
         <section class="st-pane" id="security" data-pane="security" aria-labelledby="h-security" hidden>
-          <div class="st-pane-h"><a class="st-back" href="/settings" data-back>‹ Settings</a><h2 class="st-pane-title" id="h-security" tabindex="-1">Security</h2></div>
+          <div class="st-pane-h">
+            <a class="st-back" href="/settings" data-back><span aria-hidden="true">‹</span> Settings</a>
+            <h2 class="st-pane-title" id="h-security" tabindex="-1">Security</h2>
+            <p class="st-pane-lead">Your password and the devices signed in as you.</p>
+          </div>
           <div class="st-pane-body" data-root></div>
         </section>
         <section class="st-pane" id="activity" data-pane="activity" aria-labelledby="h-activity" hidden>
-          <div class="st-pane-h"><a class="st-back" href="/settings" data-back>‹ Settings</a><h2 class="st-pane-title" id="h-activity" tabindex="-1">Activity</h2></div>
+          <div class="st-pane-h">
+            <a class="st-back" href="/settings" data-back><span aria-hidden="true">‹</span> Settings</a>
+            <h2 class="st-pane-title" id="h-activity" tabindex="-1">Activity</h2>
+            <p class="st-pane-lead">Sign-ins, connection and rule changes, and orders on your account, newest first. Key values are never recorded.</p>
+          </div>
           <div class="st-pane-body" data-root></div>
         </section>
       </div>

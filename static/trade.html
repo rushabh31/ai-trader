@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Trade · DeskPilot</title>
-  <meta name="description" content="DeskPilot trade: One chart with the agents’ signals, and the order ticket.">
+  <meta name="description" content="DeskPilot trade: one chart with the agents’ signals, and the order ticket.">
   <meta name="theme-color" content="#F4F5F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
@@ -18,63 +18,97 @@
   <link rel="stylesheet" href="/static/css/chart.css?v=__ADT_VERSION__">
 </head>
 <body class="app" data-page="trade">
-  <main id="main" class="chart-page">
-    <div class="cp-grid">
-      <section class="cp-main" aria-labelledby="cp-h">
-        <div class="cp-head">
-          <div>
-            <h1 class="cp-title" id="cp-h" tabindex="-1">
-              <button type="button" class="cp-symbtn" id="cp-symbtn" aria-expanded="false" aria-controls="cp-switch"><span id="cp-sym">Chart</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span class="sr-only">: change symbol</span></button>
-              <span class="num cp-last" id="cp-last"></span>
-              <span class="num cp-chg" id="cp-chg"></span>
-            </h1>
-            <p class="cp-ba d-only" id="cp-ba"></p>
+  <main id="main" class="trade-page">
+    <div class="tp-grid">
+      <div class="tp-main">
+        <header class="tp-head">
+          <h1 class="tp-title" id="tp-h">
+            <button type="button" class="tp-symbtn" id="tp-symbtn" aria-expanded="false" aria-haspopup="dialog" aria-controls="tp-switch">
+              <span class="tp-sym" id="tp-sym">Trade</span>
+              <svg class="icon tp-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              <span class="tp-symhint">Change symbol</span>
+            </button>
+          </h1>
+          <p class="tp-quote" id="tp-quote" aria-live="off">
+            <span class="num tp-last" id="tp-last"></span>
+            <span class="tp-chg" id="tp-chg"></span>
+            <span class="num tp-ba" id="tp-ba"></span>
+          </p>
+          <div class="tp-switch" id="tp-switch" role="dialog" aria-label="Change symbol" hidden>
+            <form class="tp-find" id="tp-find" role="search" autocomplete="off">
+              <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-3.5-3.5"/></svg>
+              <label class="sr-only" for="tp-sym-in">Find a symbol</label>
+              <input class="tp-find-input" id="tp-sym-in" name="symbol" maxlength="10" spellcheck="false" autocapitalize="characters" enterkeyhint="go" placeholder="Find a symbol, for example NVDA" aria-describedby="tp-find-hint">
+            </form>
+            <p class="tp-find-hint" id="tp-find-hint" role="status"></p>
+            <p class="tp-switch-label" id="tp-watch-l">Your watchlist</p>
+            <ul class="tp-watch" id="tp-watch" aria-labelledby="tp-watch-l"></ul>
           </div>
-          <button type="button" class="btn m-only" id="cp-ind-btn" aria-haspopup="dialog">Indicators</button>
-        </div>
-        <form class="cp-switch" id="cp-switch" role="search" autocomplete="off">
-          <label class="sr-only" for="cp-sym-in">Symbol</label>
-          <input class="field-input" id="cp-sym-in" name="symbol" maxlength="10" spellcheck="false" autocapitalize="characters" enterkeyhint="go" placeholder="Symbol, e.g. NVDA">
-          <button type="submit" class="btn">Show</button>
-        </form>
-        <div class="cp-watch" id="cp-watch" role="group" aria-label="Watchlist"></div>
-        <div class="cp-tools">
-          <div class="seg" id="cp-tf" role="group" aria-label="Timeframe"></div>
-          <div class="cp-ind d-only" id="cp-ind" role="group" aria-label="Indicators"></div>
-        </div>
-        <div id="cp-legend" aria-label="Chart legend"></div>
-        <div class="cp-chart" id="cp-chart">
-          <div class="cp-msg" id="cp-msg" role="status" hidden></div>
-        </div>
-        <p class="cp-hint muted">Tap a tag for details. Solid tags placed an order; dashed tags were signals only. <span class="cp-src" id="cp-src"></span></p>
-      </section>
-      <aside class="cp-side" aria-label="Signal details, order ticket and symbol panels">
-        <section class="card cp-detail d-only" id="cp-detail" aria-label="Selected signal" hidden></section>
-        <section class="card cp-ticket d-only" id="cp-ticket" aria-labelledby="cp-ticket-h">
-          <h2 class="card-title" id="cp-ticket-h">Order ticket</h2>
-          <div class="row" id="cp-ticket-btns">
-            <button type="button" class="btn btn-buy" data-side="buy">Buy</button>
-            <button type="button" class="btn btn-sell" data-side="sell">Sell</button>
-          </div>
-          <p class="cp-viewonly" id="cp-ticket-note" hidden></p>
-        </section>
-        <section class="card cp-tabs" aria-label="Signal, activity and news for this symbol">
-          <div class="cp-tabbar">
-            <div class="seg" role="tablist" aria-label="Symbol panels" id="cp-tabs">
-              <button type="button" class="seg-btn" role="tab" id="tab-signal" aria-controls="panel-signal" aria-selected="true" data-tab="signal">Signal</button>
-              <button type="button" class="seg-btn" role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="false" tabindex="-1" data-tab="activity">Activity</button>
-              <button type="button" class="seg-btn" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1" data-tab="news">News</button>
+        </header>
+
+        <section class="card tp-chartcard" aria-label="Price chart">
+          <div class="tp-tools">
+            <div class="seg tp-tf" id="tp-tf" role="group" aria-label="Candle size"></div>
+            <button type="button" class="btn btn-sm tp-opts-btn" id="tp-opts-btn" aria-expanded="false" aria-controls="tp-opts">
+              <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/></svg>Chart options
+            </button>
+            <div class="tp-opts" id="tp-opts">
+              <div class="tp-group" role="group" aria-labelledby="tp-ind-l">
+                <span class="tgl-label" id="tp-ind-l">Indicators</span>
+                <div class="tp-toggles" id="tp-ind"></div>
+              </div>
+              <div class="tp-group" role="group" aria-labelledby="tp-show-l">
+                <span class="tgl-label" id="tp-show-l">Show</span>
+                <div class="tp-toggles" id="tp-show"></div>
+              </div>
             </div>
           </div>
-          <div class="cp-panel" id="panel-signal" role="tabpanel" aria-labelledby="tab-signal"></div>
-          <div class="cp-panel" id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden></div>
-          <div class="cp-panel" id="panel-news" role="tabpanel" aria-labelledby="tab-news" hidden></div>
+          <div class="tp-ohlc" id="tp-ohlc"></div>
+          <div class="tp-chart" id="tp-chart">
+            <div class="tp-msg" id="tp-msg" role="status" hidden></div>
+          </div>
+          <div class="tp-key" id="tp-keybox">
+            <p class="tp-key-row"><span class="cs-keys" id="tp-key"></span><span class="tp-key-lines" id="tp-key-lines"></span></p>
+            <p class="tp-key-note">Press a marker for its details. <span id="tp-src"></span></p>
+          </div>
+        </section>
+
+        <section class="card tp-sum" id="tp-sum" aria-label="Signal summary"></section>
+
+        <div class="tp-under">
+          <section class="card tp-act" aria-labelledby="tp-act-h">
+            <div class="card-h"><h2 class="card-title" id="tp-act-h">Activity</h2></div>
+            <div id="tp-activity"></div>
+          </section>
+          <section class="card tp-news" aria-labelledby="tp-news-h">
+            <div class="card-h"><h2 class="card-title" id="tp-news-h">News</h2><span class="tp-meta" id="tp-news-meta"></span></div>
+            <div id="tp-judged"></div>
+            <div id="tp-news"></div>
+            <div class="tp-news-foot">
+              <button type="button" class="btn" id="tp-judge">
+                <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"/></svg><span id="tp-judge-label">Judge news now</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <aside class="tp-side" aria-label="Order ticket and signal">
+        <section class="card tp-detail" id="tp-detail" aria-label="Selected marker" hidden></section>
+        <section class="card tp-ticket" id="tp-ticket-card" aria-labelledby="tp-ticket-h">
+          <div class="card-h"><h2 class="card-title" id="tp-ticket-h">Order ticket</h2><span id="tp-ticket-mode"></span></div>
+          <div id="tp-ticket"></div>
+          <p class="notice tp-viewonly" id="tp-ticket-note" hidden></p>
+        </section>
+        <section class="card tp-signal" id="tp-signal-card" aria-labelledby="tp-signal-h" tabindex="-1">
+          <div class="card-h"><h2 class="card-title" id="tp-signal-h">Signal</h2><span class="tp-meta" id="tp-signal-meta"></span></div>
+          <div id="tp-signal"></div>
         </section>
       </aside>
     </div>
-    <div class="cp-stick m-only" id="cp-stick">
-      <button type="button" class="btn btn-buy" data-side="buy">Buy</button>
-      <button type="button" class="btn btn-sell" data-side="sell">Sell</button>
+    <div class="tp-stick" id="tp-stick">
+      <button type="button" class="btn btn-buy" data-side="buy"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Buy</button>
+      <button type="button" class="btn btn-sell" data-side="sell"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>Sell</button>
     </div>
   </main>
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js?v=__ADT_VERSION__"></script>

@@ -24,9 +24,16 @@
  *     overlay.focus(id?)     move keyboard focus to a tag (the selected one by default)
  *     overlay.stats()        {tags, merged, hidden, connectors, spacing}: what is drawn (for tests)
  *     overlay.filter         the current filter
+ *     opts.filterEl          element for the filter toggles alone (buttons with a check mark: one per
+ *                            agent present, Signals, Trades, and the "+N hidden" note). With it,
+ *                            opts.legendEl is not used.
+ *     opts.keyEl             element for the plain-text key ("Key: buy, sell, solid marker ...")
+ *
+ * Tags and P&L labels are measured after they render and kept inside the plot: a label near the
+ * left edge opens to the right of its point, one near the right edge opens to the left.
  *
  * Visual language (3.3): side = point direction, position (BUY below the low, SELL above the high),
- * letter and colour; did it trade = fill (solid placed, dashed outline signal only, crossed failed);
+ * letter and colour; did it trade = fill (solid placed, outline signal only, crossed out failed);
  * who = the agent glyph. Nothing depends on colour alone.
  */
 const ChartSignals = (() => {
@@ -112,6 +119,17 @@ const ChartSignals = (() => {
     const glyph = agent && window.Theme && Theme.glyph ? Theme.glyph(agent) : '';
     const cls = ['cs-tag', `cs-${side}`, `cs-${kind}`, sim ? 'cs-sim' : '', compact ? 'cs-compact' : ''].filter(Boolean).join(' ');
     return `<span class="${cls}">${glyph}<b class="cs-letter">${side === 'sell' ? 'S' : 'B'}</b>${text ? `<span class="cs-text">${esc(text)}</span>` : ''}${sim ? '<span class="cs-simtag">SIM</span>' : ''}</span>`;
+  }
+
+  /** The key, as plain text with two small arrows: nothing in it looks like a button. */
+  function keyHtml() {
+    const tri = (d) => `<svg class="cs-key-arrow" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
+    return '<b class="cs-key-title">Key</b>'
+      + `<span class="cs-key cs-key-buy">${tri('M5 1l4.5 8h-9z')}<span>buy</span></span>`
+      + `<span class="cs-key cs-key-sell">${tri('M5 9l4.5-8h-9z')}<span>sell</span></span>`
+      + '<span class="cs-key">solid marker: order placed</span>'
+      + '<span class="cs-key">outline: signal only</span>'
+      + '<span class="cs-key">crossed out: order failed</span>';
   }
 
   function attach(chart, candleSeries, paneEl, opts = {}) {
@@ -360,14 +378,14 @@ const ChartSignals = (() => {
         t.x = Math.max(w / 2 + 2, Math.min(plotW - w / 2 - 2, t.x));
       }
 
-      renderTags(tags);
+      renderTags(tags, plotW);
       const drawn = renderSvg(tags, bars, { xOf, yOf, plotW, plotH, inView });
       lastStats = { tags: tags.length, merged: tags.filter((t) => t.members.length > 1).length, hidden, connectors: drawn, spacing: Math.round(spacing * 10) / 10 };
       renderLegend();
     }
 
     /* ── tags ── */
-    function renderTags(tags) {
+    function renderTags(tags, plotW) {
       const keep = new Set();
       const focusedKey = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
       let order = 0;
@@ -404,7 +422,6 @@ const ChartSignals = (() => {
         const isSel = !!selected && t.members.some((s) => s.id === selected);
         b.setAttribute('aria-pressed', String(isSel));
         b.classList.toggle('is-selected', isSel);
-        b.style.left = `${Math.round(t.x - HIT / 2)}px`;
         b.style.top = `${Math.round(t.cy - HIT / 2)}px`;
         b._tag = t;
       }
@@ -417,6 +434,14 @@ const ChartSignals = (() => {
       if (!same) {
         for (const b of ordered) list.appendChild(b);
         if (focusedKey && buttons.has(focusedKey)) buttons.get(focusedKey).focus({ preventScroll: true });
+      }
+      // Measure, then place: every tag stays whole inside the plot, however wide its text came out.
+      // (The stem still ends on the exact bar and price.) Reads first, then writes.
+      const sized = tags.map((t) => { const b = buttons.get(t.domKey); return [t, b, b.offsetWidth || HIT]; });
+      for (const [t, b, w] of sized) {
+        const left = Math.round(Math.max(0, Math.min(Math.max(0, plotW - w), t.x - w / 2)));
+        b.style.left = `${left}px`;
+        t.x = left + w / 2;
       }
       // Roving tabindex: one tag takes Tab; the arrows move between the others.
       const cur = (current && buttons.has(current) && current)
@@ -557,9 +582,12 @@ const ChartSignals = (() => {
           chip.dataset.trade = tr.id;
           const pct = isNum(tr.pnl_pct) ? ` · ${pctS(tr.pnl_pct)}` : '';
           chip.textContent = `${tr.open ? 'open ' : ''}${win ? '▲' : '▼'} ${usd(tr.pnl)}${tr.open ? '' : pct}`;
-          const w = chip.textContent.length * 7 + 18;
+          const w = chip.textContent.length * 7.4 + 18;
           // An open trade's chip sits left of the newest bar, clear of the level labels.
-          let cx = Math.max(w / 2 + 2, Math.min(plotW - w / 2 - 2, tr.open ? xx - w / 2 - 6 : xx));
+          let cx = tr.open ? xx - w / 2 - 6 : xx;
+          // Flip at the edges: open to the right of a point near the left edge, to the left near the right.
+          if (cx - w / 2 < 2) cx = Math.min(plotW - w / 2 - 2, Math.max(0, xx) + 6 + w / 2);
+          else if (cx + w / 2 > plotW - 2) cx = Math.max(w / 2 + 2, Math.min(plotW, xx) - 6 - w / 2);
           let cy = tr.open ? xy - 22 : xy + 22;
           const hits = (x, y) => occupied.some((o) => x + w / 2 > o.l && x - w / 2 < o.r && y + 12 > o.t && y - 12 < o.b);
           const tries = [0, 26, -26, 52, -52, 78, -78];
@@ -569,8 +597,9 @@ const ChartSignals = (() => {
             if (!hits(cx, y)) { cy = y; placed = true; break; }
           }
           if (!placed) { cx = Math.max(w / 2 + 2, cx - w - 8); cy = Math.max(12, Math.min(plotH - 12, cy)); }
-          chip.style.left = `${Math.round(cx)}px`;
+          chip.style.left = `${Math.round(cx - w / 2)}px`;
           chip.style.top = `${Math.round(cy)}px`;
+          chip._at = { cx, ax: xx };
           occupied.push({ l: cx - w / 2, r: cx + w / 2, t: cy - 12, b: cy + 12 });
           chipFrag.appendChild(chip);
         }
@@ -579,6 +608,16 @@ const ChartSignals = (() => {
       svg.replaceChildren(frag);
       chips.replaceChildren(chipFrag);
       axis.replaceChildren(axisFrag);
+      // P&L labels: measured, then kept inside the plot. One that would cross the left edge opens to
+      // the right of its point; one that would cross the right edge opens to the left.
+      const pnl = [...chips.children].map((c) => [c, c.offsetWidth]);
+      for (const [c, w] of pnl) {
+        const { cx, ax } = c._at;
+        let left = cx - w / 2;
+        if (left < 2) left = Math.min(Math.max(2, ax + 6), Math.max(2, plotW - w - 2));
+        else if (left + w > plotW - 2) left = Math.max(2, Math.min(plotW - w - 2, ax - 6 - w));
+        c.style.left = `${Math.round(left)}px`;
+      }
       applyHot();
       return drawn;
     }
@@ -700,36 +739,36 @@ const ChartSignals = (() => {
     chart.subscribeClick(onChartClick);
 
     /* ── legend (3.6) ── */
+    const CHECK = '<svg class="tgl-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    const filterHost = opts.filterEl || opts.legendEl || null;
+    const keyHost = opts.keyEl || null;
     function renderLegend() {
-      const host = opts.legendEl;
+      if (keyHost && keyHost.dataset.csKey !== '1') { keyHost.innerHTML = keyHtml(); keyHost.dataset.csKey = '1'; }
+      const host = filterHost;
       if (!host) return;
       const present = AGENT_ORDER.filter((a) => data.signals.some((s) => s && agentOf(s) === a) || data.trades.some((t) => t && t.agent === a));
-      const keyHtml = '<div class="cs-keys" aria-label="How to read the tags">'
-        + `<span class="cs-key">${tagHtml({ side: 'buy', kind: 'placed', agent: null, text: '' })}<span>Buy</span></span>`
-        + `<span class="cs-key">${tagHtml({ side: 'sell', kind: 'placed', agent: null, text: '' })}<span>Sell</span></span>`
-        + `<span class="cs-key">${tagHtml({ side: 'buy', kind: 'placed', agent: null, text: '' })}<span>placed</span></span>`
-        + `<span class="cs-key">${tagHtml({ side: 'buy', kind: 'signal', agent: null, text: '', compact: true })}<span>signal only</span></span>`
-        + `<span class="cs-key">${tagHtml({ side: 'buy', kind: 'failed', agent: null, text: '', compact: true })}<span>failed</span></span>`
-        + '</div>';
-      const chip = (attr, on, label, dot = '') => `<button type="button" class="cs-chip" ${attr} aria-pressed="${on}">${dot}${esc(label)}</button>`;
-      const agentChips = present.map((a) => chip(`data-agent="${a}"`, agentShown(a), AGENTS[a].label, `<i class="cs-dot ${AGENTS[a].cls}" aria-hidden="true"></i>`)).join('');
-      const filters = `<div class="cs-filters" role="group" aria-label="Show on the chart">${agentChips}`
-        + `${chip('data-toggle="signals"', filter.signals, 'Signals')}${chip('data-toggle="trades"', filter.trades, 'Trades')}</div>`;
+      // Toggles are buttons with a check mark; the key is plain text. They no longer look alike.
+      const chip = (attr, on, label, hint) => `<button type="button" class="tgl cs-chip" ${attr} aria-pressed="${on}"${hint ? ` title="${esc(hint)}"` : ''}>${CHECK}<span>${esc(label)}</span></button>`;
+      const agentChips = present.map((a) => chip(`data-agent="${a}"`, agentShown(a), AGENTS[a].label, `Markers from ${AGENTS[a].label === 'You' ? 'your own orders' : AGENTS[a].label}`)).join('');
+      const buttonsHtml = `${agentChips}${chip('data-toggle="signals"', filter.signals, 'Signals', 'Signals that did not place an order')}`
+        + `${chip('data-toggle="trades"', filter.trades, 'Trades', 'Lines from entry to exit, with profit or loss')}`;
       const more = lastStats.hidden > 0
-        ? `<p class="cs-more">+${lastStats.hidden} ${lastStats.hidden === 1 ? 'signal' : 'signals'} hidden · <button type="button" class="cs-link" data-show="1">Show</button></p>`
+        ? `<p class="cs-more">+${lastStats.hidden} ${lastStats.hidden === 1 ? 'signal' : 'signals'} hidden to keep the chart readable · <button type="button" class="cs-link" data-show="1">Show</button></p>`
         : showAll && lastStats.spacing < 6 ? '<p class="cs-more">All signals shown · <button type="button" class="cs-link" data-show="0">Hide</button></p>' : '';
-      const sigHtml = keyHtml + filters + more;
+      const sigHtml = opts.filterEl
+        ? buttonsHtml + more
+        : `${keyHost ? '' : `<p class="cs-keys">${keyHtml()}</p>`}<div class="cs-filters" role="group" aria-label="Show on the chart"><span class="tgl-label">Show</span>${buttonsHtml}</div>${more}`;
       if (host.dataset.csLegend === sigHtml) return;
       const active = document.activeElement && host.contains(document.activeElement) ? document.activeElement : null;
       const refocus = active ? (active.dataset.agent ? `[data-agent="${active.dataset.agent}"]` : active.dataset.toggle ? `[data-toggle="${active.dataset.toggle}"]` : active.dataset.show ? '[data-show]' : null) : null;
       host.innerHTML = sigHtml;
       host.dataset.csLegend = sigHtml;
-      host.classList.add('cs-legend');
+      if (!opts.filterEl) host.classList.add('cs-legend');
       if (refocus) { const n = host.querySelector(refocus); if (n) n.focus({ preventScroll: true }); }
     }
     function onLegendClick(e) {
       const b = e.target.closest('button');
-      if (!b || !opts.legendEl.contains(b)) return;
+      if (!b || !filterHost.contains(b)) return;
       if (b.dataset.agent) {
         const a = b.dataset.agent;
         if (hiddenAgents.has(a)) hiddenAgents.delete(a); else hiddenAgents.add(a);
@@ -745,7 +784,7 @@ const ChartSignals = (() => {
       save();
       layout();
     }
-    if (opts.legendEl) opts.legendEl.addEventListener('click', onLegendClick);
+    if (filterHost) filterHost.addEventListener('click', onLegendClick);
 
     /* ── re-layout triggers (3.2) ── */
     const ts = chart.timeScale();
@@ -832,7 +871,8 @@ const ChartSignals = (() => {
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         window.removeEventListener('themechange', onTheme);
-        if (opts.legendEl) { opts.legendEl.removeEventListener('click', onLegendClick); opts.legendEl.innerHTML = ''; delete opts.legendEl.dataset.csLegend; }
+        if (filterHost) { filterHost.removeEventListener('click', onLegendClick); filterHost.innerHTML = ''; delete filterHost.dataset.csLegend; }
+        if (keyHost) { keyHost.innerHTML = ''; delete keyHost.dataset.csKey; }
         buttons.clear();
         root.remove();
         data = { signals: [], trades: [], levels: null, symbol: '' };
@@ -840,6 +880,6 @@ const ChartSignals = (() => {
     };
   }
 
-  return { attach, tagHtml, kindOf, ariaLabel, AGENTS };
+  return { attach, tagHtml, keyHtml, kindOf, ariaLabel, AGENTS };
 })();
 window.ChartSignals = ChartSignals;

@@ -1,8 +1,8 @@
 /**
- * Home (/): "How am I doing and what are the agents doing?" (docs/design/v5.md 5.3 Home).
- * Setup card, account summary, the agents with Start and Stop, the latest signals, positions
- * and the watchlist. Owner: workstream D. Reads only existing routes plus the v5 ones
- * (onboarding, trade params, signals), and works without them while they answer 501.
+ * Home (/): "How am I doing and what are the agents doing?" (design canvas Home / MobileHome).
+ * Two columns: account, positions and today's activity on the left; agents and the watchlist
+ * on the right. Activity leads with orders, fills and closed trades; checks that placed nothing
+ * fold into one Quiet line. Reads only existing routes and socket events.
  */
 (() => {
   'use strict';
@@ -10,19 +10,30 @@
   const { esc, fmt } = UI;
   const shell = UI.mountShell({ page: 'home' });
   const VIEW_ONLY = 'View-only access: ask an admin for the trader role to start or stop agents.';
-  const SIGNAL_TYPES = new Set(['decision', 'order_submitted', 'order_skipped', 'order_failed', 'news_signal', 'strategy_signal']);
+  const ACTIVITY_TYPES = new Set(['decision', 'strategy_signal', 'news_signal', 'order_submitted', 'order_skipped', 'order_failed', 'order_cancelled', 'flatten']);
   const ORDER_TYPES = new Set(['order_submitted', 'order_failed', 'order_cancelled', 'order_skipped', 'flatten']);
+  const EQ_KEY = 'dp_home_equity';
   const S = {
     user: null, config: null, account: null, portfolio: null, positions: null, lots: null,
-    autopilot: null, newsbot: null, params: null, events: [], quotes: {}, signals: null, busy: new Set(),
+    autopilot: null, newsbot: null, params: null, events: [], quotes: {}, pnl: null, busy: new Set(),
+    trace: null, sparks: {}, quietOpen: false,
   };
 
   const isViewer = () => S.user?.role === 'viewer';
   const brokerMode = () => !!S.config?.alpaca_configured && !S.config?.demo_mode;
   const live = () => UI.isLive(S.config);
-  const arrow = (v) => (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '');
-  const dirClass = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
   const later = (fn, ms) => { let t = null; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
+  const etDay = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  /** A gain or loss with arrow and sign; "—" when unknown. */
+  const gain = (v, text) => (fmt.num(v) === null ? '—' : UI.delta(v, text === undefined ? fmt.money(v, true) : text));
+
+  function paintDate() {
+    const now = new Date(API.now());
+    const day = now.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' });
+    const time = now.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+    $('home-date').textContent = `${day} · ${time} ET`;
+  }
 
   /* ═══ Setup card ═══ */
   async function loadSetup() {
@@ -52,7 +63,7 @@
     }
   }
 
-  /* ═══ Account summary ═══ */
+  /* ═══ Account ═══ */
   function portfolioName() {
     const wanted = UI.store.get('adt_desk_pos', 'default');
     const names = S.portfolioNames || [];
@@ -65,7 +76,12 @@
     }
     try { S.portfolio = await API.getPortfolio(portfolioName()); paintAccount(); } catch (err) { if (!err.redirecting) paintAccountError(err); }
   }
-  const refreshAccountSoon = later(() => { refreshAccount(); refreshPositions(); }, 1200);
+  async function refreshPnl() {
+    try { S.pnl = await API.getPnl(1); } catch (err) { if (err.redirecting) return; }
+    paintBooked();
+    paintActivity();
+  }
+  const refreshAccountSoon = later(() => { refreshAccount(); refreshPositions(); refreshPnl(); }, 1200);
 
   function setAccount(snap) {
     if (!brokerMode()) return;
@@ -79,82 +95,161 @@
     n.className = 'notice notice-bad home-acct-note';
     n.textContent = err.network ? "Can't reach the server. The numbers come back by themselves." : `Account data is not available right now (${err.message}).`;
   }
+  function setPill(node, [label, cls] = []) { node.hidden = !label; node.textContent = label || ''; node.className = `pill ${cls || ''}`.trim(); }
+  function paintBooked() {
+    const b = fmt.num(S.pnl?.total?.booked);
+    $('acct-booked').innerHTML = b === null ? '—' : gain(b);
+  }
   function paintAccount() {
     const note = $('acct-note');
     note.hidden = true;
     const pill = $('acct-pill');
+    paintBooked();
     if (brokerMode()) {
       const snap = S.account;
-      pill.textContent = live() ? 'Alpaca · LIVE' : 'Alpaca · Paper';
-      pill.className = `pill ${live() ? 'pill-live' : ''}`;
+      setPill(pill, live() ? ['Alpaca · live', 'pill-live'] : ['Alpaca · paper', 'pill-paper']);
+      $('acct-day-label').textContent = 'Today';
+      $('acct-bp-label').textContent = 'Buying power';
       if (!snap?.connected) {
-        $('acct-equity').textContent = '—'; $('acct-day').textContent = '—'; $('acct-bp').textContent = '—';
-        note.hidden = false;
-        note.className = 'notice notice-warn home-acct-note';
-        note.textContent = snap?.message || 'Account data is not available right now.';
+        for (const id of ['acct-equity', 'acct-day', 'acct-bp', 'acct-open']) $(id).textContent = '—';
+        if (snap) {
+          note.hidden = false;
+          note.className = 'notice notice-warn home-acct-note';
+          note.textContent = snap.message || 'Account data is not available right now.';
+        }
+        paintChart();
         return;
       }
       const a = snap.account || {};
       $('acct-equity').textContent = fmt.money(a.equity);
-      $('acct-day-label').textContent = 'Today';
       const d = fmt.num(a.day_pl);
-      $('acct-day').className = `stat-value num ${dirClass(d)}`;
-      $('acct-day').innerHTML = d === null ? '—' : `${arrow(d)}${esc(fmt.money(d, true))} <span class="stat-delta">${esc(fmt.pct(a.day_pl_pct))}</span>`;
-      $('acct-bp-label').textContent = 'Buying power';
-      $('acct-bp').textContent = fmt.money(a.buying_power, false, 0);
+      $('acct-day').innerHTML = d === null ? '—' : gain(d, `${fmt.money(d, true)} (${fmt.pct(a.day_pl_pct)})`);
+      $('acct-bp').textContent = fmt.money(a.buying_power);
+      const open = (snap.positions || []).reduce((sum, p) => sum + (fmt.num(p.unrealized_pl) || 0), 0);
+      $('acct-open').innerHTML = gain(open);
+      recordEquity(a.equity);
       return;
     }
     const p = S.portfolio;
-    pill.textContent = S.config?.demo_mode ? `Demo · ${p?.name || portfolioName()}` : `Portfolio · ${p?.name || portfolioName()}`;
-    pill.className = `pill ${S.config?.demo_mode ? 'pill-demo' : ''}`;
+    const name = p?.name || portfolioName();
+    setPill(pill, S.config?.demo_mode ? [`Demo · ${name}`, 'pill-demo'] : [`Local portfolio · ${name}`, '']);
+    $('acct-day-label').textContent = 'Since start';
+    $('acct-bp-label').textContent = 'Cash';
     if (!p) return;
     $('acct-equity').textContent = fmt.money(p.equity);
-    const gain = fmt.num(p.equity) !== null && fmt.num(p.starting_cash) !== null ? p.equity - p.starting_cash : null;
-    $('acct-day-label').textContent = 'Since start';
-    $('acct-day').className = `stat-value num ${dirClass(gain)}`;
-    $('acct-day').innerHTML = gain === null ? '—' : `${arrow(gain)}${esc(fmt.money(gain, true))} <span class="stat-delta">${esc(fmt.pct(p.total_return_pct))}</span>`;
-    $('acct-bp-label').textContent = 'Cash';
-    $('acct-bp').textContent = fmt.money(p.cash, false, 0);
+    const total = fmt.num(p.equity) !== null && fmt.num(p.starting_cash) !== null ? p.equity - p.starting_cash : null;
+    $('acct-day').innerHTML = total === null ? '—' : gain(total, `${fmt.money(total, true)} (${fmt.pct(p.total_return_pct)})`);
+    $('acct-bp').textContent = fmt.money(p.cash);
+    $('acct-open').innerHTML = gain(p.unrealized_pl);
+    recordEquity(p.equity);
     if (S.config && S.config.alpaca_connected === false) {
       note.hidden = false;
       note.className = 'notice home-acct-note';
-      note.innerHTML = `This is your local paper portfolio. <a href="/settings#connections">Connect Alpaca</a> to see a broker account.`;
+      note.innerHTML = 'This is your local paper portfolio. <a href="/settings#connections">Connect Alpaca</a> to see a broker account.';
     }
   }
 
+  /* Today's equity line. The server has no equity history route, so the line is the equity this
+     device saw today (one sample a minute, kept in this browser). It shows once there is enough of it. */
+  function traceKey() {
+    const who = S.user?.username || S.user?.id || '';
+    const acct = brokerMode() ? (live() ? 'live' : 'paper') : `local:${portfolioName()}`;
+    return `${etDay(API.now())}|${who}|${acct}`;
+  }
+  function recordEquity(value) {
+    const eq = fmt.num(value);
+    if (eq === null || !S.user) return;
+    const key = traceKey();
+    if (!S.trace || S.trace.k !== key) {
+      const saved = UI.store.get(EQ_KEY, null);
+      S.trace = saved && saved.k === key && Array.isArray(saved.p) ? saved : { k: key, p: [] };
+    }
+    const pts = S.trace.p;
+    const now = API.now();
+    const last = pts[pts.length - 1];
+    if (last && now - last[0] < 60000) last[1] = eq;
+    else {
+      pts.push([now, eq]);
+      if (pts.length > 480) pts.shift();
+      UI.store.set(EQ_KEY, S.trace);
+    }
+    paintChart();
+  }
+  /** An SVG line (and soft area) through [x, y] pairs already scaled to the box. */
+  function linePath(points) { return points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(''); }
+  function paintChart() {
+    const fig = $('acct-chart');
+    const pts = S.trace && S.trace.k === traceKey() ? S.trace.p.filter((p) => fmt.num(p[1]) !== null) : [];
+    if (pts.length < 3 || pts[pts.length - 1][0] - pts[0][0] < 5 * 60000) { fig.hidden = true; return; }
+    const base = brokerMode() ? fmt.num(S.account?.account?.last_equity) : null;
+    const values = pts.map((p) => p[1]).concat(base === null ? [] : [base]);
+    let lo = Math.min(...values), hi = Math.max(...values);
+    if (hi - lo < 0.01) { hi += 1; lo -= 1; }
+    const W = 600, H = 120, PAD = 8;
+    const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+    const y = (v) => PAD + (H - 2 * PAD) * (1 - (v - lo) / (hi - lo));
+    const xy = pts.map(([t, v]) => [((t - t0) / (t1 - t0)) * W, y(v)]);
+    const line = linePath(xy);
+    const first = pts[0][1], lastV = pts[pts.length - 1][1];
+    const ref = base === null ? first : base;
+    const dir = lastV > ref ? 'up' : lastV < ref ? 'down' : 'flat';
+    const label = `Equity today on this device, ${fmt.etHm(t0)} to ${fmt.etHm(t1)}: from ${fmt.money(first)} to ${fmt.money(lastV)}`;
+    $('acct-chart-plot').innerHTML = `<svg class="home-eq-svg ${dir}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">`
+      + `<path class="home-eq-area" d="${line}L${W} ${H}L0 ${H}Z"/>`
+      + (base === null ? '' : `<path class="home-eq-base" d="M0 ${y(base).toFixed(1)}L${W} ${y(base).toFixed(1)}"/>`)
+      + `<path class="home-eq-line" d="${line}"/></svg>`;
+    $('acct-chart-cap').textContent = `Equity seen on this device today, since ${fmt.etHm(t0)}.${base === null ? '' : ` Dashed line: yesterday's close, ${fmt.money(base)}.`}`;
+    fig.hidden = false;
+  }
+
   /* ═══ Agents ═══ */
-  const AP_MODE = { signals: ['Signals only', ''], record: ['Local portfolio', 'pill-paper'], paper: ['Paper', 'pill-ok'], live: ['LIVE', 'pill-live'] };
-  function setPill(node, [label, cls] = []) { node.hidden = !label; node.textContent = label || ''; node.className = `pill ${cls || ''}`.trim(); }
+  const AP_MODE = { signals: ['Signals only', ''], record: ['Local portfolio', 'pill-demo'], paper: ['Paper', 'pill-paper'], live: ['Live', 'pill-live'] };
+  function agentButton(btn, running, busy, what) {
+    btn.textContent = running ? 'Stop' : 'Start';
+    btn.setAttribute('aria-label', `${running ? 'Stop' : 'Start'} the ${what}`);
+    btn.className = `btn btn-sm home-agent-btn${running ? ' btn-stop' : ''}`;
+    btn.disabled = isViewer() || busy;
+    btn.title = isViewer() ? VIEW_ONLY : '';
+  }
   function paintAutopilot() {
     const a = S.autopilot;
-    const btn = $('ap-btn');
-    if (!a) { $('ap-meta').textContent = 'Status unavailable'; return; }
+    if (!a) { $('ap-meta').textContent = 'Status is not available right now.'; setPill($('ap-state'), ['Unknown', '']); return; }
     const running = !!a.running;
-    $('ap-dot').className = `dot ${running ? 'dot-on' : a.last_error ? 'dot-bad' : ''}`;
+    $('ap-glyph').className = `ag home-agent-glyph ${running ? 'a-autopilot' : 'ag-neutral'}`;
+    setPill($('ap-state'), running ? ['Running', 'pill-ok'] : a.last_error ? ['Stopped', 'pill-bad'] : ['Off', '']);
     const mode = running ? a.config?.mode : (S.params?.params?.mode || null);
-    setPill($('ap-pill'), running || mode ? AP_MODE[mode] || [mode] : []);
+    setPill($('ap-pill'), mode ? AP_MODE[mode] || [mode] : []);
     paintAutopilotMeta();
-    btn.textContent = running ? 'Stop' : 'Start';
-    btn.setAttribute('aria-label', running ? 'Stop the autopilot' : 'Start the autopilot');
-    btn.className = `btn home-agent-btn${running ? '' : ' btn-quiet'}`;
-    btn.disabled = isViewer() || S.busy.has('ap');
-    btn.title = isViewer() ? VIEW_ONLY : '';
+    // Entries: buys that open a position, counted against the daily limit.
+    const max = fmt.num(a.limits?.max_trades_per_day);
+    const used = fmt.num(a.trades_today) || 0;
+    const box = $('ap-entries');
+    box.hidden = max === null || !(running || used > 0);
+    if (!box.hidden) {
+      $('ap-entries-bar').innerHTML = max > 0 && max <= 10 ? Array.from({ length: max }, (_, i) => `<i class="${i < used ? 'on' : ''}"></i>`).join('') : '';
+      $('ap-entries-text').textContent = `${Math.min(used, max)} of ${max} entries today`;
+    }
+    agentButton($('ap-btn'), running, S.busy.has('ap'), 'autopilot');
   }
   function paintAutopilotMeta() {
     const a = S.autopilot;
     if (!a) return;
-    const lim = a.limits || {};
-    const trades = `${a.trades_today ?? 0} of ${lim.max_trades_per_day ?? '—'} trades today`;
-    let doing;
-    if (!a.running) doing = a.last_error ? `Stopped: ${a.last_error}` : 'Off';
-    else if (a.current_symbol) doing = `Analyzing ${a.current_symbol}`;
-    else if (a.next_cycle_at) doing = Date.parse(a.next_cycle_at) <= API.now() ? 'Checking now' : `Next check in ${fmt.countdown(a.next_cycle_at)}`;
-    else doing = 'Starting';
-    const text = a.running ? `${doing} · ${trades}` : doing;
+    let text;
+    if (!a.running) text = a.last_error ? `Stopped: ${a.last_error}` : 'Off. Start it to check your stocks on a timer.';
+    else {
+      let doing;
+      if (a.current_symbol) doing = `Checking ${a.current_symbol}`;
+      else if (a.next_cycle_at) doing = Date.parse(a.next_cycle_at) <= API.now() ? 'Checking now' : `Next check in ${fmt.countdown(a.next_cycle_at)}`;
+      else doing = 'Starting';
+      const syms = a.config?.symbols || [];
+      const auto = syms.length === 1 && syms[0] === 'AUTO';
+      const n = auto ? (Array.isArray(a.universe) ? a.universe.length : 0) : syms.length;
+      text = n ? `${doing} · watching ${plural(n, 'stock')}` : auto ? `${doing} · watching today's in-play stocks` : doing;
+    }
     if ($('ap-meta').textContent !== text) $('ap-meta').textContent = text;
   }
 
-  const NB_MODE = { off: ['Signals only', ''], paper: ['Paper', 'pill-ok'], live: ['LIVE', 'pill-live'] };
+  const NB_MODE = { off: ['Signals only', ''], paper: ['Paper', 'pill-paper'], live: ['Live', 'pill-live'] };
   const newsbotShown = () => S.config?.newsbot_available !== false && S.newsbot?.available !== false && !!S.user?.is_owner;
   function paintNewsbot() {
     const item = $('nb-item');
@@ -164,42 +259,39 @@
     const p = b.process || {};
     const recent = b.last_activity && API.now() - Date.parse(b.last_activity) < 10 * 60 * 1000;
     const on = p.managed ? !!p.running : !!recent;
-    $('nb-dot').className = `dot ${on ? 'dot-on' : p.error ? 'dot-bad' : ''}`;
-    setPill($('nb-pill'), b.paused ? ['Paused', 'pill-warn'] : NB_MODE[b.execution] || NB_MODE.off);
-    const bits = [`${b.signals_today ?? 0} signal${b.signals_today === 1 ? '' : 's'} today`];
-    if (b.execution && b.execution !== 'off') bits.push(`${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} trades`);
+    $('nb-glyph').className = `ag home-agent-glyph ${on ? 'a-newsbot' : 'ag-neutral'}`;
+    setPill($('nb-state'), b.paused ? ['Paused', 'pill-warn'] : on ? ['Running', 'pill-ok'] : p.error ? ['Stopped', 'pill-bad'] : ['Off', '']);
+    setPill($('nb-pill'), NB_MODE[b.execution] || NB_MODE.off);
+    const bits = [plural(b.signals_today ?? 0, 'signal') + ' today'];
+    if (b.execution && b.execution !== 'off') bits.push(`${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} entries today`);
     if (p.managed && !p.running && p.error) bits.unshift(`Stopped: ${p.error}`);
-    else if (!p.managed) bits.push(recent ? 'running outside the desk' : 'not run by the desk');
+    else if (!p.managed) bits.push(recent ? 'running outside DeskPilot' : 'not run by DeskPilot');
     $('nb-meta').textContent = bits.join(' · ');
-    const btn = $('nb-btn');
-    btn.textContent = p.running ? 'Stop' : 'Start';
-    btn.setAttribute('aria-label', p.running ? 'Stop the news bot' : 'Start the news bot');
-    btn.className = `btn home-agent-btn${p.running ? '' : ' btn-quiet'}`;
-    btn.disabled = isViewer() || S.busy.has('nb');
-    btn.title = isViewer() ? VIEW_ONLY : '';
+    agentButton($('nb-btn'), !!p.running, S.busy.has('nb'), 'news bot');
   }
 
+  const minConfidence = () => fmt.num(S.params?.params?.min_confidence ?? S.autopilot?.limits?.min_confidence);
   function paintRules() {
-    const link = $('rules-link');
     const p = S.params?.params;
     const lim = S.autopilot?.limits || {};
-    const conf = fmt.num(p?.min_confidence ?? lim.min_confidence);
-    const trades = p?.max_trades_per_day ?? lim.max_trades_per_day;
+    const conf = minConfidence();
+    const entries = p?.max_trades_per_day ?? lim.max_trades_per_day;
     const bits = [];
-    if (conf !== null) bits.push(`≥ ${Math.round(conf * 100)}% confidence`);
-    if (trades !== undefined && trades !== null) bits.push(`${trades} trade${trades === 1 ? '' : 's'} a day`);
+    if (conf !== null) bits.push(`act at ${Math.round(conf * 100)}% confidence or more`);
+    if (entries !== undefined && entries !== null) bits.push(`${entries} ${entries === 1 ? 'entry' : 'entries'} a day`);
     const sizing = p?.sizing_method || 'confidence';
-    if (p && sizing === 'risk_based' && fmt.num(p.risk_per_trade_pct) !== null) bits.push(`${+p.risk_per_trade_pct}% risk per trade`);
+    if (p && sizing === 'risk_based' && fmt.num(p.risk_per_trade_pct) !== null) bits.push(`${+p.risk_per_trade_pct}% of equity at risk per trade`);
     else if (p && sizing === 'fixed_usd' && fmt.num(p.fixed_usd) !== null) bits.push(`${fmt.money(p.fixed_usd)} per trade`);
-    else if (p && sizing === 'pct_equity' && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.max_position_pct}% per trade`);
-    else if (p && sizing === 'confidence' && fmt.num(p.min_position_pct) !== null && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.min_position_pct}–${+p.max_position_pct}% per trade`);
-    link.textContent = bits.length ? `Rules: ${bits.join(' · ')} ›` : 'Trading rules ›';
-    link.setAttribute('aria-label', bits.length ? `Trading rules in force: ${bits.join(', ')}. Edit trading rules` : 'Edit trading rules');
+    else if (p && sizing === 'pct_equity' && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.max_position_pct}% of equity per trade`);
+    else if (p && sizing === 'confidence' && fmt.num(p.min_position_pct) !== null && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.min_position_pct}–${+p.max_position_pct}% of equity per trade`);
+    $('rules-text').textContent = bits.length ? `Your rules: ${bits.join(' · ')}.` : 'Your trading rules set when the agents may act.';
+    $('rules-link').setAttribute('aria-label', 'Edit trading rules');
   }
   async function loadParams() {
     try { S.params = await API.tradeParams(); } catch (err) { if (err.redirecting) return; S.params = null; }
     paintRules();
     paintAutopilot();
+    paintActivity();
   }
 
   async function toggleAutopilot() {
@@ -252,104 +344,189 @@
     }
   }
 
-  /* ═══ Latest signals ═══ */
+  /* ═══ Today's activity ═══ */
+  const signalId = (ev) => ev.signal_id || ev.data?.signal_id || null;
   const actorOf = (ev) => {
     if (ev.type === 'news_signal') return 'newsbot';
     const m = String(ev.message || '');
     if (/^BOT\b/.test(m)) return 'newsbot';
-    if (/^AUTO\b/.test(m) || ev.type === 'decision' || ev.type === 'strategy_signal') return 'autopilot';
+    if (/^AUTO\b/.test(m) || ev.type === 'strategy_signal' || ev.type === 'order_skipped') return 'autopilot';
     if (/^CLAUDE\b/.test(m)) return 'claude';
     if (/^MANUAL\b/.test(m)) return 'desk';
-    return null;
+    return ev.type === 'decision' ? 'autopilot' : null;
   };
-  // Before the signals API (3.7) lands: a rough signal per event, so the card is never blank.
-  function signalFromEvent(ev) {
+  const MODE_WORD = { paper: 'paper', live: 'live', record: 'local portfolio', signals: 'signals only' };
+  /** Side, size and price of an order event: from its data when there, else from its message. */
+  function orderFacts(ev) {
     const d = ev.data || {};
-    const t = Math.round(Date.parse(ev.timestamp) / 1000);
-    const agent = actorOf(ev);
-    if (ev.type === 'decision' || ev.type === 'strategy_signal') {
-      const rec = String(d.recommendation || '').toLowerCase();
-      if (rec !== 'buy' && rec !== 'sell') return null;
-      return { id: d.signal_id || `ev-${ev.id}`, symbol: ev.symbol, time: t, agent, side: rec, status: 'signal_only', placed: false, confidence: d.confidence, price: d.price };
-    }
-    if (ev.type === 'order_submitted' && d.submitted !== false) {
-      const o = d.fill || d.order || {};
-      const side = String(o.side || d.side || '').toLowerCase();
-      if (side !== 'buy' && side !== 'sell') return null;
-      return { id: d.signal_id || `ev-${ev.id}`, symbol: ev.symbol, time: t, agent, side, status: d.fill ? 'filled' : (o.status || 'working'), placed: true, qty: o.qty, fill_price: d.fill?.price, price: o.limit_price };
-    }
-    if (ev.type === 'order_skipped' || ev.type === 'order_failed') {
-      const side = String(d.side || d.order?.side || '').toLowerCase();
-      if (side !== 'buy' && side !== 'sell') return null;
-      return { id: d.signal_id || `ev-${ev.id}`, symbol: ev.symbol, time: t, agent, side, status: ev.type === 'order_failed' ? 'failed' : 'skipped', placed: false, skip_reason: d.skipped_reason || d.reason || ev.message };
-    }
-    return null;
+    const o = d.fill || d.order || {};
+    const m = String(ev.message || '');
+    const mm = m.match(/\b(BUY|SELL)\b\s*([\d.]+)?/i);
+    const pm = m.match(/@\s*\$?([\d,]+(?:\.\d+)?)/);
+    const side = String(o.side || d.side || (mm ? mm[1] : '')).toLowerCase();
+    const risk = d.risk || {};
+    return {
+      side: side === 'buy' || side === 'sell' ? side : null,
+      qty: fmt.num(o.qty ?? d.qty ?? d.quantity ?? (mm ? mm[2] : null)),
+      price: fmt.num(d.fill?.price ?? o.filled_avg_price ?? d.price ?? o.limit_price ?? (pm ? pm[1].replace(/,/g, '') : null)),
+      confidence: fmt.num(d.confidence ?? d.probability),
+      stop: fmt.num(risk.stop_loss ?? risk.stop ?? d.stop_price),
+      target: fmt.num(risk.take_profit ?? risk.target ?? d.take_profit),
+      mode: MODE_WORD[d.mode] || '',
+    };
   }
-  function statusLine(s) {
-    if (s.status === 'skipped') return `Not placed · ${s.skip_reason || 'a rule blocked it'}`;
-    if (s.status === 'failed') return `Failed · ${s.skip_reason || 'the order was refused'}`;
-    if (s.status === 'canceled') return 'Placed · canceled';
-    if (s.placed) {
-      const st = String(s.status || 'placed').replace(/_/g, ' ');
-      return s.fill_price ? `Placed · ${st} at ${fmt.px(s.fill_price)}` : `Placed · ${st}`;
-    }
-    return s.mode === 'signals' ? 'Signals mode · nothing ordered' : 'Signal only';
+  /** The broker's word on an order, matched by symbol, side and time. */
+  function orderStatus(symbol, side, t) {
+    const o = (S.account?.orders || []).find((x) => x.symbol === symbol && x.side === side && Math.abs(Date.parse(x.submitted_at) - t) < 120000);
+    const st = o ? String(o.status || '') : '';
+    if (st === 'filled') return ['Filled', 'pill-ok'];
+    if (st === 'partially_filled') return ['Part filled', 'pill-info'];
+    if (['canceled', 'expired', 'rejected', 'done_for_day'].includes(st)) return [st === 'rejected' ? 'Rejected' : 'Canceled', ''];
+    if (st) return ['Working', 'pill-info'];
+    return ['Placed', 'pill-ok'];
   }
-  let signalsLoading = null;
-  async function loadSignals() {
-    if (signalsLoading) return signalsLoading;
-    signalsLoading = (async () => {
-      const recent = S.events.filter((e) => e.symbol && SIGNAL_TYPES.has(e.type)).map((e) => e.symbol);
-      const syms = [...new Set([...recent, ...currentPositions().map((p) => p.symbol)])].slice(0, 4);
-      let fromApi = [];
-      let trades = [];
-      let apiWorks = false;
-      if (syms.length) {
-        const answers = await Promise.all(syms.map((s) => API.signals(s, '1Day', 30).catch(() => null)));
-        answers.forEach((a, i) => {
-          if (!a || !Array.isArray(a.signals)) return;
-          apiWorks = true;
-          fromApi.push(...a.signals.filter((s) => s.side === 'buy' || s.side === 'sell').map((s) => ({ ...s, symbol: s.symbol || syms[i] })));
-          trades.push(...(a.trades || []));
-        });
+  const confText = (c) => (c === null ? '' : `${Math.round(c * 100)}%`);
+  const shortReason = (r) => String(r || '').replace(/^confidence\s+\d+%\s*<\s*(\d+%)$/i, 'below $1').replace(/\s+/g, ' ').trim();
+
+  function buildActivity() {
+    const today = etDay(API.now());
+    const evs = S.events.filter((e) => e && ACTIVITY_TYPES.has(e.type) && Number.isFinite(Date.parse(e.timestamp)) && etDay(Date.parse(e.timestamp)) === today);
+    const acted = new Set();
+    const skipped = new Set();
+    for (const e of evs) {
+      const id = signalId(e);
+      if (!id) continue;
+      if (e.type === 'order_submitted' || e.type === 'order_failed') acted.add(id);
+      if (e.type === 'order_skipped') skipped.add(id);
+    }
+    const min = minConfidence();
+    const seen = new Set();
+    const rows = [];
+    const quiet = [];
+    for (const e of evs) {
+      const id = signalId(e);
+      const key = `${e.type}|${id || e.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const t = Date.parse(e.timestamp);
+      const d = e.data || {};
+      const agent = actorOf(e);
+      const who = agent ? UI.agentName(agent) : '';
+      const base = { t, symbol: e.symbol || '', id, who };
+      if (e.type === 'order_submitted' && d.submitted !== false) {
+        const f = orderFacts(e);
+        const verb = f.side === 'sell' ? 'Sold' : f.side === 'buy' ? 'Bought' : 'Order placed';
+        const size = f.qty !== null ? ` · ${plural(+f.qty, 'share')}${f.price !== null ? ` at ${fmt.px(f.price)}` : ''}` : '';
+        const meta = [who, f.mode, f.stop !== null && f.target !== null ? `stop ${fmt.px(f.stop)}, target ${fmt.px(f.target)}` : ''].filter(Boolean);
+        rows.push({ ...base, kind: 'order', side: f.side, conf: f.confidence, title: `${verb} ${base.symbol}${size}`.trim(), meta: meta.join(' · ') || String(e.message || '') });
+      } else if (e.type === 'order_submitted' || e.type === 'order_failed') {
+        const f = orderFacts(e);
+        const why = String(e.message || '').split(/ failed - | · /).slice(1).join(' · ') || 'The order was refused.';
+        rows.push({ ...base, kind: 'failed', side: f.side, conf: f.confidence, title: `${f.side === 'sell' ? 'Sell' : f.side === 'buy' ? 'Buy' : 'Order'} failed${base.symbol ? ` · ${base.symbol}` : ''}`, meta: [who, why].filter(Boolean).join(' · ') });
+      } else if (e.type === 'order_cancelled') {
+        rows.push({ ...base, kind: 'note', icon: 'x', title: `Order canceled${base.symbol ? ` · ${base.symbol}` : ''}`, meta: who || 'You' });
+      } else if (e.type === 'flatten') {
+        rows.push({ ...base, kind: 'note', icon: 'out', title: 'Positions closed for the day', meta: String(e.message || '').replace(/^Flatten:\s*/, '') });
+      } else if (e.type === 'order_skipped') {
+        const m = String(e.message || '').match(/:\s*(BUY|SELL)\s+not placed\s+-\s+(.*)$/i);
+        const cm = String(e.message || '').match(/confidence\s+(\d+)%/i);
+        quiet.push({ ...base, rec: m ? m[1].toLowerCase() : '', conf: cm ? cm[1] / 100 : null, reason: shortReason(m ? m[2] : d.skip_reason || 'not placed') });
+      } else if (e.type === 'news_signal') {
+        const s = d.signal;
+        if (!s || (s.side !== 'buy' && s.side !== 'sell') || s.placed || (id && acted.has(id))) continue; // headlines with no call are not checks
+        if (e.level === 'warning' || s.status === 'skipped') quiet.push({ ...base, rec: s.side, conf: fmt.num(s.confidence), reason: shortReason(s.skip_reason || 'a rule blocked it') });
+        else rows.push({ ...base, kind: 'signal', side: s.side, conf: fmt.num(s.confidence), title: `${s.side === 'sell' ? 'Sell' : 'Buy'} signal · ${base.symbol}`, meta: `${who} · signal only, nothing ordered` });
+      } else { // decision, strategy_signal
+        if (id && (acted.has(id) || skipped.has(id))) continue; // the order or the skip tells it
+        const rec = String(d.recommendation || d.action || '').toLowerCase();
+        const conf = fmt.num(d.confidence);
+        if (rec !== 'buy' && rec !== 'sell') quiet.push({ ...base, rec: 'hold', conf, reason: '' });
+        else if (min !== null && conf !== null && conf < min) quiet.push({ ...base, rec, conf, reason: `below ${Math.round(min * 100)}%` });
+        else rows.push({ ...base, kind: 'signal', side: rec, conf, title: `${rec === 'sell' ? 'Sell' : 'Buy'} signal · ${base.symbol}${fmt.num(d.price) !== null ? ` at ${fmt.px(d.price)}` : ''}`, meta: `${who || 'Agent'} · signal only, nothing ordered` });
       }
-      if (!apiWorks) fromApi = S.events.map(signalFromEvent).filter(Boolean);
-      fromApi.sort((x, y) => (y.time || 0) - (x.time || 0));
-      S.signals = { list: fromApi.slice(0, 3), trades };
-      paintSignals();
-    })().finally(() => { signalsLoading = null; });
-    return signalsLoading;
+    }
+    // Closed trades: on the sell that closed them when it is listed, else a row of their own.
+    for (const tr of S.pnl?.trades || []) {
+      const t = fmt.num(tr.time) * 1000;
+      if (!Number.isFinite(t) || etDay(t) !== today || fmt.num(tr.pnl) === null) continue;
+      const sell = rows.find((r) => r.kind === 'order' && r.side === 'sell' && r.symbol === tr.symbol && r.pnl === undefined && Math.abs(r.t - t) < 180000);
+      if (sell) { sell.pnl = tr.pnl; sell.meta = [sell.meta, 'trade closed'].filter(Boolean).join(' · '); continue; }
+      rows.push({ t, symbol: tr.symbol, id: null, kind: 'order', side: 'sell', conf: null, pnl: tr.pnl,
+        title: `Closed ${tr.symbol} · ${plural(+tr.qty, 'share')} at ${fmt.px(tr.exit_price)}`,
+        meta: [UI.agentName(tr.agent), `entry ${fmt.px(tr.entry_price)}`, 'trade closed'].join(' · ') });
+    }
+    rows.sort((a, b) => b.t - a.t);
+    quiet.sort((a, b) => b.t - a.t);
+    return { rows, quiet };
   }
-  const loadSignalsSoon = later(loadSignals, 1500);
-  function paintSignals() {
-    const ul = $('sig-list');
-    const list = S.signals?.list || [];
-    if (!list.length) {
-      ul.innerHTML = '<li class="empty"><p class="empty-title">No signals yet</p><p class="empty-body">When an agent wants to buy or sell, it shows up here.</p></li>';
+
+  function activityRow(r) {
+    const href = r.symbol ? `/trade/${encodeURIComponent(r.symbol)}${r.id ? `?signal=${encodeURIComponent(r.id)}` : ''}` : '';
+    let chip;
+    if (r.kind === 'note') chip = `<span class="home-act-note">${UI.icon(r.icon, 'icon-sm')}</span>`;
+    else if (r.kind === 'failed') chip = UI.signalTag({ side: r.side || 'buy', status: 'failed', confidence: r.conf, symbol: r.symbol }).outerHTML;
+    else if (r.side) chip = UI.signalChip(r.side, confText(r.conf), { placed: r.kind === 'order' });
+    else chip = `<span class="home-act-note">${UI.icon('check', 'icon-sm')}</span>`;
+    let side = '';
+    if (fmt.num(r.pnl) !== null) side = gain(r.pnl);
+    else if (r.kind === 'order') { const [label, cls] = orderStatus(r.symbol, r.side, r.t); side = `<span class="pill ${cls}">${esc(label)}</span>`; }
+    else if (r.kind === 'failed') side = '<span class="pill pill-bad">Failed</span>';
+    else if (r.kind === 'signal') side = '<span class="pill">Signal only</span>';
+    const text = `<span class="home-act-title">${esc(r.title)}</span><span class="home-act-meta">${esc(r.meta)}</span>`;
+    return `<li class="home-act-row"><span class="home-act-time num">${esc(fmt.etTime(r.t))}</span><span class="home-act-chip">${chip}</span>`
+      + (href ? `<a class="home-act-main" href="${href}">${text}</a>` : `<div class="home-act-main">${text}</div>`)
+      + (side ? `<span class="home-act-side">${side}</span>` : '') + '</li>';
+  }
+  function quietRow(quiet, hasRows) {
+    const n = quiet.length;
+    const calls = quiet.filter((q) => q.rec === 'buy' || q.rec === 'sell');
+    const best = calls.reduce((m, q) => (q.conf !== null && (m === null || q.conf > m) ? q.conf : m), null);
+    const min = minConfidence();
+    const syms = [...new Set(quiet.map((q) => q.symbol).filter(Boolean))];
+    const bits = [];
+    if (best !== null && min !== null) bits.push(`best ${confText(best)}, needs ${confText(min)}`);
+    else if (best !== null) bits.push(`best signal ${confText(best)} confidence`);
+    else bits.push('nothing worth acting on');
+    if (syms.length) bits.push(`${syms.slice(0, 4).join(', ')}${syms.length > 4 ? ` and ${syms.length - 4} more` : ''}`);
+    const shown = quiet.slice(0, 8);
+    const detail = shown.map((q) => `<li>${esc([fmt.etTime(q.t), q.symbol, `${q.rec || 'check'}${q.conf !== null ? ` ${confText(q.conf)}` : ''}`, q.reason].filter(Boolean).join(' · '))}</li>`).join('')
+      + (n > shown.length ? `<li class="home-quiet-more">and ${plural(n - shown.length, 'earlier check')}</li>` : '');
+    return `<li class="home-act-quiet"><div class="home-act-row"><span class="home-act-time num">${esc(fmt.etTime(quiet[0].t))}</span>`
+      + `<span class="home-act-chip"><span class="home-act-note">${UI.icon('clock', 'icon-sm')}Quiet</span></span>`
+      + `<div class="home-act-main"><span class="home-act-title home-quiet-title">${esc(plural(n, 'check'))}${hasRows ? '' : ' today'}, no action</span>`
+      + `<span class="home-act-meta">${esc(bits.join(' · '))}</span></div>`
+      + `<button type="button" class="btn btn-sm" id="quiet-toggle" aria-expanded="${S.quietOpen}" aria-controls="quiet-detail">${S.quietOpen ? 'Hide' : 'Show'}<span class="sr-only"> the checks</span></button></div>`
+      + `<ul class="home-quiet-list num" id="quiet-detail"${S.quietOpen ? '' : ' hidden'}>${detail}</ul></li>`;
+  }
+  function paintActivity() {
+    const ul = $('act-list');
+    if (!S.eventsLoaded) return;
+    const { rows, quiet } = buildActivity();
+    if (!rows.length && !quiet.length) {
+      ul.innerHTML = `<li>${UI.empty({ icon: 'clock', title: 'Nothing yet today', body: 'Orders, fills and closed trades show up here as they happen.' })}</li>`;
       return;
     }
-    ul.replaceChildren(...list.map((s) => {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.className = 'list-row home-sig';
-      a.href = `/trade/${encodeURIComponent(s.symbol)}${s.id ? `?signal=${encodeURIComponent(s.id)}` : ''}`;
-      const trade = (S.signals.trades || []).find((t) => t.exit && t.exit.signal_id === s.id) || (S.signals.trades || []).find((t) => t.open && t.entry && t.entry.signal_id === s.id);
-      const pnl = trade ? fmt.num(trade.pnl) : null;
-      a.appendChild(UI.signalTag(s));
-      const main = document.createElement('div');
-      main.className = 'list-row-main';
-      main.innerHTML = `<div><b class="list-row-title">${esc(s.symbol)}</b> <span class="list-row-meta">${esc(UI.agentName(s.agent))}${s.time ? ` · ${esc(fmt.etTime(s.time * 1000))}` : ''}</span></div>`
-        + `<div class="list-row-meta">${esc(statusLine(s))}</div>`;
-      a.appendChild(main);
-      if (pnl !== null) {
-        const side = document.createElement('span');
-        side.className = `list-row-side ${dirClass(pnl)}`;
-        side.textContent = `${trade.open ? 'open ' : ''}${fmt.money(pnl, true)}`;
-        a.appendChild(side);
-      }
-      li.appendChild(a);
-      return li;
-    }));
+    const MAX = 6;
+    ul.innerHTML = rows.slice(0, MAX).map(activityRow).join('')
+      + (rows.length > MAX ? `<li class="home-act-row"><a class="home-more" href="/agents">${esc(plural(rows.length - MAX, 'more event'))} in all activity</a></li>` : '')
+      + (quiet.length ? quietRow(quiet, rows.length > 0) : '');
+  }
+  const paintActivitySoon = later(paintActivity, 400);
+  $('act-list').addEventListener('click', (e) => {
+    if (!e.target.closest('#quiet-toggle')) return;
+    S.quietOpen = !S.quietOpen;
+    paintActivity();
+    $('quiet-toggle')?.focus();
+  });
+  async function loadEvents() {
+    try {
+      const more = await API.getEvents(500);
+      const have = new Set(S.events.map((e) => `${e.type}|${signalId(e) || e.id}`));
+      for (const e of Array.isArray(more) ? more : []) if (e && !have.has(`${e.type}|${signalId(e) || e.id}`)) S.events.push(e);
+      S.events.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    } catch (err) { if (err.redirecting) return; }
+    S.eventsLoaded = true;
+    paintActivity();
   }
 
   /* ═══ Positions ═══ */
@@ -365,44 +542,97 @@
   function agentOfPosition(p) {
     if (Array.isArray(p.lots)) {
       const agents = [...new Set(p.lots.map((l) => l.agent))];
-      if (agents.length === 1 && !(p.unattributed_qty > 0)) return UI.agentName(agents[0]);
-      return agents.length ? 'Several agents' : '';
+      if (agents.length === 1 && !(p.unattributed_qty > 0)) return agents[0];
+      return agents.length ? 'several' : '';
     }
     const fills = (S.portfolio?.fills || []).filter((f) => f.symbol === p.symbol && f.side === 'buy');
     const src = fills.length ? fills[fills.length - 1].source : null;
-    return src === 'autopilot' ? 'Autopilot' : src === 'desk' || src === 'manual' ? 'You' : src === 'simulation' ? 'Simulation' : '';
+    return src === 'autopilot' ? 'autopilot' : src === 'desk' || src === 'manual' ? 'desk' : src === 'simulation' ? 'simulation' : '';
+  }
+  const AGENT_ICON = { autopilot: 'autopilot', newsbot: 'news', desk: 'user', claude: 'bot', simulation: 'layers' };
+  function openedBy(agent) {
+    if (!agent) return '<span class="home-muted">—</span>';
+    if (agent === 'several') return 'Several agents';
+    return `<span class="home-by">${UI.icon(AGENT_ICON[agent] || 'bot', 'icon-sm')}${esc(UI.agentName(agent))}</span>`;
+  }
+  function stopTarget(p) {
+    const lots = (p.lots || []).filter((l) => fmt.num(l.stop) !== null || fmt.num(l.take_profit) !== null);
+    if (!lots.length) return '<span class="home-muted">—</span>';
+    const pairs = [...new Set(lots.map((l) => `${fmt.px(l.stop)} → ${fmt.px(l.take_profit)}`))];
+    return pairs.length === 1 ? esc(pairs[0]) : 'Several';
   }
   function paintPositions() {
-    const ul = $('pos-list');
+    const body = $('pos-body');
     const all = currentPositions();
     const note = brokerMode() && S.account && !S.account.connected ? S.account.message : null;
+    setPill($('pos-count'), all.length ? [`${all.length} open`, ''] : []);
     if (!all.length) {
-      ul.innerHTML = `<li class="empty"><p class="empty-title">No open positions</p><p class="empty-body">${esc(note || 'Buy from the Chart page, or let the autopilot trade.')}</p></li>`;
+      body.innerHTML = UI.empty({ icon: 'portfolio', title: 'No open positions', body: note || 'Buy from the Trade page, or let the autopilot trade.' });
       return;
     }
-    ul.innerHTML = all.slice(0, 4).map((p) => {
+    const MAX = 6;
+    const rows = all.slice(0, MAX).map((p) => {
       const q = S.quotes[p.symbol];
+      const last = fmt.num(q?.last) ?? fmt.num(p.current_price);
       const upl = fmt.num(p.unrealized_pl);
-      const who = agentOfPosition(p);
-      return `<li><a class="list-row" href="/trade/${encodeURIComponent(p.symbol)}">`
-        + `<div class="list-row-main"><b class="list-row-title">${esc(p.symbol)}</b> <span class="list-row-meta num">${esc(+p.qty)} @ ${esc(fmt.px(p.avg_entry_price))}${who ? ` · ${esc(who)}` : ''}</span>`
-        + `${q ? `<div class="list-row-meta num">now ${esc(fmt.px(q.last))}</div>` : ''}</div>`
-        + `<span class="list-row-side num ${dirClass(upl)}">${upl === null ? '—' : `${arrow(upl)}${esc(fmt.money(upl, true))}`}</span></a></li>`;
-    }).join('') + (all.length > 4 ? `<li><a class="list-row home-more" href="/portfolio">All ${all.length} positions ›</a></li>` : '');
+      const pc = fmt.num(p.unrealized_plpc);
+      return `<tr><td><a class="home-pos-sym" href="/trade/${encodeURIComponent(p.symbol)}">${esc(p.symbol)}</a></td>`
+        + `<td class="r">${esc(+p.qty)}</td><td class="r home-col-d">${esc(fmt.px(p.avg_entry_price))}</td><td class="r">${esc(fmt.px(last))}</td>`
+        + `<td class="r">${upl === null ? '—' : gain(upl, `${fmt.money(upl, true)}${pc === null ? '' : ` (${fmt.pct(pc)})`}`)}</td>`
+        + `<td class="num home-col-d">${stopTarget(p)}</td><td class="home-col-d">${openedBy(agentOfPosition(p))}</td></tr>`;
+    }).join('');
+    body.innerHTML = '<div class="table-wrap"><table class="table home-pos"><thead><tr><th scope="col">Symbol</th><th scope="col" class="r">Qty</th>'
+      + '<th scope="col" class="r home-col-d">Entry</th><th scope="col" class="r">Last</th><th scope="col" class="r">Open P&amp;L</th>'
+      + '<th scope="col" class="home-col-d">Stop → target</th><th scope="col" class="home-col-d">Opened by</th></tr></thead>'
+      + `<tbody>${rows}</tbody></table></div>`
+      + (all.length > MAX ? `<a class="home-more" href="/portfolio">All ${all.length} positions</a>` : '');
   }
 
   /* ═══ Watchlist ═══ */
   let editing = false;
+  const SPARK_MAX = 12; // one small bars request per symbol, once; a longer list shows price and change only
+  function sparkSvg(sym) {
+    const v = S.sparks[sym];
+    if (!Array.isArray(v) || v.length < 2) return '';
+    const lo = Math.min(...v), hi = Math.max(...v);
+    const W = 64, H = 24;
+    const pts = v.map((c, i) => [(i / (v.length - 1)) * W, hi === lo ? H / 2 : 2 + (H - 4) * (1 - (c - lo) / (hi - lo))]);
+    const dir = v[v.length - 1] > v[0] ? 'up' : v[v.length - 1] < v[0] ? 'down' : 'flat';
+    return `<svg class="home-spark ${dir}" viewBox="0 0 ${W} ${H}" aria-hidden="true" focusable="false"><path d="${linePath(pts)}"/></svg>`;
+  }
+  async function loadSparks() {
+    const list = UI.watchlist.get();
+    if (list.length > SPARK_MAX) return;
+    const todo = list.filter((s) => !(s in S.sparks));
+    if (!todo.length) return;
+    for (const s of todo) S.sparks[s] = null; // asked once
+    const next = async () => {
+      const sym = todo.shift();
+      if (!sym) return;
+      try {
+        const b = await API.getDeskBars(sym, '15Min', 30);
+        const closes = (b?.bars || []).map((x) => fmt.num(x.close)).filter((x) => x !== null);
+        if (closes.length > 1) {
+          S.sparks[sym] = closes;
+          const slot = $('watch-list').querySelector(`[data-sym="${CSS.escape(sym)}"] .home-spark-slot`);
+          if (slot) slot.innerHTML = sparkSvg(sym);
+        }
+      } catch (err) { if (err.redirecting) return; }
+      await next();
+    };
+    await Promise.all([next(), next(), next()]);
+  }
+  const changeHtml = (ch) => (ch === null ? '<span class="home-muted">—</span>' : UI.delta(ch, fmt.pct(ch)));
   function paintWatch() {
     const list = UI.watchlist.get();
     const ul = $('watch-list');
-    if (!list.length) { ul.innerHTML = '<li class="empty"><p class="empty-title">Nothing on your watchlist</p><p class="empty-body">Add a symbol to follow its price.</p></li>'; return; }
+    if (!list.length) { ul.innerHTML = `<li>${UI.empty({ icon: 'eye', title: 'Nothing on your watchlist', body: 'Add a symbol to follow its price.' })}</li>`; return; }
     ul.innerHTML = list.map((s) => {
       const q = S.quotes[s];
       const ch = q ? fmt.num(q.change_pct) : null;
-      return `<li class="home-watch-item" data-sym="${esc(s)}"><a class="list-row" href="/trade/${encodeURIComponent(s)}">`
-        + `<b class="list-row-title grow">${esc(s)}</b><span class="num home-last">${q ? esc(fmt.px(q.last)) : '—'}</span>`
-        + `<span class="pill num home-chg ${ch > 0 ? 'pill-ok' : ch < 0 ? 'pill-bad' : ''}">${ch === null ? '—' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${esc(fmt.pct(ch))}`}</span></a>`
+      return `<li class="home-watch-item" data-sym="${esc(s)}"><a class="home-watch-row" href="/trade/${encodeURIComponent(s)}">`
+        + `<b class="home-watch-sym">${esc(s)}</b><span class="home-spark-slot">${sparkSvg(s)}</span>`
+        + `<span class="num home-last">${q ? esc(fmt.px(q.last)) : '—'}</span><span class="home-chg">${changeHtml(ch)}</span></a>`
         + `${editing ? `<button type="button" class="btn btn-quiet btn-sm home-watch-rm" data-rm="${esc(s)}" aria-label="Remove ${esc(s)} from the watchlist">Remove</button>` : ''}</li>`;
     }).join('');
   }
@@ -411,11 +641,8 @@
       const li = $('watch-list').querySelector(`[data-sym="${CSS.escape(sym)}"]`);
       if (!li) continue;
       const q = S.quotes[sym];
-      const ch = fmt.num(q.change_pct);
       li.querySelector('.home-last').textContent = fmt.px(q.last);
-      const pill = li.querySelector('.home-chg');
-      pill.className = `pill num home-chg ${ch > 0 ? 'pill-ok' : ch < 0 ? 'pill-bad' : ''}`;
-      pill.textContent = ch === null ? '—' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${fmt.pct(ch)}`;
+      li.querySelector('.home-chg').innerHTML = changeHtml(fmt.num(q.change_pct));
     }
   }
   function syncWatch() { UI.socket.watch('home', [...UI.watchlist.get(), ...currentPositions().map((p) => p.symbol)]); }
@@ -448,14 +675,14 @@
     UI.watchlist.remove(b.dataset.rm);
     $('watch-input').focus();
   });
-  UI.watchlist.onChange(() => { paintWatch(); syncWatch(); });
+  UI.watchlist.onChange(() => { paintWatch(); syncWatch(); loadSparks(); });
 
   /* ═══ Live updates ═══ */
   function onEvent(ev) {
     if (!ev) return;
     S.events.unshift(ev);
-    if (S.events.length > 200) S.events.length = 200;
-    if (SIGNAL_TYPES.has(ev.type)) loadSignalsSoon();
+    if (S.events.length > 700) S.events.length = 700;
+    if (ACTIVITY_TYPES.has(ev.type)) paintActivitySoon();
     if (ORDER_TYPES.has(ev.type)) refreshAccountSoon();
   }
   function wireSocket() {
@@ -465,10 +692,10 @@
       if (d?.newsbot) { S.newsbot = d.newsbot; paintNewsbot(); }
       if (Array.isArray(d?.portfolios)) S.portfolioNames = d.portfolios;
       if (d?.account) setAccount(d.account);
-      loadSignals();
+      loadEvents();
     });
     UI.socket.on('event', onEvent);
-    UI.socket.on('account', (d) => { setAccount(d); paintPositions(); });
+    UI.socket.on('account', (d) => { setAccount(d); paintPositions(); paintActivitySoon(); });
     UI.socket.on('autopilot', (d) => { S.autopilot = d; paintAutopilot(); paintRules(); });
     UI.socket.on('newsbot', (d) => { S.newsbot = d; paintNewsbot(); });
     UI.socket.on('newsbot_process', (d) => { if (S.newsbot) { S.newsbot = { ...S.newsbot, process: d }; paintNewsbot(); } });
@@ -476,7 +703,7 @@
       const changed = Object.keys(data || {});
       Object.assign(S.quotes, data || {});
       updateQuoteRows(changed);
-      if (changed.some((s) => currentPositions().some((p) => p.symbol === s)) && !brokerMode()) paintPositionsSoon();
+      if (changed.some((s) => currentPositions().some((p) => p.symbol === s))) paintPositionsSoon();
     });
     UI.socket.on('settings_changed', (d) => { if (d?.what === 'trade_params') loadParams(); if (d?.what === 'selection') loadSetup(); });
     UI.socket.on('socket', (d) => { if (d.state === 'open' && d.again) resync(); });
@@ -485,6 +712,7 @@
   function resync() {
     refreshAccount();
     refreshPositions();
+    refreshPnl();
     API.getAutopilot().then((a) => { S.autopilot = a; paintAutopilot(); }).catch(() => {});
     if (newsbotShown()) API.getNewsbot().then((b) => { S.newsbot = b; paintNewsbot(); }).catch(() => {});
     loadParams();
@@ -494,6 +722,8 @@
   $('nb-btn').addEventListener('click', toggleNewsbot);
   setInterval(() => { if (!document.hidden && S.autopilot?.running) paintAutopilotMeta(); }, 1000);
   setInterval(() => { if (!document.hidden && !brokerMode() && S.config) refreshAccount(); }, 15000);
+  setInterval(() => { if (!document.hidden) paintDate(); }, 30000);
+  paintDate();
 
   /* ═══ Start ═══ */
   UI.boot(async () => {
@@ -502,6 +732,10 @@
     S.user = user;
     S.config = await UI.config();
     S.user = S.config.user || user;
+    paintDate();
+    $('ap-glyph').innerHTML = UI.icon('autopilot');
+    $('nb-glyph').innerHTML = UI.icon('news');
+    $('watch-edit').innerHTML = `${UI.icon('plus', 'icon-sm')}Add`;
     const [ap, nb, pf] = await Promise.all([
       API.getAutopilot().catch(() => null),
       newsbotShown() ? API.getNewsbot().catch(() => null) : Promise.resolve(null),
@@ -522,6 +756,9 @@
     syncWatch();
     loadSetup();
     loadParams();
-    loadSignals();
+    refreshPnl();
+    loadSparks();
+    // The socket's hello normally brings the first events; ask directly if it has not by now.
+    setTimeout(() => { if (!S.eventsLoaded) loadEvents(); }, 2500);
   });
 })();

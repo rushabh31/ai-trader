@@ -31,45 +31,54 @@
   /** Why the switch to live is not possible right now ('' = it is). */
   function liveBlocker(d) {
     if (!Settings.canWrite()) return 'You have view-only access.';
-    if (!d.live_allowed || !d.live_allowed.server) return 'Live trading is off on this server (ALPACA_LIVE_TRADING). The person who runs the desk turns it on.';
+    if (!d.live_allowed || !d.live_allowed.server) return 'Live trading is off on this server. Only the person who runs it can turn it on.';
     const lc = liveConn(d);
     if (!lc) return 'Connect your Alpaca live keys in Connections first.';
-    if (!lc.verified_at) return 'Check your Alpaca live connection first (Re-check on its card).';
+    if (!lc.verified_at) return 'Check your Alpaca live connection first: choose Check again on its card in Connections.';
     return '';
   }
 
   function mountLive(root) {
     live.root = root;
     root.innerHTML = `
-      <div class="card st-card">
-        <div class="card-h"><h3 class="card-title">Where orders go</h3><span class="pill" data-l="server"></span></div>
-        <p class="st-big" data-l="active"></p>
-        <p class="muted st-note" data-l="note"></p>
-        <div class="st-actions">
-          <button type="button" class="btn btn-go" data-l="to-live" hidden>Switch to live</button>
-          <button type="button" class="btn" data-l="to-paper" hidden>Switch to paper</button>
+      <div class="card st-card lv-status" data-l="status">
+        <span data-l="badge"></span>
+        <div class="lv-status-text"><p class="lv-status-title" data-l="active"></p><p class="st-small" data-l="note"></p></div>
+        <button type="button" class="btn" data-l="to-paper" hidden>Switch to paper</button>
+      </div>
+      <p class="st-msg" data-l="msg" role="status"></p>
+      <div class="card st-card lv-unlock">
+        <h3 class="card-title lv-h">What unlocks live trading</h3>
+        <ol class="lv-steps" data-l="steps"></ol>
+        <div class="lv-go">
+          <button type="button" class="btn btn-go" data-l="to-live" aria-describedby="lv-why">${UI.icon('lock')}Switch to live</button>
+          <span class="st-small" id="lv-why" data-l="why"></span>
         </div>
-        <p class="st-msg" data-l="msg" role="status"></p>
       </div>
       <form class="card st-card" data-l="limits" novalidate>
-        <div class="card-h"><h3 class="card-title">Live limits</h3></div>
-        <p class="muted st-note" data-l="lead"></p>
-        <div class="st-fields">${LIMITS.map((l) => `
+        <h3 class="card-title">Live limits</h3>
+        <p class="st-note" data-l="lead"></p>
+        <div class="st-fields lv-limits">${LIMITS.map((l) => `
           <div class="field">
-            <label class="field-label" for="lim-${l.name}">${esc(l.label)} <span class="field-unit">(${esc(l.unit)})</span></label>
+            <label class="field-label" for="lim-${l.name}">${esc(l.label)}${l.unit === 'USD' ? ' (USD)' : ''}</label>
             <input class="field-input" id="lim-${l.name}" name="${l.name}" inputmode="${l.int ? 'numeric' : 'decimal'}" autocomplete="off" aria-describedby="lim-${l.name}-hint">
             <span class="field-hint" id="lim-${l.name}-hint"></span>
           </div>`).join('')}
         </div>
-        <div class="st-actions"><button type="submit" class="btn btn-go" data-l="lim-save">Save limits</button></div>
+        <div class="st-actions"><button type="submit" class="btn" data-l="lim-save">Save limits</button></div>
         <p class="st-msg" data-l="lim-msg" role="status"></p>
       </form>
-      <div class="card st-card">
-        <div class="card-h"><h3 class="card-title">Ceilings in effect</h3></div>
-        <p class="muted st-note">Every real-money order is clamped last by these, after your trading rules. A rule of yours can make a live order smaller or rarer, never larger.</p>
-        <dl class="st-dl" data-l="ceil"></dl>
+      <div class="card st-card lv-preview" data-l="preview" hidden>
+        <div class="lv-preview-h">${UI.modeBadge('live')}<h3 class="card-title">Preview: the confirmation you will see</h3></div>
+        <p class="st-note" data-l="preview-text"></p>
+        <div class="st-fields">
+          <div class="field"><label class="field-label" for="lv-prev-pass">Your password</label><input class="field-input" id="lv-prev-pass" type="password" autocomplete="off" disabled></div>
+          <div class="field"><label class="field-label" for="lv-prev-word">Type LIVE to confirm</label><input class="field-input" id="lv-prev-word" type="text" placeholder="LIVE" autocomplete="off" disabled></div>
+        </div>
       </div>`;
     const q = (k) => root.querySelector(`[data-l="${k}"]`);
+    // The button stays focusable while locked so its reason can be read; liveSwitch() checks
+    // every step again (and so does the server) before anything is asked or sent.
     q('to-live').addEventListener('click', () => Settings.liveSwitch());
     q('to-paper').addEventListener('click', async () => {
       const b = q('to-paper');
@@ -78,15 +87,25 @@
       try {
         await API.setActiveEnv('paper');
         msg(q('msg'), '');
-        UI.toast('Trading account: paper', { kind: 'ok' });
+        UI.toast('Orders now go to your paper account', { kind: 'ok' });
         await Settings.connections(true);
       } catch (err) {
         b.disabled = false;
         msg(q('msg'), Settings.errText(err), 'bad');
       }
     });
+    q('steps').addEventListener('click', (e) => { if (e.target.closest('[data-l="go-conn"]')) Settings.go('connections'); });
     q('limits').addEventListener('submit', saveLimits);
     Settings.on('connections', renderLive);
+  }
+
+  /** One row of the checklist: done shows a tick, not done a lock, and the pill says the state in words. */
+  function stepRow(n, done, title, pill, pillKind, text, action = '') {
+    return `<li class="lv-step${done ? ' lv-step-done' : ''}">
+      <span class="lv-step-ico" aria-hidden="true">${UI.icon(done ? 'check' : 'lock')}</span>
+      <div class="lv-step-main"><div class="lv-step-h"><b>${n}. ${esc(title)}</b><span class="pill ${pillKind}">${esc(pill)}</span><span class="sr-only">${done ? '(done)' : '(not done)'}</span></div>
+        <p class="st-small">${esc(text)}</p></div>${action}
+    </li>`;
   }
 
   function renderLive(d) {
@@ -96,27 +115,42 @@
     const serverOn = !!(d.live_allowed && d.live_allowed.server);
     const isLive = d.active_env === 'live';
     const managed = envManagedAccount(d);
-    q('server').className = `pill ${serverOn ? 'pill-warn' : ''}`;
-    q('server').textContent = serverOn ? 'Server live switch: on' : 'Server live switch: off';
-    q('active').innerHTML = managed
-      ? 'Orders go to the Alpaca account set by the <b>server environment</b>.'
-      : isLive ? 'Orders go to your <b class="st-live-word">LIVE</b> Alpaca account. Real money.' : 'Orders go to your Alpaca <b>paper</b> account. Pretend money.';
-    const notes = [];
-    if (managed) {
-      q('to-live').hidden = true; q('to-paper').hidden = true;
-      notes.push('Your account follows the server settings (ALPACA_TRADING_BASE_URL and ALPACA_LIVE_TRADING). Save Alpaca keys in Connections to choose here instead.');
-    } else {
-      const why = liveBlocker(d);
-      q('to-live').hidden = isLive;
-      q('to-paper').hidden = !isLive;
-      q('to-live').disabled = !!why;
-      q('to-paper').disabled = !Settings.canWrite();
-      if (!isLive && why) notes.push(why);
-      if (!isLive && !why) notes.push('Switching asks for your password and the word LIVE. Your autopilot stops when the account switches.');
-      if (isLive) notes.push('Every order from the desk and your autopilot uses real money. Switching back to paper needs no password.');
-      if (isLive && !serverOn) notes.push("The server's live switch is off, so no live order can be sent until it is turned on again.");
-    }
-    q('note').textContent = notes.join(' ');
+    const lc = liveConn(d);
+    const connOk = !!(lc && lc.verified_at);
+    const why = liveBlocker(d);
+
+    q('status').classList.toggle('lv-status-live', isLive && !managed);
+    q('badge').innerHTML = managed ? `<span class="mode-badge lv-badge-server">${UI.icon('layers')}Server</span>` : UI.modeBadge(isLive ? 'live' : 'paper');
+    q('active').textContent = managed ? 'Orders go to the Alpaca account set on the server'
+      : isLive ? 'Orders go to your live Alpaca account' : 'Orders go to your Alpaca paper account';
+    q('note').textContent = managed ? 'Save your own Alpaca keys in Connections to choose paper or live here.'
+      : isLive ? `Real money. Switching back to paper needs no password.${serverOn ? '' : ' Live trading is off on the server, so no live order can be sent right now.'}`
+        : 'Pretend money. Nothing here can touch a real account right now.';
+    q('to-paper').hidden = managed || !isLive;
+    q('to-paper').disabled = !Settings.canWrite();
+
+    q('steps').innerHTML = [
+      stepRow(1, serverOn, 'The server allows live trading', serverOn ? 'On' : 'Off', serverOn ? 'pill-ok' : 'pill-warn',
+        'Only the person who runs this DeskPilot server can turn this on.'),
+      stepRow(2, connOk, 'A checked Alpaca live connection', connOk ? 'Checked' : lc ? 'Saved, not checked' : 'Not connected', connOk ? 'pill-ok' : '',
+        lc && !connOk ? 'Choose Check again on the Alpaca live card in Connections.' : 'Your live keys are tested with Alpaca before they are saved.',
+        connOk || managed ? '' : `<button type="button" class="btn" data-l="go-conn">${UI.icon('plug')}${lc ? 'Open Connections' : 'Connect'}</button>`),
+      stepRow(3, false, 'Your password and the word LIVE', 'Asked every time', '',
+        'Needed each time you switch. Your autopilot stops when the account switches.'),
+    ].join('');
+
+    const missing = [serverOn ? 0 : 1, connOk ? 0 : 2].filter(Boolean);
+    const locked = managed || !!why;
+    const go = q('to-live');
+    go.hidden = isLive && !managed;
+    go.setAttribute('aria-disabled', String(locked));
+    go.classList.toggle('btn-go', !locked);
+    go.classList.toggle('btn-locked', locked);
+    q('why').hidden = go.hidden;
+    q('why').textContent = managed ? 'Not available: your account follows the server settings.'
+      : !Settings.canWrite() ? 'Not available: you have view-only access.'
+        : missing.length ? `Not available yet: step${missing.length > 1 ? 's' : ''} ${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} not done.`
+          : 'Steps 1 and 2 are done. Switching asks for your password and the word LIVE.';
 
     const lim = d.live_limits || {};
     const server = lim.server || {};
@@ -127,15 +161,16 @@
       const input = live.root.querySelector(`#lim-${l.name}`);
       const ceiling = server[l.name];
       if (document.activeElement !== input) input.value = user[l.name] !== null && user[l.name] !== undefined ? user[l.name] : '';
-      input.placeholder = ceiling !== undefined && ceiling !== null ? `${l.show(ceiling)} (server ceiling)` : '';
+      input.placeholder = ceiling !== undefined && ceiling !== null ? l.show(ceiling) : '';
       input.disabled = fixed;
-      live.root.querySelector(`#lim-${l.name}-hint`).textContent = `Server ceiling ${l.show(ceiling)} · in effect ${l.show(eff[l.name])}`;
+      live.root.querySelector(`#lim-${l.name}-hint`).textContent = `Server ceiling ${l.show(ceiling)}${eff[l.name] !== ceiling ? ` · in effect ${l.show(eff[l.name])}` : ''}`;
     }
     q('lim-save').disabled = fixed;
     q('lead').textContent = managed
-      ? "Live limits apply only to real-money orders. The owner's limits are the server's ALPACA_LIVE_* values."
-      : "Live limits apply only to real-money orders. The server sets a ceiling for each; you can make them tighter, never looser. Leave a box empty to use the server's ceiling.";
-    q('ceil').innerHTML = LIMITS.map((l) => `<div class="st-dl-row"><dt>${esc(l.label)}</dt><dd class="num">${esc(l.show(eff[l.name]))}${eff[l.name] !== server[l.name] ? ` <span class="muted">(server ${esc(l.show(server[l.name]))})</span>` : ''}</dd></div>`).join('');
+      ? 'Ceilings for real-money orders. Yours are the ones set on the server.'
+      : 'Your own ceilings for real-money orders. They can be lower than the server\'s, never higher. Leave a box empty to use the server\'s.';
+    q('preview').hidden = isLive || managed;
+    q('preview-text').textContent = `Real money. Every order from DeskPilot and your autopilot will use your live Alpaca account. Limits in effect: at most ${fmt.usd(eff.max_order_usd)} per buy, ${eff.max_orders_per_day ?? '—'} buys per day, and buying stops after a ${fmt.usd(eff.max_daily_loss_usd)} day loss.`;
   }
 
   async function saveLimits(e) {
@@ -178,9 +213,9 @@
       const form = el('form', 'st-live-form');
       form.noValidate = true;
       form.innerHTML = `
-        <div class="notice notice-warn"><b>Real money.</b> Every order from the desk and your autopilot will use your live Alpaca account.</div>
+        <div class="notice notice-warn"><b>Real money.</b> Every order from DeskPilot and your autopilot will use your live Alpaca account.</div>
         <ul class="st-facts">
-          <li>The server's live switch is <b>on</b>.</li>
+          <li>The server allows live trading.</li>
           <li>Limits in effect: at most <b>${esc(fmt.usd(lim.max_order_usd))}</b> per buy, <b>${esc(lim.max_orders_per_day ?? '—')}</b> buys per day, and buying stops after a <b>${esc(fmt.usd(lim.max_daily_loss_usd))}</b> day loss.</li>
           <li>Your autopilot stops when the account switches. Start it again from Agents when you are ready.</li>
         </ul>
@@ -194,13 +229,13 @@
           <input class="field-input" id="live-word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="live-err">
         </div>
         <p class="st-msg" id="live-err" role="alert"></p>
-        <div class="st-sheet-actions"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn btn-go" data-ok disabled>Switch to live</button></div>`;
+        <div class="st-sheet-actions"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn btn-danger" data-ok disabled>Switch to live</button></div>`;
       const pass = form.querySelector('#live-pass');
       const word = form.querySelector('#live-word');
       const ok = form.querySelector('[data-ok]');
       const ready = () => pass.value.length > 0 && word.value.trim() === 'LIVE';
       const sh = UI.sheet({
-        title: 'Switch to live trading?', body: form,
+        title: 'Switch to live trading?', body: form, danger: true,
         onClose: () => { pass.value = ''; word.value = ''; resolve(switched); },
       });
       pass.addEventListener('input', () => { ok.disabled = !ready(); });
@@ -214,7 +249,7 @@
           await API.setActiveEnv('live', pass.value);
           switched = true;
           sh.close();
-          UI.toast('Trading account: LIVE. Orders now use real money.', { kind: 'warn', ms: 7000 });
+          UI.toast('Live trading is on. Orders now use real money.', { kind: 'warn', ms: 7000 });
           await Settings.connections(true).catch(() => {});
         } catch (err) {
           pass.value = '';
@@ -256,10 +291,10 @@
   function mountSecurity(root) {
     sec.root = root;
     root.innerHTML = `
-      <form class="card st-card" id="password" data-s="pw-form" novalidate>
-        <div class="card-h"><h3 class="card-title">Password</h3></div>
+      <form class="card st-card sc-pw" id="password" data-s="pw-form" novalidate>
+        <h3 class="card-title">Password</h3>
         <input type="text" name="username" autocomplete="username" value="${esc(Settings.user ? Settings.user.username : '')}" hidden>
-        <div class="st-fields">
+        <div class="sc-pw-fields">
           <div class="field">
             <label class="field-label" for="pw-current">Current password</label>
             <input class="field-input" id="pw-current" type="password" autocomplete="current-password" required>
@@ -278,8 +313,8 @@
         <p class="st-msg" data-s="pw-msg" role="status"></p>
       </form>
       <div class="card st-card" data-s="sessions-card">
-        <div class="card-h"><h3 class="card-title">Signed-in devices</h3><button type="button" class="btn" data-s="others">Sign out everywhere else</button></div>
-        <ul class="list st-sessions" data-s="sessions"><li class="list-row muted">Loading…</li></ul>
+        <div class="card-h sc-dev-h"><h3 class="card-title">Signed-in devices</h3><button type="button" class="btn" data-s="others">Sign out everywhere else…</button></div>
+        <ul class="list st-sessions" data-s="sessions"><li class="list-row st-loading">Loading…</li></ul>
       </div>`;
     const q = (k) => root.querySelector(`[data-s="${k}"]`);
     q('pw-form').addEventListener('submit', changePassword);
@@ -331,7 +366,7 @@
       // The session rotates; if the page reloads before this is read, say it again after.
       try { sessionStorage.setItem('st-pw-changed', String(Date.now())); } catch { /* storage blocked */ }
       if (Settings.restricted) {
-        UI.toast('Password changed. The desk is ready.', { kind: 'ok' });
+        UI.toast('Password changed. DeskPilot is ready.', { kind: 'ok' });
         Settings.unrestrict();
       }
       loadSessions();
@@ -349,15 +384,16 @@
     if (!list || Settings.restricted) return;
     let rows;
     try { rows = await API.getSessions(); } catch (err) {
-      if (!err.redirecting) list.innerHTML = `<li class="list-row muted">${esc(Settings.errText(err))}</li>`;
+      if (!err.redirecting) list.innerHTML = `<li>${UI.empty({ icon: 'alert', title: 'Devices could not load', body: Settings.errText(err) })}</li>`;
       return;
     }
     sec.root.querySelector('[data-s="others"]').disabled = !rows.some((r) => !r.current);
     list.innerHTML = rows.length ? rows.map((r) => `<li class="list-row st-session">
-        <div class="list-row-main"><b title="${esc(r.user_agent || '')}">${esc(fmt.browser(r.user_agent))}</b>${r.current ? ' <span class="pill pill-ok">This device</span>' : ''}
-          <div class="muted st-small">${esc(r.ip || 'unknown address')} · signed in ${esc(fmt.when(r.created_at))} · seen ${esc(fmt.ago(r.last_seen_at))}</div></div>
-        <div class="list-row-side">${r.current ? '' : `<button type="button" class="btn" data-revoke="${esc(r.id)}">Sign out</button>`}</div>
-      </li>`).join('') : '<li class="list-row muted">No sessions.</li>';
+        <span class="cx-ico" aria-hidden="true">${UI.icon('globe')}</span>
+        <div class="list-row-main"><span class="list-row-title" title="${esc(r.user_agent || '')}">${esc(fmt.browser(r.user_agent))}</span>${r.current ? ' <span class="pill pill-ok">This device</span>' : ''}
+          <div class="list-row-meta">Signed in ${esc(fmt.when(r.created_at))} · last active ${esc(fmt.ago(r.last_seen_at))} · ${esc(r.ip || 'unknown address')}</div></div>
+        ${r.current ? '' : `<button type="button" class="btn" data-revoke="${esc(r.id)}" aria-label="Sign out ${esc(fmt.browser(r.user_agent))}">Sign out</button>`}
+      </li>`).join('') : `<li>${UI.empty({ icon: 'shield', title: 'No signed-in devices', body: 'Devices signed in as you are listed here.' })}</li>`;
   }
 
   Settings.register('security', {
@@ -380,15 +416,15 @@
     user_created: 'User created', user_updated: 'User changed', user_disabled: 'User disabled',
     credential_saved: 'Connection saved', credential_verified: 'Connection checked', credential_deleted: 'Connection removed',
     keys_saved: 'Keys saved', keys_deleted: 'Keys removed',
-    active_env_changed: 'Trading account switched', live_limits_changed: 'Live limits changed',
-    selection_changed: 'AI model choice changed', selection_tested: 'AI models tested',
+    active_env_changed: 'Switched between paper and live', live_limits_changed: 'Live limits changed',
+    selection_changed: 'AI model choice changed', selection_tested: 'AI model tested',
     trade_params_changed: 'Trading rules changed', onboarding_completed: 'Setup finished',
     order_submitted: 'Order sent', order_rejected: 'Order refused', order_cancelled: 'Order cancelled',
     autopilot_started: 'Autopilot started', autopilot_stopped: 'Autopilot stopped',
     autopilot_order: 'Autopilot order', autopilot_order_failed: 'Autopilot order failed',
     portfolio_created: 'Portfolio created', portfolio_deleted: 'Portfolio deleted',
     newsbot_paused: 'News bot paused or resumed', newsbot_process: 'News bot started or stopped',
-    csrf_rejected: 'Request refused (CSRF)', forbidden: 'Not allowed',
+    csrf_rejected: 'Request refused', forbidden: 'Not allowed',
   };
   const OUTCOME = { ok: ['OK', 'pill-ok'], denied: ['Denied', 'pill-bad'], error: ['Error', 'pill-bad'] };
   const short = (x) => (typeof x === 'object' && x !== null ? JSON.stringify(x) : String(x));
@@ -405,31 +441,33 @@
       return parts.join(' · ');
     }
     return Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== '')
-      .map(([k, x]) => `<span class="muted">${esc(k.replace(/_/g, ' '))}</span> ${esc(short(x))}`).join(' · ');
+      .map(([k, x]) => `${esc(k.replace(/_/g, ' '))} <span class="ac-val">${esc(short(x))}</span>`).join(' · ');
   }
   const act = { root: null, before: null, limit: 50 };
   function mountActivity(root) {
     act.root = root;
-    root.innerHTML = `<div class="card st-card"><p class="muted st-note">Sign-ins, connection and rule changes, and orders on your account, newest first. Values of keys are never recorded.</p>
-      <ul class="list st-audit" data-a="list"><li class="list-row muted">Loading…</li></ul>
-      <div class="st-actions"><button type="button" class="btn" data-a="more" hidden>Show older</button></div></div>`;
+    root.innerHTML = `<div class="card st-card ac-card">
+      <ul class="ac-list" data-a="list"><li class="st-loading">Loading…</li></ul>
+      <button type="button" class="btn" data-a="more" hidden>Show older</button></div>`;
     root.querySelector('[data-a="more"]').addEventListener('click', () => loadActivity(true));
   }
   async function loadActivity(more = false) {
     const list = act.root.querySelector('[data-a="list"]');
     let rows;
     try { rows = await API.getMyAudit(act.limit, more ? act.before : undefined); } catch (err) {
-      if (!err.redirecting && !more) list.innerHTML = `<li class="list-row muted">${esc(Settings.errText(err))}</li>`;
+      if (!err.redirecting && !more) list.innerHTML = `<li>${UI.empty({ icon: 'alert', title: 'Activity could not load', body: Settings.errText(err) })}</li>`;
       return;
     }
     const html = rows.map((a) => {
-      const [label, kind] = OUTCOME[a.outcome] || [a.outcome || '—', ''];
+      const [label, kind] = OUTCOME[a.outcome] || [a.outcome || '', ''];
       const d = detail(a.detail);
-      return `<li class="list-row st-audit-row"><div class="list-row-main"><b>${esc(ACTION[a.action] || String(a.action || '').replace(/_/g, ' '))}</b> <span class="pill ${kind}">${esc(label)}</span>
-        <div class="muted st-small">${esc(fmt.when(a.ts))}${a.ip ? ` · ${esc(a.ip)}` : ''}</div>${d ? `<div class="st-small st-audit-detail">${d}</div>` : ''}</div></li>`;
+      // An ordinary success needs no badge; a refusal or an error says so in words.
+      return `<li class="ac-row"><span class="ac-when num">${esc(fmt.when(a.ts))}</span>
+        <div class="ac-main"><b>${esc(ACTION[a.action] || String(a.action || '').replace(/_/g, ' '))}</b>${a.outcome && a.outcome !== 'ok' ? ` <span class="pill ${kind}">${esc(label)}</span>` : ''}${d ? `<div class="st-small st-audit-detail">${d}</div>` : ''}</div>
+        ${a.ip ? `<span class="ac-who num">${esc(a.ip)}</span>` : ''}</li>`;
     }).join('');
     if (more) list.insertAdjacentHTML('beforeend', html);
-    else list.innerHTML = html || '<li class="list-row muted">No activity yet.</li>';
+    else list.innerHTML = html || `<li>${UI.empty({ icon: 'clock', title: 'No activity yet', body: 'Sign-ins, changes and orders on your account show up here.' })}</li>`;
     if (rows.length) act.before = rows[rows.length - 1].id;
     act.root.querySelector('[data-a="more"]').hidden = rows.length < act.limit;
   }

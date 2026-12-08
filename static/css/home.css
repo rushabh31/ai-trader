@@ -1,53 +1,133 @@
-/* Home (/): page styles on top of app.css (docs/design/v5.md 5.3 Home). Owner: workstream D. */
+/* Home (/): page styles on top of tokens.css and app.css (design canvas Home / MobileHome). */
 
-.home-setup{margin-bottom:var(--s3);border-color:var(--accent-line)}
+/* Page head: title and the date in Eastern time. */
+.home-head{justify-content:flex-start;align-items:baseline;gap:var(--s1) var(--s3)}
+.home-date{margin:0;font-size:var(--t-md);color:var(--text-3)}
+
+/* Setup card */
+.home-setup{margin-bottom:var(--s3);border-color:var(--accent)}
 .home-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
 .home-step{display:flex;align-items:center;gap:var(--s3);font-size:var(--t-sm);color:var(--text)}
-.home-step-mark{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line2);color:var(--accent-ink)}
-.home-step.is-done{color:var(--sub)}
+.home-step-mark{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border-strong);color:var(--accent-ink)}
+.home-step.is-done{color:var(--text-2)}
 .home-step.is-done .home-step-mark{background:var(--accent);border-color:var(--accent)}
-.home-step-mark svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.home-step-mark svg{width:14px;height:14px;stroke-width:3}
 
-/* Account: the stats are one link to Orders. */
-.home-acct-link{display:grid;grid-template-columns:1fr;gap:var(--s4);margin-top:var(--s2);padding:var(--s1) 0;border-radius:var(--r-ctl);color:inherit!important;text-decoration:none}
-.home-acct-link .stat-value{font-size:36px}
-.home-acct-link .stat:nth-child(2) .stat-value{font-size:var(--t-xl)}
-.home-acct-bp .stat-value{font-size:var(--t-lg)!important}
-.home-acct-link .stat-delta{margin-left:var(--s1)}
-.home-acct-note{margin-top:var(--s3)}
+/* Two columns from 1024px: account, positions, activity | agents, watchlist.
+   On a phone the wrappers dissolve so the agents sit right under the account. */
+.home-cols{display:flex;flex-direction:column;gap:var(--s3)}
+.home-main,.home-side{display:contents}
+.home-cols .card{min-width:0}
+#account{order:1}#agents{order:2}#positions{order:3}#activity{order:4}#watch{order:5}
+.home-h-left{display:flex;align-items:center;gap:var(--s1) var(--s3);flex-wrap:wrap;min-width:0}
+.home-h-sub{font-size:var(--t-xs);color:var(--text-3)}
+.home-muted{color:var(--text-3)}
+.home-more{display:flex;align-items:center;min-height:var(--tap);font-size:var(--t-sm);font-weight:600;color:var(--accent)!important;text-decoration:none}
+.home-more:hover{color:var(--text)!important}
 .home-sk{display:inline-block;width:10ch;height:.9em}
-.home-sk-row{display:block;height:40px}
+.home-sk-row{display:block;height:44px}
+
+/* Account: five figures, then today's equity line. */
+.home-figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4) var(--s5);margin:0}
+.home-fig{display:flex;flex-direction:column;gap:var(--s1);min-width:0}
+.home-fig dd{margin:0;white-space:nowrap}
+.home-fig-eq{grid-column:1/-1}
+.home-fig-eq .fig{font-size:clamp(28px,9vw,var(--t-fig))}
+.home-fig-v{font:600 18px/1.3 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:var(--text)}
+.home-fig-v .delta{font-size:inherit}
+.home-eq{margin:var(--s4) 0 0}
+.home-eq-plot{height:96px}
+.home-eq-svg{display:block;width:100%;height:100%;color:var(--text-2);overflow:visible}
+.home-eq-svg.up{color:var(--up)}
+.home-eq-svg.down{color:var(--down)}
+.home-eq-svg path{vector-effect:non-scaling-stroke;fill:none}
+.home-eq-line{stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.home-eq-area{fill:currentColor!important;opacity:.1}
+.home-eq-base{stroke:var(--text-3);stroke-width:1;stroke-dasharray:4 4}
+.home-eq-cap{margin-top:var(--s1);font-size:var(--t-xs);color:var(--text-3)}
+.home-acct-note{margin:var(--s3) 0 0}
+
+/* Positions: one table; the detail columns join from 768px. */
+.home-col-d{display:none}
+.home-pos td{white-space:nowrap}
+.home-pos-sym{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);font-weight:700;color:var(--text)!important;text-decoration:none}
+.home-pos-sym:hover{color:var(--accent)!important;text-decoration:underline}
+.home-by{display:inline-flex;align-items:center;gap:6px;color:var(--text-2)}
+
+/* Activity */
+.home-act{list-style:none;margin:0;padding:0}
+.home-act>li+li{border-top:1px solid var(--border)}
+.home-act-row{display:flex;align-items:center;gap:var(--s2) var(--s3);padding:var(--s2) 0;min-height:52px;flex-wrap:wrap}
+.home-act-time{display:none;flex:none;width:40px;font-size:var(--t-xs);color:var(--text-3)}
+.home-act-chip{flex:none;display:inline-flex;min-width:0}
+.home-act-note{display:inline-flex;align-items:center;gap:6px;min-height:24px;font-size:var(--t-xs);color:var(--text-3)}
+.home-act-main{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;min-height:var(--tap);color:inherit!important;text-decoration:none;border-radius:var(--r-chip)}
+a.home-act-main:hover .home-act-title{text-decoration:underline}
+.home-act-title{font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.home-quiet-title{color:var(--text-2)}
+.home-act-meta{font-size:var(--t-xs);color:var(--text-3);overflow-wrap:anywhere}
+.home-act-side{flex:none;display:inline-flex;align-items:center}
+.home-act-quiet .home-act-row{border:0}
+.home-quiet-list{list-style:none;margin:0 0 var(--s3);padding:var(--s2) var(--s3);border-radius:var(--r-ctl);background:var(--raised);font-size:var(--t-xs);color:var(--text-2)}
+.home-quiet-list li{padding:var(--s1) 0;overflow-wrap:anywhere}
+.home-quiet-more{color:var(--text-3)}
 
 /* Agents */
-.home-agent .dot{margin:0 var(--s1)}
-.home-agent-name{gap:var(--s2);flex-wrap:wrap}
-.home-agent-btn{flex:none;min-width:80px}
-.home-rules{display:flex;align-items:center;min-height:var(--tap);margin-top:var(--s1);font-size:var(--t-xs);color:var(--sub)!important;text-decoration:none}
-.home-rules:hover{color:var(--text)!important;text-decoration:underline}
-
-/* Signals: room above and below the tag's point. */
-.home-sig{padding:var(--s3) 0}
-.home-sig .sig{margin-left:2px}
-.home-more{justify-content:center;font-size:var(--t-sm);font-weight:600;color:var(--accent)!important}
+.home-agent-list{list-style:none;margin:0;padding:0}
+.home-agent{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) 0;border-top:1px solid var(--border)}
+.home-agent[hidden]{display:none}
+.home-agent-glyph{width:36px;height:36px;border-radius:var(--r-ctl)}
+.home-agent-glyph svg{width:18px;height:18px}
+.home-agent-main{flex:1;min-width:0}
+.home-agent-name{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.home-agent-meta{margin-top:2px;font-size:var(--t-xs);color:var(--text-3);overflow-wrap:anywhere}
+.home-agent-btn{flex:none;min-width:72px;min-height:var(--tap)}
+.home-entries{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s2);font-size:var(--t-xs);color:var(--text-2)}
+.home-entries[hidden]{display:none}
+.home-entries-bar{display:inline-flex;gap:3px}
+.home-entries-bar:empty{display:none}
+.home-entries-bar i{width:18px;height:6px;border-radius:3px;background:var(--track)}
+.home-entries-bar i.on{background:var(--accent)}
+.home-rules{margin:0;padding-top:var(--s3);border-top:1px solid var(--border);font-size:var(--t-xs);color:var(--text-2)}
+.home-rules a{display:inline-flex;align-items:center;min-height:var(--tap);font-weight:600}
 
 /* Watchlist */
 .home-watch-form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--s2);margin-bottom:var(--s2)}
+.home-watch-form[hidden]{display:none}
 .home-watch-form .field-error{grid-column:1/-1;margin:0}
-.home-watch-item{display:flex;align-items:center;gap:var(--s2)}
-.home-watch-item .list-row{flex:1;min-width:0}
-.home-watch-item+.home-watch-item{border-top:1px solid var(--line)}
-.home-watch-item+.home-watch-item .list-row{border-top:0}
-.home-last{min-width:5.5ch;text-align:right}
-.home-chg{min-width:8ch;justify-content:center}
+.home-watch{list-style:none;margin:0;padding:0}
+.home-watch-item{display:flex;align-items:center;gap:var(--s2);border-top:1px solid var(--border)}
+.home-watch-row{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s3);min-height:52px;padding:0 var(--s2);margin:0 calc(var(--s2) * -1);border-radius:8px;color:var(--text)!important;text-decoration:none}
+.home-watch-row:hover{background:var(--raised)}
+.home-watch-sym{flex:1;min-width:0;font-weight:600}
+.home-spark-slot{flex:none;width:64px;height:24px}
+.home-spark{display:block;width:64px;height:24px;color:var(--text-3);overflow:visible}
+.home-spark.up{color:var(--up)}
+.home-spark.down{color:var(--down)}
+.home-spark path{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.home-last{flex:none;min-width:62px;text-align:end}
+.home-chg{flex:none;min-width:74px;display:flex;justify-content:flex-end}
+.home-chg .delta{font-size:var(--t-xs)}
+.home-watch-rm{flex:none}
 
 @media (min-width:480px){
-  .home-acct-link{grid-template-columns:repeat(auto-fit,minmax(150px,max-content));column-gap:var(--s7)}
+  .home-act-time{display:block}
+  .home-figs{grid-template-columns:repeat(4,minmax(0,max-content));column-gap:var(--s7)}
 }
 @media (min-width:768px){
   .home-setup{margin-bottom:var(--s4)}
-  /* The Agents card sets the first row's height: Account fills it, its figures centred, instead of leaving a gap. */
-  .home-account{align-self:stretch;display:flex;flex-direction:column}
-  .home-account .home-acct-link{flex:1;align-content:center}
-  .home-acct-link .stat-value,.home-acct-link .stat:nth-child(2) .stat-value,.home-acct-bp .stat-value{font-size:var(--t-xl)!important}
+  .home-cols{gap:var(--s4)}
+  .home-figs{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--s4) var(--s8)}
+  .home-fig-eq .fig{font-size:var(--t-fig)}
+  .home-eq-plot{height:120px}
+  .home-col-d{display:table-cell}
+  .home-act-chip{width:92px}
+  .home-act-row{flex-wrap:nowrap}
 }
-.home-grid{align-items:start}
+@media (min-width:1024px){
+  .home-cols{flex-direction:row;align-items:flex-start;gap:var(--s6)}
+  .home-main,.home-side{display:flex;flex-direction:column;gap:var(--s6);min-width:0}
+  .home-main{flex:1 1 0}
+  .home-side{flex:0 0 clamp(320px,30%,400px)}
+  #account,#agents,#positions,#activity,#watch{order:0}
+}

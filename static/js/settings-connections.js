@@ -16,28 +16,41 @@
   const { el, esc, msg, fmt } = Settings;
   const KEY = (p, e) => `${p}/${e}`;
   const MODEL_ID = /^[A-Za-z0-9._:/@-]{1,100}$/;
+  const TYPESAFE = 'Typesafe System One';
+  // Display only (fix 13): provider ids, model ids and every API value stay as the server names them.
   const MODEL_NOTES = {
     'claude-haiku-5-5': 'fastest, lowest cost',
     'claude-sonnet-5-5': 'balanced speed and depth',
     'claude-opus-5-5': 'most capable, slowest',
-    'jev-latest': 'calibrated for headlines',
+    'jev-latest': 'built for headlines',
+  };
+  const MODEL_NAMES = {
+    'claude-haiku-5-5': 'Claude Haiku 5.5',
+    'claude-sonnet-5-5': 'Claude Sonnet 5.5',
+    'claude-opus-5-5': 'Claude Opus 5.5',
+    'jev-latest': 'System One, latest',
   };
   const PURPOSE = {
-    'alpaca/paper': 'Free paper trading with pretend money. Also your quotes, charts and Alpaca news.',
+    'alpaca/paper': 'Pretend money. Also supplies your quotes, charts and Alpaca news.',
     'alpaca/live': 'Real money.',
-    'model/default': 'Typesafe System One. The news bot thresholds are calibrated on it.',
-    'anthropic/default': 'Claude judges headlines for sentiment.',
-    'openai/default': 'OpenAI, OpenRouter, Groq and others',
-    'newsapi/default': 'Extra headlines when Alpaca news has none.',
+    'model/default': "Built for judging single headlines. The news bot's order thresholds were tuned with it.",
+    'anthropic/default': 'Claude reads news headlines and scores them for each stock.',
+    'openai/default': 'OpenAI, OpenRouter, Groq and other OpenAI-compatible services.',
+    'newsapi/default': 'Backup headlines for when Alpaca news has none.',
   };
-  const SHORT = { model: 'Jev', anthropic: 'Claude', openai: 'OpenAI-compatible' };
+  const NAME = { 'alpaca/paper': 'Alpaca paper', 'alpaca/live': 'Alpaca live', model: TYPESAFE, anthropic: 'Claude, by Anthropic', openai: 'Another provider', newsapi: 'NewsAPI' };
+  const ICON = { trading: 'paper', model: 'bot', news: 'news' };
   const ORD = ['1st', '2nd', '3rd'];
   const S = { root: null, cx: null, sel: undefined, failed: new Map(), notes: new Map(), open: null, expanded: new Set(), testOut: null };
 
   const sourceOf = (c) => (c && c.source) || 'vault';
   const conn = (p, e) => (S.cx && (S.cx.connections || []).find((c) => c.provider === p && c.env === e)) || null;
   const spec = (p, e) => (S.cx && (S.cx.providers || []).find((s) => s.provider === p && s.env === e)) || null;
-  const label = (p) => { const s = S.cx && (S.cx.providers || []).find((x) => x.provider === p); return s ? s.label : p; };
+  const plain = (t) => String(t || '').replace(/\s*\(Jev\)/i, '').replace(/^Typesafe$/i, TYPESAFE);
+  /** A provider's plain name; `nm` is the name of one card (provider and env). */
+  const label = (p) => { if (NAME[p]) return NAME[p]; const s = S.cx && (S.cx.providers || []).find((x) => x.provider === p); return s ? plain(s.label) : p; };
+  const nm = (s) => NAME[KEY(s.provider, s.env)] || NAME[s.provider] || plain(s.label);
+  const modelName = (m) => MODEL_NAMES[m] || m;
   const isOwner = () => !!(Settings.user && Settings.user.is_owner);
   // A desk server from before v5 provider selection: the owner's keys are env-only and not editable here.
   const legacyOwner = () => isOwner() && S.cx && S.cx.managed_by_env && !('selection' in S.cx) && !(S.cx.connections || []).some((c) => c.source);
@@ -57,7 +70,7 @@
     const c = conn(p, 'default');
     return [...new Set([...(s ? s.models || [] : []), ...(c ? c.models || [] : []), ...(c && c.extra && c.extra.model ? [c.extra.model] : [])])];
   }
-  const modelText = (m) => (MODEL_NOTES[m] ? `${m}: ${MODEL_NOTES[m]}` : m);
+  const modelText = (m) => (MODEL_NOTES[m] ? `${modelName(m)} · ${MODEL_NOTES[m]}` : modelName(m));
 
   async function refresh() {
     const d = await Settings.connections(true);
@@ -68,20 +81,24 @@
   function mount(root) {
     S.root = root;
     root.innerHTML = `
-      <div class="cx-notices" data-c="notices"></div>
+      <div class="cx-notices" data-c="notices"><p class="st-loading">Loading your connections…</p></div>
       <section class="cx-group" aria-labelledby="cx-h-trading">
-        <h3 class="cx-group-title" id="cx-h-trading">Trading accounts</h3>
+        <h3 class="st-kicker" id="cx-h-trading">Broker</h3>
+        <p class="st-kicker-sub">Where your orders are sent.</p>
         <div class="cx-cards" data-c="trading"></div>
       </section>
       <section class="cx-group" aria-labelledby="cx-h-model">
-        <h3 class="cx-group-title" id="cx-h-model">AI models</h3>
-        <p class="muted cx-group-sub">A model judges headlines for sentiment. Technical signals work without one.</p>
+        <h3 class="st-kicker" id="cx-h-model">AI model</h3>
+        <p class="st-kicker-sub">An AI model reads news headlines and scores them for each stock. Signals from the price chart work without one.</p>
         <div class="cx-cards" data-c="model"></div>
-        <div class="card cx-card cx-order" data-c="order"></div>
-        <div class="card cx-card" data-c="anymodel" hidden></div>
+        <div class="cx-test" data-c="test"></div>
+        <div class="card cx-card cx-order" data-c="order" hidden></div>
+        <div class="card cx-card cx-any" data-c="anymodel" hidden></div>
+        <p class="cx-order-note" data-c="ordernote" hidden></p>
       </section>
       <section class="cx-group" aria-labelledby="cx-h-news">
-        <h3 class="cx-group-title" id="cx-h-news">News</h3>
+        <h3 class="st-kicker" id="cx-h-news">News sources</h3>
+        <p class="st-kicker-sub" id="cx-news-sub">Where headlines come from. At least one stays on.</p>
         <div class="cx-cards" data-c="news"></div>
       </section>`;
     root.addEventListener('click', onClick);
@@ -106,15 +123,15 @@
     if (!S.root || !S.cx) return;
     const d = S.cx;
     const notes = [];
-    if (legacyOwner()) notes.push(['info', 'This desk server manages the owner\'s keys in its environment, so they cannot be changed here yet.']);
-    else if (d.master_key_configured === false) notes.push(['warn', 'The server has no master key, so it cannot store keys yet. The person who runs the desk can create one with <code>adt auth keygen</code>.']);
+    if (legacyOwner()) notes.push(['info', 'The owner\'s keys are set on this server, so they cannot be changed here yet.']);
+    else if (d.master_key_configured === false) notes.push(['warn', 'This server cannot store keys yet. The person who runs it can fix that with <code>adt auth keygen</code>.']);
     if (!Settings.canWrite()) notes.push(['info', 'You have view-only access, so you cannot change connections.']);
-    if (d.demo_mode) notes.push(['info', '<b>Demo mode.</b> Keys are saved without being checked, and quotes are simulated.']);
+    if (d.demo_mode) notes.push(['info', '<b>Demo mode.</b> Keys are saved without being checked, and prices are simulated.']);
     S.root.querySelector('[data-c="notices"]').innerHTML = notes.map(([k, t]) => `<div class="notice notice-${k}">${t}</div>`).join('');
 
     const groups = { trading: [], model: [], news: [] };
     for (const s of d.providers || []) (groups[s.kind] || (groups[s.kind] = [])).push(s);
-    // An unknown kind from a newer server still gets its cards, under News.
+    // An unknown kind from a newer server still gets its cards, under News sources.
     for (const [kind, list] of Object.entries(groups)) if (!['trading', 'model', 'news'].includes(kind)) groups.news.push(...list);
     keepOpenForm(() => {
       S.root.querySelector('[data-c="trading"]').replaceChildren(...groups.trading.map(card));
@@ -136,56 +153,70 @@
     }
   }
 
-  function badge(s, c) {
+  const serverLive = () => !!(S.cx && S.cx.live_allowed && S.cx.live_allowed.server);
+
+  /** The state pills after a card's name: every state is a word, never only a colour. */
+  function pills(s, c) {
     const k = KEY(s.provider, s.env);
-    if (s.kind === 'trading') return c && activeEnv() === s.env ? '<span class="pill pill-ok">Orders go here</span>' : '';
+    const out = [];
+    if (c) out.push(c.verified_at || sourceOf(c) !== 'vault' ? '<span class="pill pill-ok">Connected</span>' : '<span class="pill">Saved, not checked</span>');
+    if (s.kind === 'trading' && c && activeEnv() === s.env) out.push(`<span class="pill ${s.env === 'live' ? 'pill-live' : 'pill-paper'}">Orders go here</span>`);
     if (s.kind === 'model' && c) {
       const i = chainIndex(s.provider);
-      if (i === 0) return `<span class="pill pill-ok">Judging · ${ORD[0]}</span>`;
-      if (i > 0) return `<span class="pill">Fallback · ${ORD[i] || `${i + 1}th`}</span>`;
+      if (i === 0) out.push('<span class="pill pill-info">Reads headlines</span>');
+      else if (i > 0) out.push(`<span class="pill">Backup · ${ORD[i] || `${i + 1}th`}</span>`);
     }
-    if (S.failed.has(k)) return '<span class="pill pill-bad">Check failed</span>';
-    return '';
+    if (k === 'alpaca/live' && !c && !serverLive()) out.push('<span class="pill pill-warn">Locked</span>');
+    if (S.failed.has(k)) out.push('<span class="pill pill-bad">Check failed</span>');
+    return out.join(' ');
   }
 
   function subline(s, c) {
     const k = KEY(s.provider, s.env);
     if (!c) {
-      if (k === 'alpaca/live') return S.cx.live_allowed && S.cx.live_allowed.server ? 'Real money. Switching to it asks for your password.' : 'Real money. Off on this server.';
+      if (k === 'alpaca/live') return serverLive() ? 'Real money. Switching to it asks for your password and the word LIVE.' : 'Real money. Live trading is switched off on this server.';
       return esc(PURPOSE[k] || '');
     }
+    const money = k === 'alpaca/paper' ? 'Pretend money · ' : k === 'alpaca/live' ? 'Real money · ' : '';
     const src = sourceOf(c);
-    if (src === 'env') return 'From the server environment';
-    if (src === 'shared') return 'Shared by the server';
-    const checked = c.verified_at ? `checked ${fmt.ago(c.verified_at)}` : S.cx.demo_mode ? 'saved, not checked: demo mode' : 'not checked yet';
-    return `<span class="num">····${esc(c.key_hint || '')}</span> · ${esc(checked)}`;
+    if (src === 'env') return `${money}Key set on the server`;
+    if (src === 'shared') return `${money}Key shared by the server`;
+    const checked = c.verified_at ? `checked ${fmt.ago(c.verified_at)}` : S.cx.demo_mode ? 'not checked in demo mode' : 'not checked yet';
+    return `${money}${s.kind === 'trading' ? 'key' : 'Your key'} <span class="num">····${esc(c.key_hint || '')}</span> · ${esc(checked)}`;
   }
+
+  const iconOf = (s) => (KEY(s.provider, s.env) === 'alpaca/live' ? 'shield' : s.provider === 'openai' ? 'plug' : ICON[s.kind] || 'plug');
 
   function card(s) {
     const k = KEY(s.provider, s.env);
     const c = conn(s.provider, s.env);
     const src = c ? sourceOf(c) : null;
     const edit = canEdit();
+    const name = nm(s);
     const art = el('article', `card cx-card${k === 'alpaca/live' ? ' cx-live' : ''}`);
     art.dataset.key = k;
-    let primary = '';
+    const acts = [];
+    if (s.kind === 'news' && c && S.sel && Array.isArray(S.sel.news_sources)) acts.push(newsSwitch(s.provider, `Use ${name} headlines`));
+    if (c && s.kind === 'model' && chainIndex(s.provider) === 0 && S.sel) acts.push(`<button type="button" class="btn" data-act="test">${UI.icon('play')}Test</button>`);
     if (!c) {
-      primary = edit ? `<button type="button" class="btn" data-act="connect">${S.failed.has(k) ? 'Try again' : 'Connect'}</button>` : '';
+      if (k === 'alpaca/live' && !serverLive()) acts.push('<button type="button" class="btn btn-quiet cx-outline" data-act="unlock">What unlocks it</button>');
+      if (edit) acts.push(`<button type="button" class="btn" data-act="connect">${UI.icon('plug')}${S.failed.has(k) ? 'Try again' : 'Connect'}</button>`);
     } else if (src === 'vault') {
-      primary = `<button type="button" class="btn" data-act="manage" aria-expanded="${S.expanded.has(k)}" aria-controls="cx-m-${esc(k.replace('/', '-'))}">Manage</button>`;
+      acts.push(`<button type="button" class="btn" data-act="manage" aria-expanded="${S.expanded.has(k)}" aria-controls="cx-m-${esc(k.replace('/', '-'))}">Manage</button>`);
     } else if (s.kind === 'model' && chainIndex(s.provider) !== 0 && Settings.canWrite() && S.sel) {
-      primary = `<button type="button" class="btn" data-act="use">Use first</button>`;
+      acts.push('<button type="button" class="btn" data-act="use">Read first</button>');
     } else if (edit) {
-      primary = `<button type="button" class="btn" data-act="connect">Add my own key</button>`;
+      acts.push('<button type="button" class="btn" data-act="connect">Add my own key</button>');
     }
     art.innerHTML = `
-      <div class="cx-card-h">
+      <div class="cx-row">
+        <span class="cx-ico" aria-hidden="true">${UI.icon(iconOf(s))}</span>
         <div class="cx-card-main">
-          <h4 class="cx-name">${esc(s.label)} ${badge(s, c)}</h4>
-          <p class="cx-sub muted">${subline(s, c)}</p>
-          ${!c && s.help_url ? `<a class="cx-link" href="${esc(s.help_url)}" target="_blank" rel="noopener noreferrer">Get a key<span class="sr-only"> for ${esc(s.label)} (opens a new tab)</span></a>` : ''}
+          <h4 class="cx-name">${esc(name)} ${pills(s, c)}</h4>
+          <p class="cx-sub">${subline(s, c)}</p>
+          ${!c && s.help_url ? `<a class="cx-link" href="${esc(s.help_url)}" target="_blank" rel="noopener noreferrer">Get a key<span class="sr-only"> for ${esc(name)} (opens a new tab)</span></a>` : ''}
         </div>
-        <div class="cx-card-act">${primary}</div>
+        <div class="cx-card-act">${acts.join('')}</div>
       </div>
       <div class="cx-card-extra"></div>
       <div class="cx-form-host"></div>`;
@@ -196,7 +227,6 @@
       b.type = 'button'; b.dataset.act = 'connect';
       extra.appendChild(b);
     }
-    if (s.kind === 'news' && c && S.sel && Array.isArray(S.sel.news_sources)) extra.appendChild(newsSwitch(s.provider, 'Use NewsAPI headlines'));
     if (c && src === 'vault' && S.expanded.has(k)) extra.appendChild(managePanel(s, c));
     if (S.failed.has(k)) {
       const n = el('div', 'notice notice-bad cx-failed');
@@ -214,11 +244,11 @@
     box.id = `cx-m-${k.replace('/', '-')}`;
     const w = Settings.canWrite();
     const btns = [];
-    if (s.kind === 'model' && chainIndex(s.provider) !== 0 && S.sel && w) btns.push('<button type="button" class="btn btn-go" data-act="use">Use for judging</button>');
-    if (s.kind === 'trading' && activeEnv() !== s.env && w && !(isOwner() && !hasOwnAlpaca())) btns.push(`<button type="button" class="btn btn-go" data-act="activate">Make active</button>`);
+    if (s.kind === 'model' && chainIndex(s.provider) !== 0 && S.sel && w) btns.push('<button type="button" class="btn btn-go" data-act="use">Read headlines first</button>');
+    if (s.kind === 'trading' && activeEnv() !== s.env && w && !(isOwner() && !hasOwnAlpaca())) btns.push('<button type="button" class="btn btn-go" data-act="activate">Send orders here</button>');
     if (w) {
-      btns.push(`<button type="button" class="btn" data-act="verify"${S.cx.demo_mode ? ' disabled aria-describedby="cx-demo-check"' : ''}>Re-check</button>`);
-      if (canEdit()) btns.push('<button type="button" class="btn" data-act="connect">Replace key</button>');
+      btns.push(`<button type="button" class="btn" data-act="verify"${S.cx.demo_mode ? ' disabled aria-describedby="cx-demo-check"' : ''}>${UI.icon('refresh')}Check again</button>`);
+      if (canEdit()) btns.push(`<button type="button" class="btn" data-act="connect">${UI.icon('key')}Replace key</button>`);
       btns.push('<button type="button" class="btn btn-stop" data-act="remove">Remove</button>');
     }
     const meta = [`Saved ${esc(fmt.when(c.updated_at))}`];
@@ -226,7 +256,7 @@
       const f = (s.fields || []).find((x) => x.name === name);
       if (value !== '' && value !== null && value !== undefined) meta.push(`${esc(((f && f.label) || name).replace(/\s*\(optional\)$/i, ''))}: ${esc(value)}`);
     }
-    box.innerHTML = `<p class="muted st-small">${meta.join(' · ')}</p>${S.cx.demo_mode ? '<p class="muted st-small" id="cx-demo-check">Checks are skipped in demo mode.</p>' : ''}
+    box.innerHTML = `<p class="st-small">${meta.join(' · ')}</p>${S.cx.demo_mode ? '<p class="st-small" id="cx-demo-check">Checks are skipped in demo mode.</p>' : ''}
       <div class="st-actions">${btns.join('')}</div><p class="st-msg" data-c="out" role="status"></p>`;
     return box;
   }
@@ -249,15 +279,13 @@
     return wrap;
   }
 
+  /** A switch with no visible text: the card's name sits beside it, `text` names it for a screen reader. */
   function newsSwitch(source, text) {
     const sel = S.sel;
-    const on = sel.news_sources.includes(source === 'newsapi' ? 'newsapi' : source);
+    const on = sel.news_sources.includes(source);
     const id = `cx-news-${source}`;
     const only = on && sel.news_sources.length === 1;
-    const wrap = el('div', 'cx-switch-row');
-    wrap.innerHTML = `<label class="switch cx-switch" for="${id}"><input class="switch-input" type="checkbox" role="switch" id="${id}" data-news="${esc(source)}"${on ? ' checked' : ''}${only || !Settings.canWrite() ? ' disabled' : ''}${only ? ` aria-describedby="${id}-why"` : ''}><span class="switch-track" aria-hidden="true"></span><span>${esc(text)}</span></label>
-      ${only ? `<span class="field-hint" id="${id}-why">At least one news source stays on.</span>` : ''}`;
-    return wrap;
+    return `<label class="switch cx-switch" for="${id}"><input class="switch-input" type="checkbox" role="switch" id="${id}" data-news="${esc(source)}" aria-label="${esc(text)}" aria-describedby="cx-news-sub"${on ? ' checked' : ''}${only || !Settings.canWrite() ? ' disabled' : ''}><span class="switch-track" aria-hidden="true"></span></label>`;
   }
 
   function alpacaNewsCard() {
@@ -266,51 +294,69 @@
     const hasAlpaca = (S.cx.connections || []).some((c) => c.provider === 'alpaca');
     const sel = S.sel && Array.isArray(S.sel.news_sources) ? S.sel : null;
     const on = sel ? sel.news_sources.includes('alpaca_news') : true;
-    art.innerHTML = `<div class="cx-card-h"><div class="cx-card-main"><h4 class="cx-name">Alpaca news ${on ? '<span class="pill pill-ok">On</span>' : '<span class="pill">Off</span>'}</h4>
-      <p class="cx-sub muted">${hasAlpaca ? 'Uses your Alpaca keys. Tried first.' : 'Uses your Alpaca keys: connect Alpaca paper to get it.'}</p></div></div><div class="cx-card-extra"></div>`;
-    if (sel) art.querySelector('.cx-card-extra').appendChild(newsSwitch('alpaca_news', 'Use Alpaca news headlines'));
+    art.innerHTML = `<div class="cx-row">
+        <span class="cx-ico" aria-hidden="true">${UI.icon('news')}</span>
+        <div class="cx-card-main"><h4 class="cx-name">Alpaca news ${on ? '<span class="pill pill-ok">On</span>' : '<span class="pill">Off</span>'}</h4>
+          <p class="cx-sub">${hasAlpaca ? 'Uses your Alpaca keys. Checked first.' : 'Uses your Alpaca keys. Connect Alpaca paper to get it.'}</p></div>
+        <div class="cx-card-act">${sel ? newsSwitch('alpaca_news', 'Use Alpaca news headlines') : ''}</div>
+      </div><div class="cx-card-extra"></div>`;
     return art;
   }
 
+  /**
+   * The reading order (fix 13): the card exists only when there is an order to set, which
+   * takes two models. Each model is listed once; with one model a single line says why there
+   * is no card.
+   */
   function renderOrder() {
     const box = S.root.querySelector('[data-c="order"]');
-    if (S.sel === null) {
-      box.innerHTML = '<h4 class="cx-name">Judging order</h4><p class="muted cx-sub">Choosing and ordering models needs a newer desk server.</p>';
+    const note = S.root.querySelector('[data-c="ordernote"]');
+    const hide = (text) => { box.hidden = true; box.innerHTML = ''; note.hidden = !text; note.textContent = text || ''; };
+    if (S.sel === null) { hide('Choosing which model reads first needs a newer DeskPilot server.'); return; }
+    if (!S.sel) { hide(''); return; }
+    const list = S.sel.judge_chain || [];
+    const kinds = new Map((S.cx.providers || []).map((p) => [p.provider, p.kind]));
+    const connected = new Set((S.cx.connections || []).filter((c) => kinds.get(c.provider) === 'model').map((c) => c.provider)).size;
+    if (!(list.length >= 2 || (!S.sel.automatic && connected >= 2))) {
+      hide(list.length === 1 && list[0].connected === false ? `${label(list[0].provider)} is not connected, so no model reads headlines right now.`
+        : list.length === 1 ? 'Only one model is connected, so there is no order to set. Connect a second model and you can choose which one reads first.' : '');
       return;
     }
-    if (!S.sel) { box.innerHTML = '<h4 class="cx-name">Judging order</h4><p class="muted cx-sub">Loading…</p>'; return; }
-    const list = S.sel.judge_chain || [];
     const w = Settings.canWrite();
-    const summary = list.length ? list.map((j, i) => `${i + 1}. ${SHORT[j.provider] || label(j.provider)} ${j.model}`).join(' → ') : 'No model connected yet.';
+    note.hidden = true;
+    box.hidden = false;
     box.innerHTML = `
-      <div class="cx-card-h"><div class="cx-card-main"><h4 class="cx-name">Judging order ${S.sel.automatic ? '<span class="pill">Automatic</span>' : ''}</h4>
-        <p class="cx-sub muted">${esc(summary)}${list.length > 1 ? '. The next one is used when a call fails.' : ''}</p></div>
-        <div class="cx-card-act">${list.length ? '<button type="button" class="btn" data-act="test">Test</button>' : ''}</div></div>
+      <h4 class="cx-name">Reading order ${S.sel.automatic ? '<span class="pill">Automatic</span>' : ''}</h4>
+      <p class="cx-sub">The first model reads each headline. The next one steps in when a call fails.</p>
       <ol class="list cx-order-list">${list.map((j, i) => `
         <li class="list-row cx-order-row" data-i="${i}">
           <span class="cx-order-n num" aria-hidden="true">${i + 1}</span>
-          <div class="list-row-main"><b>${esc(label(j.provider))}</b> <span class="muted">${esc(j.model)}</span>
-            <div class="st-small ${j.connected === false ? 'cx-warn' : 'muted'}">${j.connected === false ? 'Not connected: this entry is skipped' : j.source === 'env' ? 'Server environment key' : j.source === 'shared' ? 'Shared server key' : 'Your key'}</div></div>
+          <div class="list-row-main"><span class="list-row-title">${esc(label(j.provider))}</span>
+            <div class="list-row-meta${j.connected === false ? ' cx-warn' : ''}">${esc(modelName(j.model))} · ${j.connected === false ? 'not connected, so it is skipped' : j.source === 'env' ? 'key set on the server' : j.source === 'shared' ? 'key shared by the server' : 'your key'}</div></div>
           ${w ? `<div class="cx-order-btns">
-            <button type="button" class="btn cx-icon" data-act="up" aria-label="Move ${esc(label(j.provider))} up"${i === 0 ? ' disabled' : ''}>↑</button>
-            <button type="button" class="btn cx-icon" data-act="down" aria-label="Move ${esc(label(j.provider))} down"${i === list.length - 1 ? ' disabled' : ''}>↓</button>
-            <button type="button" class="btn cx-icon" data-act="drop" aria-label="Remove ${esc(label(j.provider))} from the judging order">×</button></div>` : ''}
+            <button type="button" class="btn cx-icon" data-act="up" aria-label="Move ${esc(label(j.provider))} up"${i === 0 ? ' disabled' : ''}><span aria-hidden="true">↑</span></button>
+            <button type="button" class="btn cx-icon" data-act="down" aria-label="Move ${esc(label(j.provider))} down"${i === list.length - 1 ? ' disabled' : ''}><span aria-hidden="true">↓</span></button>
+            <button type="button" class="btn cx-icon" data-act="drop" aria-label="Take ${esc(label(j.provider))} out of the reading order">${UI.icon('x')}</button></div>` : ''}
         </li>`).join('')}</ol>
-      ${S.sel.automatic && list.length ? '<p class="muted st-small">Automatic: every connected model, in the order above. Moving or removing one makes the order yours.</p>'
-        : !S.sel.automatic && w ? '<div class="st-actions"><button type="button" class="btn btn-ghost" data-act="auto">Back to automatic</button></div>' : ''}
-      <p class="muted st-small">Changing the order stops a running autopilot; start it again when ready.</p>
-      <p class="st-msg" data-c="order-msg" role="status"></p>
-      <div class="cx-test" data-c="test"></div>`;
-    if (S.testOut) box.querySelector('[data-c="test"]').replaceChildren(S.testOut);
+      <div class="cx-order-foot">
+        <p class="st-small">${S.sel.automatic ? 'Automatic: every connected model, in this order. ' : ''}Changing the order stops a running autopilot.</p>
+        ${!S.sel.automatic && w ? '<button type="button" class="btn btn-ghost" data-act="auto">Use every connected model</button>' : ''}
+      </div>
+      <p class="st-msg" data-c="order-msg" role="status"></p>`;
   }
 
+  /** The news-bot switch (fix 13): one sentence says what the current position does. */
   function renderAnyModel() {
     const box = S.root.querySelector('[data-c="anymodel"]');
     box.hidden = !(isOwner() && S.sel && typeof S.sel.newsbot_allow_any_model === 'boolean');
     if (box.hidden) return;
-    const typesafeFirst = (S.sel.judge_chain || [])[0] && S.sel.judge_chain[0].provider === 'model';
-    box.innerHTML = `<label class="switch cx-switch" for="cx-anymodel"><input class="switch-input" type="checkbox" role="switch" id="cx-anymodel" data-act="anymodel"${S.sel.newsbot_allow_any_model ? ' checked' : ''}${Settings.canWrite() ? '' : ' disabled'} aria-describedby="cx-anymodel-why"><span class="switch-track" aria-hidden="true"></span><span><b>Let the news bot order with any model</b></span></label>
-      <p class="field-hint" id="cx-anymodel-why">The news bot places orders off one headline using thresholds calibrated on Jev. With another model first it only signals (no orders) unless this is on.${typesafeFirst ? '' : ' Jev is not first in your judging order right now.'}</p>`;
+    const on = S.sel.newsbot_allow_any_model;
+    box.innerHTML = `<div class="cx-row">
+        <div class="cx-card-main"><h4 class="cx-name" id="cx-anymodel-t">Let the news bot place orders with any model</h4>
+          <p class="cx-sub" id="cx-anymodel-why">${on ? 'On: the news bot may place orders using whichever model reads the headline.'
+    : `Off (recommended): the news bot places orders only when ${TYPESAFE} reads the headline, and sends signals only with any other model.`}</p></div>
+        <div class="cx-card-act"><label class="switch cx-switch" for="cx-anymodel"><input class="switch-input" type="checkbox" role="switch" id="cx-anymodel" data-act="anymodel"${on ? ' checked' : ''}${Settings.canWrite() ? '' : ' disabled'} aria-labelledby="cx-anymodel-t" aria-describedby="cx-anymodel-why"><span class="switch-track" aria-hidden="true"></span></label></div>
+      </div>`;
   }
 
   /* ═══ actions ═══ */
@@ -348,19 +394,20 @@
       if (again) again.focus();
       return;
     }
+    if (act === 'unlock') { Settings.go('live'); return; }
     if (act === 'connect') { openForm(s, c); return; }
     if (act === 'use') {
       const m = defaultModel(provider);
       if (!m) { openForm(s, c); return; }
       const next = [{ provider, model: m }, ...chain().filter((j) => j.provider !== provider)].slice(0, 3);
       b.disabled = true;
-      if (!(await saveChain(next, `${s.label} now judges headlines first`))) b.disabled = false;
+      if (!(await saveChain(next, `${nm(s)} now reads headlines first`))) b.disabled = false;
       return;
     }
     if (act === 'activate') {
       if (env === 'live') { await Settings.liveSwitch(); return; }
       b.disabled = true;
-      try { await API.setActiveEnv('paper'); UI.toast('Trading account: paper', { kind: 'ok' }); await refresh(); } catch (err) { b.disabled = false; if (!err.redirecting) UI.toast(Settings.errText(err), { kind: 'bad' }); }
+      try { await API.setActiveEnv('paper'); UI.toast('Orders now go to your paper account', { kind: 'ok' }); await refresh(); } catch (err) { b.disabled = false; if (!err.redirecting) UI.toast(Settings.errText(err), { kind: 'bad' }); }
       return;
     }
     if (act === 'verify') {
@@ -370,7 +417,7 @@
       try {
         await API.verifyConnection(provider, env);
         S.failed.delete(key);
-        UI.toast(`${s.label}: the key works`, { kind: 'ok' });
+        UI.toast(`${nm(s)}: the key works`, { kind: 'ok' });
         await refresh();
       } catch (err) {
         if (err.redirecting) return;
@@ -381,16 +428,16 @@
     }
     if (act === 'remove') {
       const fallback = isOwner() || (S.cx.connections || []).some((x) => x.provider === provider && sourceOf(x) === 'shared');
-      const text = [`The stored key for ${s.label} is erased from the server.`,
+      const text = [`The stored key for ${nm(s)} is erased from the server.`,
         provider === 'alpaca' ? 'Your autopilot stops if it is running.' : '',
         provider === 'alpaca' && env === 'live' && activeEnv() === 'live' ? 'Your trading account is live: no live order can be sent until you connect live keys again.' : '',
-        s.kind === 'model' && chainIndex(provider) >= 0 ? 'It is skipped in the judging order until you connect it again.' : '',
+        s.kind === 'model' && chainIndex(provider) >= 0 ? 'It stops reading headlines until you connect it again.' : '',
         fallback && s.kind !== 'trading' ? 'The server key is used again if there is one.' : ''].filter(Boolean).join(' ');
-      if (!(await Settings.confirm({ title: `Remove ${s.label}?`, text, ok: 'Remove', danger: true }))) return;
+      if (!(await Settings.confirm({ title: `Remove ${nm(s)}?`, text, ok: 'Remove', danger: true }))) return;
       try {
         await API.deleteConnection(provider, env);
         S.expanded.delete(key);
-        UI.toast(`${s.label}: removed`, { kind: 'ok' });
+        UI.toast(`${nm(s)}: removed`, { kind: 'ok' });
       } catch (err) {
         if (err.redirecting) return;
         if (err.status !== 404) { UI.toast(Settings.errText(err), { kind: 'bad' }); return; }
@@ -410,7 +457,7 @@
       if (again) again.focus();
       return;
     }
-    if (act === 'auto') { b.disabled = true; await saveChain([], 'Judging order: automatic'); return; }
+    if (act === 'auto') { b.disabled = true; await saveChain([], 'Reading order: every connected model'); return; }
     if (act === 'test') { runTest(b); return; }
     if (act === 'pick-other') {
       const p = b.dataset.provider;
@@ -425,8 +472,8 @@
 
   async function changeModel(provider, model, wrap) {
     const next = chain().map((j) => (j.provider === provider ? { provider, model } : j));
-    const ok = await saveChain(next, `${label(provider)}: judging with ${model}`);
-    if (!ok && wrap) wrap.querySelector('[data-c="pick-err"]').textContent = 'Not saved. See the message under the judging order.';
+    const ok = await saveChain(next, `${label(provider)} now uses ${modelName(model)}`);
+    if (!ok && wrap) wrap.querySelector('[data-c="pick-err"]').textContent = 'Not saved. Try again in a moment.';
   }
 
   async function onChange(e) {
@@ -456,7 +503,7 @@
     }
     if (t.dataset.act === 'anymodel') {
       const want = t.checked;
-      if (want && !(await Settings.confirm({ title: 'Let the news bot order with any model?', text: 'Its probability thresholds are calibrated on Jev. Claude and other chat models are less calibrated for single-headline trades, so orders may be placed on weaker evidence.', ok: 'Allow orders', danger: true }))) { t.checked = false; return; }
+      if (want && !(await Settings.confirm({ title: 'Let the news bot place orders with any model?', text: `Its order thresholds were tuned with ${TYPESAFE}. Other models are less reliable on a single headline, so orders may be placed on weaker evidence.`, ok: 'Allow orders', danger: true }))) { t.checked = false; return; }
       t.disabled = true;
       try { Settings.setSelection(await API.setSelection({ newsbot_allow_any_model: want })); } catch (err) {
         if (err.redirecting) return;
@@ -469,25 +516,25 @@
   async function runTest(btn) {
     const box = S.root.querySelector('[data-c="test"]');
     btn.disabled = true;
-    btn.textContent = 'Testing…';
+    btn.setAttribute('aria-busy', 'true');
     const out = el('div', 'cx-test-out');
     out.setAttribute('aria-live', 'polite');
-    out.innerHTML = '<p class="muted st-small">Judging a sample headline with each model…</p>';
+    out.className = 'card cx-test-out';
+    out.innerHTML = '<p class="st-small">Reading a sample headline with each model…</p>';
     box.replaceChildren(out);
     S.testOut = out;
     try {
       const r = await API.testSelection();
       const rows = (r && r.results) || [];
-      out.innerHTML = `<p class="st-small muted">Sample headline${rows.find((x) => x.judgment && x.judgment.headline) ? `: “${esc(rows.find((x) => x.judgment && x.judgment.headline).judgment.headline)}”` : ''}</p>
-        <ul class="list">${rows.map((x) => `<li class="list-row"><div class="list-row-main"><b>${esc(label(x.provider))}</b> <span class="muted">${esc(x.model)}</span>
-          <div class="st-small ${x.ok ? '' : 'cx-warn'}">${x.ok ? esc(judgmentText(x.judgment, x.latency_ms)) : esc(`${x.error || 'Failed'} · ${secs(x.latency_ms)}`)}</div></div>
-          <span class="pill ${x.ok ? 'pill-ok' : 'pill-bad'}">${x.ok ? 'OK' : 'Failed'}</span></li>`).join('')}</ul>`;
+      out.innerHTML = `<h4 class="cx-name">Test result</h4><p class="st-small">Sample headline${rows.find((x) => x.judgment && x.judgment.headline) ? `: “${esc(rows.find((x) => x.judgment && x.judgment.headline).judgment.headline)}”` : ''}</p>
+        <ul class="list">${rows.map((x) => `<li class="list-row"><div class="list-row-main"><span class="list-row-title">${esc(label(x.provider))}</span> <span class="st-small">${esc(modelName(x.model))}</span>
+          <div class="list-row-meta ${x.ok ? '' : 'cx-warn'}">${x.ok ? esc(judgmentText(x.judgment, x.latency_ms)) : esc(`${x.error || 'Failed'} · ${secs(x.latency_ms)}`)}</div></div>
+          <span class="pill ${x.ok ? 'pill-ok' : 'pill-bad'}">${x.ok ? 'Works' : 'Failed'}</span></li>`).join('')}</ul>`;
     } catch (err) {
       if (err.redirecting) return;
       out.innerHTML = `<p class="st-msg st-msg-bad" role="alert">${esc(Settings.errText(err, 'The test failed.'))}</p>`;
     } finally {
-      const again = S.root.querySelector('[data-c="order"] [data-act="test"]');
-      if (again) { again.disabled = false; again.textContent = 'Test'; }
+      S.root.querySelectorAll('[data-act="test"]').forEach((b) => { b.disabled = false; b.removeAttribute('aria-busy'); });
     }
   }
   const secs = (ms) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : '');
@@ -525,7 +572,7 @@
       form.scrollIntoView({ block: 'nearest' });
       form.querySelector('input').focus({ preventScroll: true });
     } else {
-      const sh = UI.sheet({ title: c && sourceOf(c) === 'vault' ? `Replace ${s.label} key` : `Connect ${s.label}`, body: form, onClose: () => { clearSecrets(form); if (S.open && S.open.node === form) S.open = null; } });
+      const sh = UI.sheet({ title: c && sourceOf(c) === 'vault' ? `Replace ${nm(s)} key` : `Connect ${nm(s)}`, body: form, onClose: () => { clearSecrets(form); if (S.open && S.open.node === form) S.open = null; } });
       S.open = { key, node: form, inline: false, sheet: sh };
       form.querySelector('input').focus();
     }
@@ -547,9 +594,9 @@
     const own = c && sourceOf(c) === 'vault';
     const notes = [];
     if (S.cx.demo_mode) notes.push(['info', 'Demo mode: the key is saved without being checked.']);
-    if (s.provider === 'alpaca' && isOwner() && !hasOwnAlpaca()) notes.push(['warn', 'Saving Alpaca keys here moves your market data to them. The dividend strategy only knows the server environment keys, so it stops contributing to your analyses.']);
-    if (key === 'alpaca/live') notes.push(['warn', `Real money. ${S.cx.live_allowed && S.cx.live_allowed.server ? 'Making it active also needs your password and the word LIVE.' : 'Live trading is off on this server, so keys can be saved and checked but no live order can be sent.'}`]);
-    if (c && sourceOf(c) !== 'vault') notes.push(['info', `Your own key replaces the ${sourceOf(c) === 'env' ? 'server environment' : 'shared server'} key for you.`]);
+    if (s.provider === 'alpaca' && isOwner() && !hasOwnAlpaca()) notes.push(['warn', 'Saving your own Alpaca keys moves your market data to them. The dividend agent only works with the keys set on the server, so it stops contributing.']);
+    if (key === 'alpaca/live') notes.push(['warn', `Real money. ${S.cx.live_allowed && S.cx.live_allowed.server ? 'Sending orders to it also needs your password and the word LIVE.' : 'Live trading is off on this server: keys can be saved and checked, but no live order can be sent.'}`]);
+    if (c && sourceOf(c) !== 'vault') notes.push(['info', 'Your own key replaces the server key, for you only.']);
     const fields = (s.fields || []).map((f) => {
       const id = `cx-${s.provider}-${s.env}-${f.name}`;
       const isModel = f.name === 'model';
@@ -619,13 +666,13 @@
       const info = await API.saveConnection(s.provider, s.env, body);
       clearSecrets(form);
       S.failed.delete(key);
-      S.notes.set(key, info && info.verified_at ? 'Checked and saved.' : 'Saved, not checked: demo mode.');
+      S.notes.set(key, info && info.verified_at ? 'Checked and saved.' : 'Saved. Keys are not checked in demo mode.');
       setTimeout(() => { S.notes.delete(key); render(); }, 8000);
       closeForm();
-      UI.toast(info && info.verified_at ? `${s.label}: checked and saved` : `${s.label}: saved, not checked (demo mode)`, { kind: 'ok' });
+      UI.toast(info && info.verified_at ? `${nm(s)}: checked and saved` : `${nm(s)}: saved, not checked (demo mode)`, { kind: 'ok' });
       await refresh();
       if (s.kind === 'model' && !hadModel && S.sel && (S.sel.judge_chain || [])[0] && S.sel.judge_chain[0].provider === s.provider) {
-        UI.toast(`${s.label} is your first model, so it now judges headlines.`, { kind: 'ok', ms: 7000 });
+        UI.toast(`${nm(s)} is your first model, so it now reads headlines.`, { kind: 'ok', ms: 7000 });
       }
       const again = S.root.querySelector(`[data-key="${CSS.escape(key)}"] [data-act]`);
       if (again) again.focus();

@@ -18,10 +18,10 @@
   <link rel="stylesheet" href="/static/css/admin.css?v=__ADT_VERSION__">
 </head>
 <body class="app" data-page="admin">
-  <main id="main">
+  <main id="main" class="app-main">
     <div class="page-head admin-head">
       <div><h1 class="page-h1">Admin</h1>
-        <p class="muted admin-lede">Create accounts, set roles, reset passwords and see who did what. Admins cannot see anyone else's journal, P&amp;L, portfolios or keys.</p></div>
+        <p class="admin-lede">Create accounts, set roles, reset passwords and see who did what. Admins cannot see anyone else's journal, P&amp;L, portfolios or keys.</p></div>
     </div>
 
     <div class="grid">
@@ -44,20 +44,20 @@
       </section>
 
       <section class="card col-8" aria-labelledby="users-h">
-        <div class="card-h"><h2 class="card-title" id="users-h">Users <span class="muted small" id="users-sub"></span></h2>
+        <div class="card-h"><h2 class="card-title" id="users-h">Users <span class="pill admin-count" id="users-sub"></span></h2>
           <button class="btn btn-quiet btn-sm" id="users-refresh" type="button">Refresh</button></div>
-        <ul class="list admin-users" id="users-list"><li class="empty"><span class="skeleton admin-sk"></span></li></ul>
-        <p class="muted small admin-note">Disabling a user signs them out and stops their autopilot. It does <b>not</b> close their positions at their broker. The owner account is managed from the server's command line (<code>adt user</code>).</p>
+        <div id="users-list" aria-live="polite"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
+        <p class="notice admin-note">Disabling a user signs them out and stops their autopilot. It does <b>not</b> close their positions at their broker. The owner account is managed from the server's command line (<code>adt user</code>).</p>
       </section>
 
       <section class="card col-12" aria-labelledby="au-h">
-        <div class="card-h"><h2 class="card-title" id="au-h">Audit log</h2><span class="muted small">Newest first, in your time zone</span></div>
+        <div class="card-h"><h2 class="card-title" id="au-h">Audit log</h2><span class="dim small">Newest first, in your time zone</span></div>
         <form class="admin-filters" id="au-form">
           <div class="field"><label class="field-label" for="au-user">User</label><select class="field-input" id="au-user"><option value="">Everyone</option></select></div>
           <div class="field"><label class="field-label" for="au-action">Action</label><select class="field-input" id="au-action"><option value="">Every action</option></select></div>
           <div class="field"><label class="field-label" for="au-limit">Rows</label><select class="field-input" id="au-limit"><option>50</option><option selected>100</option><option>250</option></select></div>
         </form>
-        <div id="au-body"><p class="empty">Loading…</p></div>
+        <div id="au-body"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
         <div class="card-foot"><button class="btn btn-quiet btn-block" id="au-more" type="button" hidden>Show older</button></div>
       </section>
     </div>

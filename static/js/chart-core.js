@@ -29,6 +29,9 @@
  *     core.forming            true while the newest bar's period has not ended
  *     core.onChange(fn)       fn() after bars or indicators change (an overlay re-lays out) -> off()
  *     opts.ohlc               false hides the OHLC readout in the top-left corner (default shown)
+ *     opts.ohlcEl             an element outside the chart to write the OHLC readout into (Trade puts
+ *                             it on its own line above the plot, so it never covers a candle)
+ *     ChartCore.LINE_TOKENS   {sma20, ema9, vwap}: the colour token of each indicator line (for a key)
  */
 const ChartCore = (() => {
   'use strict';
@@ -36,7 +39,8 @@ const ChartCore = (() => {
   const TF_SECONDS = { '1Min': 60, '5Min': 300, '15Min': 900, '1Hour': 3600, '1Day': 86400 };
   const DEFAULT_INDICATORS = { sma20: false, ema9: false, vwap: false, levels: true, volume: true };
   // Indicator lines use semantic tokens, so they follow the theme.
-  const LINE = { sma20: ['text', 0.5], ema9: ['blue'], vwap: ['teal-t'] };
+  const LINE = { sma20: ['text-3'], ema9: ['accent'], vwap: ['agent-technical'] };
+  const LINE_TOKENS = { sma20: 'text-3', ema9: 'accent', vwap: 'agent-technical' };
 
   // lightweight-charts renders timestamps as UTC; shift them so the axis reads New York time.
   const offsets = new Map();
@@ -123,9 +127,14 @@ const ChartCore = (() => {
 
     // OHLC readout: the hovered bar, or the newest one.
     let ohlc = null;
-    if (opts.ohlc !== false) {
+    const ownOhlc = !opts.ohlcEl;
+    if (opts.ohlcEl) {
+      ohlc = opts.ohlcEl;
+      ohlc.classList.add('cc-ohlc', 'num');
+      ohlc.setAttribute('aria-hidden', 'true');
+    } else if (opts.ohlc !== false) {
       ohlc = document.createElement('div');
-      ohlc.className = 'cc-ohlc num';
+      ohlc.className = 'cc-ohlc cc-ohlc-float num';
       ohlc.setAttribute('aria-hidden', 'true');
       el.appendChild(ohlc);
     }
@@ -134,8 +143,8 @@ const ChartCore = (() => {
       if (!bar) { ohlc.textContent = ''; return; }
       const dir = bar.close >= bar.open ? 'up' : 'down';
       ohlc.innerHTML = `<span>O <b>${px(bar.open)}</b></span><span>H <b>${px(bar.high)}</b></span><span>L <b>${px(bar.low)}</b></span>`
-        + `<span>C <b class="${dir}">${px(bar.close)}</b></span>${indicators.volume ? `<span>V <b>${vol(bar.volume)}</b></span>` : ''}`
-        + (forming ? '<span class="cc-forming">forming</span>' : '');
+        + `<span>C <b class="${dir}">${px(bar.close)}</b></span>${indicators.volume ? `<span>Vol <b>${vol(bar.volume)}</b></span>` : ''}`
+        + (forming && bar === bars[bars.length - 1] ? '<span class="cc-forming">candle forming</span>' : '');
     }
     chart.subscribeCrosshairMove((param) => {
       if (param && param.time !== undefined && param.seriesData) {
@@ -147,7 +156,7 @@ const ChartCore = (() => {
     });
 
     const emit = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } };
-    const volumeColor = (b) => color(b.close >= b.open ? 'green' : 'red', 0.25);
+    const volumeColor = (b) => color(b.close >= b.open ? 'up' : 'down', 0.35);
     const periodEnd = (b) => b.time + (TF_SECONDS[tf] || 300);
     const nowSec = () => Math.floor((window.API && API.now ? API.now() : Date.now()) / 1000);
 
@@ -155,7 +164,7 @@ const ChartCore = (() => {
     function candlePoint(b, isForming) {
       const p = { time: toChartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close };
       if (isForming) {
-        const c = color(b.close >= b.open ? 'green' : 'red', 0.55);
+        const c = color(b.close >= b.open ? 'up' : 'down', 0.55);
         p.color = c; p.borderColor = c; p.wickColor = c;
       }
       return p;
@@ -294,12 +303,12 @@ const ChartCore = (() => {
         clearInterval(formingTimer);
         window.removeEventListener('themechange', repaint);
         listeners.clear();
-        if (ohlc) ohlc.remove();
+        if (ohlc && ownOhlc) ohlc.remove(); else if (ohlc) ohlc.textContent = '';
         chart.remove();
       },
     };
   }
 
-  return { create, TF_SECONDS, etOffset };
+  return { create, TF_SECONDS, LINE_TOKENS, etOffset };
 })();
 window.ChartCore = ChartCore;

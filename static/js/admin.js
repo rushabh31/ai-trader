@@ -2,8 +2,7 @@
  * /admin: create users (temporary password shown once), role, disable and enable, reset password
  * (which deletes the user's stored keys), sign a user out everywhere, and the audit log with filters.
  * There is no live grant: live trading is each user's own switch, behind the server's ALPACA_LIVE_TRADING.
- * v5 layout (docs/design/v5.md 5.3 Admin): cards on a phone, 44 px actions, confirms as sheets.
- * Owner: workstream D.
+ * Users and the audit log are cards on a phone and tables from 768 px; confirms are sheets.
  */
 (() => {
   'use strict';
@@ -15,6 +14,7 @@
   const ROLES = [['admin', 'Admin'], ['trader', 'Trader'], ['viewer', 'Viewer']];
   const STATUS = { active: ['Active', 'pill-ok'], disabled: ['Disabled', 'pill-bad'], pending: ['Pending', 'pill-warn'] };
   const msg = (text) => { $('new-msg').textContent = text || ''; };
+  $('users-refresh').insertAdjacentHTML('afterbegin', UI.icon('refresh'));
 
   /* ═══ temporary password, shown once ═══ */
   function showPassword(username, password, what) {
@@ -66,35 +66,57 @@
   });
 
   /* ═══ users ═══ */
-  function row(u) {
+  const roleLabel = (r) => (ROLES.find(([v]) => v === r) || [null, r])[1];
+  /** The parts of one user both layouts share. `where` keeps the two role selects' ids apart. */
+  function parts(u, where) {
     const self = S.me && u.id === S.me.id;
     const [st, kind] = STATUS[u.status] || [u.status, ''];
     const fixed = u.is_owner;
     const t = Date.parse(u.locked_until || '');
     const lock = Number.isFinite(t) && t > API.now() ? `<span class="pill pill-bad" title="Too many failed sign-ins">Locked until ${esc(fmt.when(u.locked_until))}</span>` : '';
+    const rid = `role-${where}-${esc(u.id)}`;
     const role = fixed
-      ? `<span class="pill">${esc((ROLES.find(([v]) => v === u.role) || [, u.role])[1])}</span>`
-      : `<label class="sr-only" for="role-${esc(u.id)}">Role for ${esc(u.username)}</label><select class="field-input admin-role" id="role-${esc(u.id)}" data-act="role">${ROLES.map(([v, l]) => `<option value="${v}"${v === u.role ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      ? `<span class="pill">${esc(roleLabel(u.role))}</span>`
+      : `<label class="sr-only" for="${rid}">Role for ${esc(u.username)}</label><select class="field-input admin-role" id="${rid}" data-act="role">${ROLES.map(([v, l]) => `<option value="${v}"${v === u.role ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    const who = ` <span class="sr-only">${esc(u.username)}</span>`;
     const acts = [];
     if (!fixed) {
-      if (u.status === 'disabled') acts.push('<button class="btn" type="button" data-act="enable">Enable</button>');
-      else if (!self) acts.push('<button class="btn btn-stop" type="button" data-act="disable">Disable</button>');
-      if (!self) acts.push('<button class="btn" type="button" data-act="reset">Reset password</button>');
+      if (u.status === 'disabled') acts.push(`<button class="btn btn-sm" type="button" data-act="enable">Enable${who}</button>`);
+      else if (!self) acts.push(`<button class="btn btn-stop btn-sm" type="button" data-act="disable">Disable${who}</button>`);
+      if (!self) acts.push(`<button class="btn btn-sm" type="button" data-act="reset">Reset password<span class="sr-only"> of ${esc(u.username)}</span></button>`);
     }
-    if (!self && u.active_sessions > 0) acts.push('<button class="btn" type="button" data-act="revoke">Sign out</button>');
+    if (!self && u.active_sessions > 0) acts.push(`<button class="btn btn-sm" type="button" data-act="revoke">Sign out${who}</button>`);
+    return {
+      role,
+      pills: `${u.is_owner ? '<span class="pill pill-paper">Owner</span>' : ''}${self ? '<span class="pill pill-demo">You</span>' : ''}<span class="pill ${kind}">${esc(st)}</span>${lock}${u.must_change_password ? '<span class="pill pill-warn" title="Signs in with a temporary password">Temporary password</span>' : ''}`,
+      seen: u.last_login_at ? fmt.ago(u.last_login_at) : 'Never',
+      sessions: u.active_sessions ?? 0,
+      acts: acts.join('') || (fixed ? '<span class="admin-fixed">Managed from the command line</span>' : ''),
+      avatar: `<span class="admin-avatar" aria-hidden="true">${esc((u.username || '?').slice(0, 1).toUpperCase())}</span>`,
+    };
+  }
+  function card(u) {
+    const p = parts(u, 'm');
     return `<li class="admin-user" data-id="${esc(u.id)}">
-      <div class="admin-user-main">
-        <div class="row admin-user-name"><b class="list-row-title">${esc(u.username)}</b>${u.is_owner ? '<span class="pill pill-paper">Owner</span>' : ''}${self ? '<span class="pill pill-demo">You</span>' : ''}<span class="pill ${kind}">${esc(st)}</span>${lock}${u.must_change_password ? '<span class="pill pill-warn" title="Signs in with a temporary password">Temporary password</span>' : ''}</div>
-        <p class="list-row-meta">Last sign-in ${u.last_login_at ? esc(fmt.ago(u.last_login_at)) : 'never'} · ${esc(u.active_sessions ?? 0)} session${u.active_sessions === 1 ? '' : 's'}</p>
-      </div>
-      <div class="admin-user-role">${role}</div>
-      <div class="admin-user-acts">${acts.join('') || (fixed ? '<span class="muted small">Managed from the command line</span>' : '')}</div>
+      <div class="admin-who">${p.avatar}<div class="admin-who-main"><div class="admin-name"><b>${esc(u.username)}</b>${p.pills}</div>
+        <p class="list-row-meta">Last sign-in ${esc(p.seen === 'Never' ? 'never' : p.seen)} · ${esc(p.sessions)} session${p.sessions === 1 ? '' : 's'}</p></div></div>
+      <div>${p.role}</div>
+      ${p.acts ? `<div class="admin-acts">${p.acts}</div>` : ''}
     </li>`;
+  }
+  function tableRow(u) {
+    const p = parts(u, 'd');
+    return `<tr data-id="${esc(u.id)}"><td><div class="admin-who">${p.avatar}<div class="admin-name"><b>${esc(u.username)}</b>${p.pills}</div></div></td>
+      <td>${p.role}</td><td class="admin-when">${esc(p.seen)}</td><td class="r">${esc(p.sessions)}</td><td><div class="admin-acts">${p.acts}</div></td></tr>`;
   }
   function renderUsers() {
     const active = S.users.filter((u) => u.status === 'active').length;
     $('users-sub').textContent = `${S.users.length} account${S.users.length === 1 ? '' : 's'} · ${active} active`;
-    $('users-list').innerHTML = S.users.length ? S.users.map(row).join('') : '<li class="empty">No users.</li>';
+    $('users-list').innerHTML = S.users.length
+      ? `<ul class="list m-only">${S.users.map(card).join('')}</ul>
+        <div class="table-wrap d-only"><table class="table admin-table"><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col" class="r">Sessions</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${S.users.map(tableRow).join('')}</tbody></table></div>`
+      : UI.empty({ icon: 'user', title: 'No users yet', body: 'Add the first one with the form on this page.' });
     const sel = $('au-user');
     const keep = sel.value;
     sel.innerHTML = '<option value="">Everyone</option>' + S.users.map((u) => `<option value="${esc(u.id)}">${esc(u.username)}</option>`).join('');
@@ -178,17 +200,17 @@
   }
   function auditHtml(rows) {
     const items = rows.map(auditItem);
-    return `<ul class="list admin-audit m-only">${items.map((i) => `<li class="admin-audit-item"><div class="row between"><b>${esc(i.what)}</b>${i.outcome}</div>
+    return `<ul class="list admin-audit m-only">${items.map((i) => `<li class="admin-audit-item"><div class="admin-audit-head"><b>${esc(i.what)}</b>${i.outcome}</div>
         <p class="list-row-meta">${esc(i.when)} · ${esc(i.who)}${i.by !== 'self' ? ` by ${esc(i.by)}` : ''} · ${esc(i.ip)}</p>${i.detail ? `<p class="list-row-meta admin-detail">${i.detail}</p>` : ''}</li>`).join('')}</ul>
-      <div class="table-wrap d-only"><table class="table"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Address</th><th scope="col">Detail</th></tr></thead>
-      <tbody>${items.map((i) => `<tr><td>${esc(i.when)}</td><td class="strong">${esc(i.who)}</td><td>${i.by === 'self' ? '<span class="muted">self</span>' : esc(i.by)}</td><td>${esc(i.what)}</td><td>${i.outcome}</td><td>${esc(i.ip)}</td><td class="admin-detail">${i.detail}</td></tr>`).join('')}</tbody></table></div>`;
+      <div class="table-wrap d-only"><table class="table admin-audit-table"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Address</th><th scope="col">Detail</th></tr></thead>
+      <tbody>${items.map((i) => `<tr><td>${esc(i.when)}</td><td class="strong">${esc(i.who)}</td><td>${i.by === 'self' ? '<span class="dim">self</span>' : esc(i.by)}</td><td>${esc(i.what)}</td><td>${i.outcome}</td><td class="admin-ip">${esc(i.ip)}</td><td class="admin-detail">${i.detail}</td></tr>`).join('')}</tbody></table></div>`;
   }
   let auditRows = [];
   async function loadAudit(more = false) {
     const limit = parseInt($('au-limit').value, 10) || 100;
     const rows = await API.adminAudit({ userId: $('au-user').value, action: $('au-action').value, limit, beforeId: more ? S.auditBefore : undefined });
     auditRows = more ? auditRows.concat(rows) : rows;
-    $('au-body').innerHTML = auditRows.length ? auditHtml(auditRows) : '<p class="empty">Nothing matches these filters.</p>';
+    $('au-body').innerHTML = auditRows.length ? auditHtml(auditRows) : UI.empty({ icon: 'filter', title: 'Nothing matches these filters', body: 'Choose another user or action, or show more rows.' });
     if (rows.length) S.auditBefore = rows[rows.length - 1].id;
     $('au-more').hidden = rows.length < limit;
   }
@@ -203,6 +225,6 @@
     if (me.role !== 'admin') { location.replace('/'); const e = new Error('not an admin'); e.redirecting = true; throw e; }
     S.me = me;
     await loadUsers();
-    await loadAudit().catch((err) => { $('au-body').innerHTML = `<p class="empty">${esc(err.message)}</p>`; });
+    await loadAudit().catch((err) => { $('au-body').innerHTML = UI.empty({ icon: 'alert', title: 'The audit log did not load', body: err.message }); });
   });
 })();

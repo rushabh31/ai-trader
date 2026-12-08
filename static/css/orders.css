@@ -1,24 +1,92 @@
-/* Orders (/orders): page styles on top of app.css (docs/design/v5.md 5.3 Orders). Owner: workstream D. */
+/* Portfolio (/portfolio): page styles on top of app.css. Spec: design canvas Portfolio (fix 12).
+   Summary strip, then Positions, Open orders and History as full-width tables. On a phone the
+   three sections sit behind a segmented control and each table row stacks as a card. */
 
-.orders-tools{display:flex;gap:var(--s2);width:100%}
-.orders-src{flex:1;min-width:0}
-.orders-tabs{margin-bottom:var(--s4)}
-.orders-note{margin-bottom:var(--s4)}
-.orders-panel:focus{outline:none}
-.orders-sk{display:block;height:120px}
-.orders-pos-h{align-items:flex-start}
-.orders-pnl{font-size:var(--t-lg);white-space:nowrap}
-.orders-levels{margin-top:var(--s2)}
-.orders-actions{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);margin-top:var(--s3)}
-.orders-cards{display:flex;flex-direction:column;gap:var(--s3)}
-.orders-card{display:flex;flex-direction:column;gap:var(--s2)}
-.orders-side{font-weight:700;font-size:var(--t-sm)}
-.orders-side-buy{color:var(--green-t)}
-.orders-side-sell{color:var(--red-t)}
-.orders-table{padding:var(--s1) var(--s4)}
-.orders-foot{margin-top:var(--s3)}
+.pf-head{margin-bottom:var(--s4)}
+.pf-tools{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;width:100%}
+.pf-src-label{flex:none}
+.pf-src{flex:1 1 180px;min-width:0;background:var(--surface)}
+.pf-note{margin-bottom:var(--s4)}
+
+/* --- summary strip --- */
+.pf-sum{display:flex;flex-wrap:wrap;padding:var(--s1) 0;margin-bottom:var(--s4)}
+.pf-stat{flex:1 1 150px;min-width:0;padding:var(--s3) var(--s4)}
+.pf-stat-l{display:block;margin-bottom:var(--s1);font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
+.pf-stat-v,.pf-stat .delta{font:600 18px/1.3 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.pf-stat-v{color:var(--text)}
+.pf-stat .delta .arrow{width:10px;height:10px}
+.pf-sk-stat{height:44px}
+.pf-sk{height:96px;margin:var(--s2) 0}
+
+/* --- phone section switch --- */
+.pf-tabs{display:flex;margin-bottom:var(--s4)}
+.pf-tabs .seg-btn{flex:1;gap:var(--s1);min-height:var(--tap);white-space:nowrap}
+.pf-tab-n{font-weight:500;color:var(--text-3)}
+.pf-tab-n:empty{display:none}
+
+/* --- sections --- */
+.pf-sec{margin-bottom:var(--s4);scroll-margin-top:calc(var(--sticky-top, 0px) + var(--s4))}
+.pf-sec-h{display:flex;align-items:center;gap:var(--s2) var(--s3);flex-wrap:wrap;min-height:36px;margin-bottom:var(--s1)}
+.pf-sec-sub{font-size:var(--t-xs);color:var(--text-3)}
+.pf-flash{display:flex;gap:var(--s3);align-items:flex-start;margin:var(--s2) 0}
+.pf-flash .icon{color:var(--up);margin-top:1px}
+.pf-flash-body{display:block;color:var(--text-2)}
+.pf-empty{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1)}
+.pf-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;margin-top:var(--s3);font-size:var(--t-xs);color:var(--text-3)}
+
+/* --- table cells --- */
+.pf-table td{white-space:nowrap}
+.pf-table td.pf-c-when{font-family:var(--mono)}
+.pf-sym{font:700 var(--t-md)/1.3 var(--font);color:var(--text)}
+.pf-by{display:inline-flex;align-items:center;gap:var(--s2);color:var(--text-2);font-family:var(--font)}
+.pf-type{font-family:var(--font);color:var(--text)}
+.pf-type small{display:block;font-size:var(--t-xs);color:var(--text-3)}
+.pf-quiet{color:var(--text-3)}
+.pf-acts{display:inline-flex;gap:var(--s2)}
+.pf-acts .btn{gap:6px}
+.pf-levels{display:inline-flex;align-items:center;gap:var(--s2);font-family:var(--mono)}
+.pf-levels-text{font-family:var(--font);color:var(--text-2);white-space:normal}
+.pf-range{position:relative;display:inline-block;flex:none;width:90px;height:4px;border-radius:2px;background:var(--track)}
+.pf-range-entry{position:absolute;top:-3px;width:1px;height:10px;background:var(--text-3)}
+.pf-range-now{position:absolute;top:-3px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--text-2)}
+.pf-range-now.up{background:var(--up)}
+.pf-range-now.down{background:var(--down)}
+
+/* --- confirmation sheets --- */
+.pf-close .confirm-facts{margin-top:0}
+.pf-close-warn{margin:0}
+
+/* --- phone: every row is a card, every cell a labelled line --- */
+@media (max-width:767.98px){
+  .pf[data-tab=positions] .pf-sec:not([data-sec=positions]),
+  .pf[data-tab=open] .pf-sec:not([data-sec=open]),
+  .pf[data-tab=history] .pf-sec:not([data-sec=history]){display:none}
+  .pf-wrap{margin:0;overflow:visible}
+  .pf-table,.pf-table tbody{display:block}
+  .pf-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .pf-table tr{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:var(--s3) 0;border-top:1px solid var(--border)}
+  .pf-table tbody tr:first-child{border-top:0}
+  .pf-table tbody tr:hover td{background:transparent}
+  .pf-table td,.pf-table td:first-child,.pf-table td:last-child{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:28px;padding:2px 0;border:0;text-align:end;white-space:normal}
+  .pf-table td::before{content:attr(data-label);flex:none;font:500 var(--t-xs)/1.3 var(--font);color:var(--text-3);text-align:start}
+  .pf-table td.pf-c-sym{min-height:32px}
+  .pf-table td.pf-c-sym::before,.pf-table td.pf-c-acts::before{content:none}
+  .pf-table td.pf-c-acts{padding-top:var(--s2)}
+  .pf-acts{display:flex;width:100%}
+  .pf-acts .btn{flex:1}
+  .pf-range{width:64px}
+}
 
 @media (min-width:768px){
-  .orders-tools{width:auto}
-  .orders-src{min-width:240px}
+  .pf-head{margin-bottom:var(--s5)}
+  .pf-tools{width:auto}
+  .pf-src{flex:0 1 auto;min-width:240px}
+  .pf-tabs{display:none}
+  .pf-sum,.pf-sec{margin-bottom:var(--s6)}
+  .pf-stat{padding:14px var(--s5)}
+  .pf-sec{padding:var(--s2) var(--s5) var(--s3)}
+  .pf-table-pos{min-width:980px}
+  .pf-table-ord{min-width:820px}
+  .pf-table-his{min-width:720px}
+  .pf-empty{flex-direction:row;align-items:center;justify-content:space-between;gap:var(--s4)}
 }

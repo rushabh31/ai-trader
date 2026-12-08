@@ -19,25 +19,56 @@
 </head>
 <body class="app" data-page="portfolio">
   <main id="main">
-    <div class="page-head">
-      <h1 class="page-h1">Portfolio</h1>
-      <div class="orders-tools">
-        <label class="sr-only" for="src">Account to show</label>
-        <select class="field-input orders-src" id="src"></select>
-        <button type="button" class="btn btn-quiet" id="pf-new">New portfolio</button>
+    <div class="pf" id="pf-root" data-tab="positions">
+      <div class="page-head pf-head">
+        <h1 class="page-h1">Portfolio</h1>
+        <div class="pf-tools">
+          <label class="field-label pf-src-label" for="src">Account</label>
+          <select class="field-input pf-src" id="src"></select>
+          <button type="button" class="btn" id="pf-new"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New portfolio</button>
+        </div>
       </div>
+
+      <section class="card pf-sum" id="sum" aria-label="Account summary">
+        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+      </section>
+
+      <p class="notice pf-note" id="note" role="status" hidden></p>
+
+      <div class="seg pf-tabs" id="tabs" role="group" aria-label="Section to show">
+        <button type="button" class="seg-btn" data-tab="positions" aria-pressed="true">Positions <span class="pf-tab-n num" id="tabn-positions"></span></button>
+        <button type="button" class="seg-btn" data-tab="open" aria-pressed="false">Open orders <span class="pf-tab-n num" id="tabn-open"></span></button>
+        <button type="button" class="seg-btn" data-tab="history" aria-pressed="false">History</button>
+      </div>
+
+      <section class="card pf-sec" id="positions" data-sec="positions" aria-labelledby="h-positions">
+        <div class="pf-sec-h">
+          <h2 class="card-title" id="h-positions">Positions</h2>
+          <span class="pill" id="pos-count" hidden></span>
+        </div>
+        <div id="pos-body"><span class="skeleton pf-sk"></span></div>
+      </section>
+
+      <section class="card pf-sec" id="open" data-sec="open" aria-labelledby="h-open">
+        <div class="pf-sec-h">
+          <h2 class="card-title" id="h-open">Open orders</h2>
+          <span class="pill" id="open-count" hidden></span>
+          <span class="pf-sec-sub" id="open-sub">Waiting at the broker</span>
+        </div>
+        <div id="open-body"><span class="skeleton pf-sk"></span></div>
+      </section>
+
+      <section class="card pf-sec" id="history" data-sec="history" aria-labelledby="h-history">
+        <div class="pf-sec-h">
+          <h2 class="card-title" id="h-history">History</h2>
+          <span class="pf-sec-sub" id="hist-sub">Newest first · times in ET</span>
+        </div>
+        <div id="hist-body"><span class="skeleton pf-sk"></span></div>
+      </section>
     </div>
-    <div class="seg orders-tabs" role="tablist" aria-label="What to show">
-      <button type="button" class="seg-btn" role="tab" id="tab-positions" aria-controls="panel-positions" aria-selected="true" data-tab="positions">Positions</button>
-      <button type="button" class="seg-btn" role="tab" id="tab-open" aria-controls="panel-open" aria-selected="false" tabindex="-1" data-tab="open">Open orders</button>
-      <button type="button" class="seg-btn" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false" tabindex="-1" data-tab="history">History</button>
-    </div>
-    <p class="notice orders-note" id="note" hidden></p>
-    <section class="orders-panel" id="panel-positions" role="tabpanel" aria-labelledby="tab-positions" tabindex="-1">
-      <div class="grid" id="pos-grid"><div class="card col-6"><span class="skeleton orders-sk"></span></div></div>
-    </section>
-    <section class="orders-panel" id="panel-open" role="tabpanel" aria-labelledby="tab-open" tabindex="-1" hidden></section>
-    <section class="orders-panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" tabindex="-1" hidden></section>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>

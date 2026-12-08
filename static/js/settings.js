@@ -7,8 +7,8 @@
  *
  * Sections are URL hashes: #connections, #rules, #live, #security, #activity, and #password
  * (Security with the password form focused). On a phone /settings is a list of sections and a
- * section opens as its own view with a back link; from 768 px the list sits on the left and the
- * open section on the right (no hash = Connections).
+ * section opens as its own view with a back link; from 768 px the list is a sticky card on the
+ * left (offset by --sticky-top) and the open section sits on the right (no hash = Connections).
  *
  * A user whose password must change sees only the password form: desk-api.js does not redirect
  * away from /settings (goChangePassword treats it as "already there"), so this page enforces it.
@@ -55,9 +55,9 @@ const Settings = (() => {
   /** One sentence for an API error, worded for a person. */
   function errText(err, fallback = 'That did not work.') {
     if (!err) return fallback;
-    if (unavailable(err)) return 'This needs a newer desk server: the route is not available on this one yet.';
+    if (unavailable(err)) return 'This needs a newer DeskPilot server.';
     if (err.status === 429) return `Too many tries. Wait ${err.retryAfter || 60} seconds and try again.`;
-    if (err.status === 503) return 'The server has no master key, so it cannot store keys. The person who runs the desk can create one with: adt auth keygen';
+    if (err.status === 503) return 'This server cannot store keys yet. The person who runs it can fix that with: adt auth keygen';
     if (err.status === 403 && err.code === 'forbidden' && S.user && S.user.role === 'viewer') return 'You have view-only access, so you cannot change this.';
     return err.message || fallback;
   }
@@ -172,7 +172,7 @@ const Settings = (() => {
       const main = document.getElementById('main');
       const box = el('div', 'notice notice-bad st-boot-error');
       box.setAttribute('role', 'alert');
-      box.textContent = err && err.network ? "Can't reach the desk server. Check that it is running, then reload this page." : `Settings could not load: ${errText(err)}`;
+      box.textContent = err && err.network ? "Can't reach the DeskPilot server. Check that it is running, then reload this page." : `Settings could not load: ${errText(err)}`;
       main.prepend(box);
       return;
     }

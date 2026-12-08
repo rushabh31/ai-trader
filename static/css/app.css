@@ -187,7 +187,8 @@ a.list-row:hover .list-row-title{text-decoration:underline}
 html[data-theme=light] .seg-btn[aria-pressed=true],html[data-theme=light] .seg-btn[aria-selected=true]{background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.12)}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0;font-weight:400;font-size:var(--t-sm)}
 .field-label{font-size:var(--t-sm);font-weight:600;color:var(--text)}
-.field-input,.app select.field-input{width:100%;min-height:48px;padding:0 var(--s3);border:1px solid var(--line2);border-radius:var(--r-ctl);background:var(--well);color:var(--text);font:400 var(--t-md) var(--font)}
+/* .field .field-input outranks ennead-base's `.field input` (40px, 13.5px). */
+.field-input,.field .field-input,.app select.field-input{width:100%;min-height:48px;padding:0 var(--s3);border:1px solid var(--line2);border-radius:var(--r-ctl);background:var(--well);color:var(--text);font:400 var(--t-md) var(--font)}
 .field-input:focus{border-color:var(--accent-line)}
 .field-input[aria-invalid=true]{border-color:var(--red)}
 .field-hint{font-size:var(--t-xs);color:var(--sub)}

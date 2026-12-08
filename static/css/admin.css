@@ -1,0 +1,29 @@
+/* Admin (/admin): page styles on top of app.css (docs/design/v5.md 5.3 Admin). Owner: workstream D. */
+
+.admin-lede{margin-top:var(--s1);max-width:70ch;font-size:var(--t-sm)}
+.admin-sk{display:block;height:64px}
+.admin-note{margin-top:var(--s3)}
+.admin-users{display:flex;flex-direction:column}
+.admin-user{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2);padding:var(--s3) 0;border-top:1px solid var(--line)}
+.admin-user:first-child{border-top:0}
+.admin-user-name{gap:var(--s2)}
+.admin-user-acts{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.admin-user-acts .btn{flex:1 1 auto}
+.admin-role{min-height:var(--tap)}
+.admin-secret{display:block;padding:var(--s3);border-radius:var(--r-ctl);background:var(--well);font:600 var(--t-md) var(--mono);color:var(--strong);word-break:break-all;user-select:all}
+.admin-warn{margin:var(--s2) 0 0;padding-left:var(--s5);display:flex;flex-direction:column;gap:var(--s1)}
+.admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s3);margin-bottom:var(--s3)}
+.admin-audit-item{padding:var(--s3) 0;border-top:1px solid var(--line)}
+.admin-audit-item:first-child{border-top:0}
+.admin-detail{overflow-wrap:anywhere;white-space:normal}
+
+@media (min-width:768px){
+  .admin-user{grid-template-columns:minmax(0,1fr) 160px;align-items:center}
+  .admin-user-acts{grid-column:1/-1}
+  .admin-user-acts .btn{flex:0 0 auto}
+}
+@media (min-width:1024px){
+  .admin-user{grid-template-columns:minmax(0,1fr) 150px auto}
+  .admin-user-acts{grid-column:auto;justify-content:flex-end}
+  .admin-filters{grid-template-columns:repeat(3,minmax(0,240px))}
+}

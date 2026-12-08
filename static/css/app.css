@@ -62,6 +62,8 @@
 .app-skip:focus{top:var(--s2)}
 .d-only{display:none!important}
 .up{color:var(--green-t)}.down{color:var(--red-t)}
+/* ennead-base sizes code at .92em; keep it at the 12 px floor or more. */
+.app code,.auth code{font-size:max(var(--t-xs),.92em)}
 kbd{font:600 var(--t-xs)/1 var(--mono);padding:3px 6px;border-radius:6px;border:1px solid var(--line2);background:var(--panel3);color:var(--text2)}
 
 /* --- shell: top bar ---------------------------------------------------------------------- */
@@ -177,13 +179,13 @@ a.list-row:hover .list-row-title{text-decoration:underline}
 .app .btn-sm{min-height:var(--tap);padding:0 var(--s3)}
 
 /* --- controls ---------------------------------------------------------------------------- */
-.seg{display:inline-flex;max-width:100%;overflow-x:auto;padding:3px;border-radius:var(--r-ctl);background:var(--well);scrollbar-width:none}
+.seg{border:0;gap:0;display:inline-flex;max-width:100%;overflow-x:auto;padding:3px;border-radius:var(--r-ctl);background:var(--well);scrollbar-width:none}
 .seg::-webkit-scrollbar{display:none}
-.seg-btn{flex:none;min-height:var(--tap);min-width:var(--tap);padding:0 var(--s3);border:0;border-radius:9px;background:transparent;color:var(--sub);font:600 var(--t-sm)/1 var(--font);white-space:nowrap}
+.seg .seg-btn,.seg-btn{flex:none;min-height:var(--tap);min-width:var(--tap);padding:0 var(--s3);border:0;border-radius:9px;background:transparent;color:var(--sub);font:600 var(--t-sm)/1 var(--font);white-space:nowrap}
 .seg-btn:hover{color:var(--text)}
 .seg-btn[aria-pressed=true],.seg-btn[aria-selected=true]{background:var(--panel3);color:var(--strong)}
 html[data-theme=light] .seg-btn[aria-pressed=true],html[data-theme=light] .seg-btn[aria-selected=true]{background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.12)}
-.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0;font-weight:400;font-size:var(--t-sm)}
 .field-label{font-size:var(--t-sm);font-weight:600;color:var(--text)}
 .field-input,.app select.field-input{width:100%;min-height:48px;padding:0 var(--s3);border:1px solid var(--line2);border-radius:var(--r-ctl);background:var(--well);color:var(--text);font:400 var(--t-md) var(--font)}
 .field-input:focus{border-color:var(--accent-line)}
@@ -358,3 +360,15 @@ body.sheet-open{overflow:hidden}
 .ticket-facts dt{color:var(--sub)}
 .ticket-facts dd{margin:0;text-align:right;font-weight:600;color:var(--text)}
 .ticket .sheet-foot{margin-top:var(--s1)}
+
+/* --- sign-in page details ------------------------------------------------------------------ */
+.auth-tagline{margin:var(--s2) 0 var(--s5);font-size:var(--t-md)}
+.auth-h1{font:650 var(--t-lg)/1.25 var(--font)}
+.auth-cmd{font:600 var(--t-sm) var(--mono);padding:var(--s1) var(--s2);border-radius:6px;background:var(--well);color:var(--text)}
+.auth-pass{position:relative}
+.auth-pass .field-input{padding-right:52px}
+.auth-eye{position:absolute;right:2px;top:50%;transform:translateY(-50%);display:inline-grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:10px;color:var(--sub)}
+.auth-eye:hover{color:var(--text);background:var(--panel3)}
+.auth-eye svg,.auth-theme svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.auth-go{min-height:48px!important;font-size:var(--t-md)!important}
+.auth .notice p+p{margin-top:var(--s2)}

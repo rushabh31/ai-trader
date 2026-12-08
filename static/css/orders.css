@@ -1,0 +1,24 @@
+/* Orders (/orders): page styles on top of app.css (docs/design/v5.md 5.3 Orders). Owner: workstream D. */
+
+.orders-tools{display:flex;gap:var(--s2);width:100%}
+.orders-src{flex:1;min-width:0}
+.orders-tabs{margin-bottom:var(--s4)}
+.orders-note{margin-bottom:var(--s4)}
+.orders-panel:focus{outline:none}
+.orders-sk{display:block;height:120px}
+.orders-pos-h{align-items:flex-start}
+.orders-pnl{font-size:var(--t-lg);white-space:nowrap}
+.orders-levels{margin-top:var(--s2)}
+.orders-actions{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);margin-top:var(--s3)}
+.orders-cards{display:flex;flex-direction:column;gap:var(--s3)}
+.orders-card{display:flex;flex-direction:column;gap:var(--s2)}
+.orders-side{font-weight:700;font-size:var(--t-sm)}
+.orders-side-buy{color:var(--green-t)}
+.orders-side-sell{color:var(--red-t)}
+.orders-table{padding:var(--s1) var(--s4)}
+.orders-foot{margin-top:var(--s3)}
+
+@media (min-width:768px){
+  .orders-tools{width:auto}
+  .orders-src{min-width:240px}
+}

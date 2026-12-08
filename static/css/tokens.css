@@ -1,6 +1,7 @@
-/* DeskPilot design tokens: "Quiet Instrument".
-   Graphite surfaces, hairline borders, one cobalt accent, tabular figures.
-   Colour is reserved for meaning: gain and loss, and the trading mode.
+/* DeskPilot design tokens: "Clear Signal" (v2).
+   Near-black graphite in four depths, hairlines, an ink primary, tabular figures.
+   Colour is reserved for meaning: green and red only for direction (always with an arrow and a sign),
+   blue for links and focus, violet for Paper, amber for Live.
 
    Dark is the :root default. html[data-theme=light] is the light theme and html[data-cb=on]
    swaps gain/loss to the blue/orange colour-blind palette (both set by theme-boot.js before
@@ -16,14 +17,17 @@
               --down --down-soft --down-ink              loss / sell
               --paper --paper-soft --paper-ink           Paper mode (violet)
               --live --live-soft --live-ink --live-text  Live mode (amber); --live-text is amber text on a surface
-   Type       --font (Geist: text and figures, with tabular numerals)
-              --num (the face of every figure, tables and chart labels included: Geist with
-              tabular numerals)  --mono (Geist Mono: code, commands and keys only)
+   Type       --font (Inter: text and figures, with tabular numerals)
+              --num (the face of every figure, tables and chart labels included: Inter with
+              tabular numerals)  --mono (JetBrains Mono: code, commands and keys only)
               --t-xs 12 caption  --t-sm 13 data  --t-md 14 body  --t-card 15 card title
               --t-fig-s 18 figure in a strip  --t-lg 20 section and dialog title  --t-xl 24 page title
-              --t-fig-m 28 card figure and quote  --t-fig 34 headline figure
+              --t-fig-m 28 card figure and quote  --t-fig 34 large figure  --t-hero 56 the page's one hero figure
    Space      --s1 4 --s2 8 --s3 12 --s4 16 --s5 20 --s6 24 --s7 32 --s8 40
-   Shape      --r-chip 6 --r-ctl 10 --r-card 14
+   Shape      --r-chip 8 --r-ctl 12 --r-card 16 --r-sheet 24
+   Depth      --shell (bars)  --sh-1 card  --sh-2 menu, popover  --sh-3 sheet, dialog
+   Motion     --e-out (one curve)  --d-press 120ms  --d-reveal 200ms  --d-sheet 320ms
+   Primary    --ink / --ink-on: the one primary button per view is ink (white on dark, black on light)
    Layout     --tap 44 (minimum target), --top-h (top bar), --mode-h (mode bar), --bar-h (phone tab bar),
               --sticky-top (height of the sticky chrome above the page), --content-max, --safe-*
 
@@ -32,56 +36,64 @@
 
 :root{
   color-scheme:dark;
-  --bg:#0A0C10;--surface:#11141A;--raised:#191D25;--track:#222733;
-  --border:#232936;--border-strong:#343C4C;--border-control:#5E687A;--thumb:#FFFFFF;
-  --text:#EEF1F5;--text-2:#AEB7C4;--text-3:#8490A0;
-  --accent:#7C9BFF;--accent-ink:#0A0C10;--accent-soft:#1A2340;
-  --up:#3FD6A0;--up-soft:#11302A;--up-ink:#062018;
-  --down:#FF8170;--down-soft:#3A1C1A;--down-ink:#1A0907;
-  --paper:#B79CFF;--paper-soft:#221C3D;--paper-ink:#120B2B;
-  --live:#F6B93B;--live-soft:#3A2C0C;--live-ink:#1C1300;--live-text:#F6B93B;
-  --scrim:rgba(0,0,0,.6);
-  --pop-shadow:0 4px 14px rgba(0,0,0,.3);
+  --bg:#07090D;--shell:#0B0E14;--surface:#10141B;--raised:#171C26;--track:#202735;
+  --border:#1D232E;--border-strong:#2D3545;--border-control:#65718A;--thumb:#FFFFFF;
+  --text:#F3F5F8;--text-2:#B5BDCA;--text-3:#8A95A8;
+  --accent:#7CA8FF;--accent-ink:#06101F;--accent-soft:#14223E;
+  --ink:var(--text);--ink-on:var(--bg);
+  --up:#3DDC97;--up-soft:#0E2C21;--up-ink:#03170E;
+  --down:#FF7B72;--down-soft:#3A1918;--down-ink:#1F0705;
+  --paper:#B9A2FF;--paper-soft:#221B3F;--paper-ink:#120B2B;
+  --live:#F5B83D;--live-soft:#372A0B;--live-ink:#1C1300;--live-text:#F5B83D;
+  --scrim:rgba(3,5,9,.62);
+  --sh-1:inset 0 1px 0 rgba(255,255,255,.045);
+  --sh-2:0 16px 40px -12px rgba(0,0,0,.72),0 2px 6px rgba(0,0,0,.4);
+  --sh-3:0 40px 96px -24px rgba(0,0,0,.85),0 8px 24px rgba(0,0,0,.45);
+  --pop-shadow:var(--sh-2);
+  --e-out:cubic-bezier(.22,1,.36,1);--e-in:cubic-bezier(.4,0,1,1);
+  --d-press:120ms;--d-reveal:200ms;--d-sheet:320ms;
 
-  --font:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
-  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --num:var(--font);
-  --t-xs:12px;--t-sm:13px;--t-md:14px;--t-card:15px;--t-fig-s:18px;--t-lg:20px;--t-xl:24px;--t-fig-m:28px;--t-fig:34px;
+  --t-xs:12px;--t-sm:13px;--t-md:14px;--t-card:15px;--t-fig-s:18px;--t-lg:20px;--t-xl:26px;--t-fig-m:28px;--t-fig:34px;--t-hero:56px;
 
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s7:32px;--s8:40px;
-  --r-chip:6px;--r-ctl:10px;--r-card:14px;
+  --r-chip:8px;--r-ctl:12px;--r-card:16px;--r-sheet:24px;
 
-  --tap:44px;--top-h:56px;--mode-h:38px;--bar-h:64px;
+  --tap:44px;--top-h:56px;--mode-h:40px;--bar-h:64px;
   --sticky-top:var(--mode-h);
-  --content-max:1360px;
+  --content-max:1280px;
   --safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);
   --safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);
   --focus-ring:2px solid var(--accent);--focus-offset:2px;
 
   /* Who is acting (agent glyphs, chart lines). Quiet hues that hold 4.5:1 on a card. */
-  --agent-news:#7CC4FF;--agent-technical:#5FD4D6;--agent-you:#B5A6FA;--agent-coordinator:#D7DCE5;
-  --agent-gateway:#8FA3B8;--agent-reviewer:#B8D96A;
+  --agent-news:#8FB4FF;--agent-technical:#5CC8D7;--agent-you:#E6A6EC;--agent-coordinator:#D7DCE5;
+  --agent-gateway:#8FA3B8;--agent-reviewer:#D9B98A;
 }
 html[data-theme=light]{
   color-scheme:light;
-  --bg:#F4F5F7;--surface:#FFFFFF;--raised:#EEF0F3;--track:#E3E6EB;
-  --border:#DFE3E9;--border-strong:#C3CAD4;--border-control:#7F8997;
-  --text:#0D1117;--text-2:#434D5B;--text-3:#5D6877;
-  --accent:#2A55E0;--accent-ink:#FFFFFF;--accent-soft:#E6ECFF;
-  --up:#07775A;--up-soft:#DDF3EA;--up-ink:#FFFFFF;
-  --down:#C0352B;--down-soft:#FBE4E1;--down-ink:#FFFFFF;
-  --paper:#6239CC;--paper-soft:#ECE6FB;--paper-ink:#FFFFFF;
-  --live:#F2B233;--live-soft:#FFF1CF;--live-text:#855600;
-  --scrim:rgba(13,17,23,.45);
-  --pop-shadow:0 4px 14px rgba(13,17,23,.12);
-  --agent-news:#1570C9;--agent-technical:#0E8A8C;--agent-you:#5B45E0;--agent-coordinator:#475467;
-  --agent-gateway:#5B6B7F;--agent-reviewer:#5E7F12;
+  --bg:#F4F5F7;--shell:#FFFFFF;--surface:#FFFFFF;--raised:#EFF1F4;--track:#E2E6EB;
+  --border:#E2E5EA;--border-strong:#C5CBD5;--border-control:#7A8494;
+  --text:#0C1016;--text-2:#414B59;--text-3:#5A6575;
+  --accent:#1F56E0;--accent-ink:#FFFFFF;--accent-soft:#E5EDFF;
+  --up:#056E49;--up-soft:#DBF3E7;--up-ink:#FFFFFF;
+  --down:#B93127;--down-soft:#FBE5E2;--down-ink:#FFFFFF;
+  --paper:#5F38C8;--paper-soft:#ECE6FB;--paper-ink:#FFFFFF;
+  --live:#F2B233;--live-soft:#FFF1CF;--live-text:#7F5200;
+  --scrim:rgba(12,16,22,.38);
+  --sh-1:0 1px 2px rgba(16,24,40,.05);
+  --sh-2:0 16px 40px -12px rgba(16,24,40,.22),0 2px 6px rgba(16,24,40,.08);
+  --sh-3:0 40px 96px -24px rgba(16,24,40,.32),0 8px 24px rgba(16,24,40,.1);
+  --agent-news:#2A5BD0;--agent-technical:#0B7285;--agent-you:#9A3AA6;--agent-coordinator:#475467;
+  --agent-gateway:#5B6B7F;--agent-reviewer:#7A5A1E;
 }
-html[data-cb=on]{--up:#6CB6FF;--up-soft:#13283F;--up-ink:#04182B;--down:#FFA44D;--down-soft:#3A2710;--down-ink:#1F1200}
+html[data-cb=on]{--up:#6CB6FF;--up-soft:#12273F;--up-ink:#04182B;--down:#FFA44D;--down-soft:#38260F;--down-ink:#1F1200}
 html[data-theme=light][data-cb=on]{--up:#1558B8;--up-soft:#DFEBFB;--up-ink:#FFFFFF;--down:#A34F00;--down-soft:#FBEBD8;--down-ink:#FFFFFF}
 
 @media (min-width:768px){
-  :root{--top-h:60px;--mode-h:40px;--sticky-top:calc(var(--top-h) + var(--mode-h))}
+  :root{--top-h:64px;--mode-h:44px;--sticky-top:calc(var(--top-h) + var(--mode-h))}
 }
 
 /* Names from the old design, still used by the page stylesheets. Each points at a token above,

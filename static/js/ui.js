@@ -233,7 +233,7 @@ const UI = (() => {
 
   /* ── toast ── */
   let toastBox = null;
-  function toast(message, { kind = '', ms = 5000 } = {}) {
+  function toast(message, { kind = '', ms = 5000, action = null } = {}) {
     if (!toastBox) {
       toastBox = el('div', 'toasts');
       toastBox.setAttribute('role', 'status');
@@ -244,6 +244,15 @@ const UI = (() => {
       `<span class="toast-icon">${icon(kind === 'ok' ? 'check' : kind === 'warn' || kind === 'bad' ? 'alert' : 'info')}</span><span class="toast-text"></span>`);
     t.querySelector('.toast-text').textContent = String(message ?? '');
     if (kind === 'bad') { t.setAttribute('role', 'alert'); t.setAttribute('aria-live', 'assertive'); }
+    // Every result carries its next step (sell back, view position, fix it): one quiet button.
+    if (action && action.label && typeof action.onClick === 'function') {
+      const b = el('button', 'btn btn-sm btn-quiet toast-action');
+      b.type = 'button';
+      b.textContent = action.label;
+      b.addEventListener('click', () => { t.remove(); action.onClick(); });
+      t.appendChild(b);
+      ms = Math.max(ms, 8000);
+    }
     toastBox.appendChild(t);
     setTimeout(() => t.remove(), ms);
     return t;
@@ -632,12 +641,19 @@ const UI = (() => {
       const [lead, more, linkText, href] = next ? MODE_TEXT[next]() : ['Checking the trading mode…', '', '', ''];
       const html = (next === 'live' ? icon('shield') : next ? modeBadge(next) : '')
         + `<span class="mode-bar-text"><b>${esc(lead)}</b>${more ? `<span class="mode-bar-more"> ${esc(more)}</span>` : ''}</span>`;
-      if (bar.dataset.html !== html + href) {
-        bar.dataset.html = html + href;
+      // Signals and Paper get the mode menu; Live keeps its plain way back to paper; demo has neither.
+      const menu = (next === 'signals' || next === 'paper') && page !== 'welcome';
+      const key = html + href + (menu ? `|menu|${pilot && pilot.running ? 'run' : 'off'}|${cfg && cfg.alpaca_configured ? 'a' : ''}` : '');
+      if (bar.dataset.html !== key) {
+        bar.dataset.html = key;
         bar.innerHTML = html;
         bar.appendChild(conn);
-        // No way out of the setup steps, and no link to the page you are on.
-        if (linkText && page !== 'welcome' && href !== location.pathname) {
+        if (menu) {
+          const lock = el('span', 'mode-bar-lock', `${icon('lock')}<span>Live is locked</span>`);
+          bar.appendChild(lock);
+          bar.appendChild(modeMenu(next));
+        } else if (linkText && page !== 'welcome' && href !== location.pathname) {
+          // No way out of the setup steps, and no link to the page you are on.
           const a = el('a', 'mode-bar-link');
           a.href = href;
           a.textContent = linkText;
@@ -653,6 +669,80 @@ const UI = (() => {
         document.dispatchEvent(new CustomEvent('ui:mode', { detail: { mode } }));
       }
     };
+    /* The mode menu: Signals only, Paper, and Live listed but locked. With the autopilot running, a pick
+       restarts it in the new mode with the same stocks; otherwise it opens Agents with that mode chosen. */
+    const liveWhy = () => 'Locked. Live trading is off for this account and is never turned on from this menu.';
+    function modeMenu(current) {
+      const wrap = el('div', 'mode-menu');
+      const btn = el('button', 'btn btn-sm mode-menu-btn-text', `<span>Change mode</span>${icon('chevD', 'icon-sm')}`);
+      btn.type = 'button';
+      btn.setAttribute('aria-haspopup', 'menu');
+      btn.setAttribute('aria-expanded', 'false');
+      wrap.appendChild(btn);
+      let pop = null;
+      const close = (focus) => {
+        if (!pop) return;
+        pop.remove(); pop = null;
+        btn.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('pointerdown', outside, true);
+        document.removeEventListener('keydown', onKey, true);
+        if (focus) btn.focus();
+      };
+      const outside = (e) => { if (pop && !wrap.contains(e.target)) close(false); };
+      const onKey = (e) => {
+        if (!pop) return;
+        if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          const items = [...pop.querySelectorAll('.menu-item:not([aria-disabled=true])')];
+          const i = items.indexOf(document.activeElement);
+          const n = e.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+          e.preventDefault(); items[n].focus();
+        }
+      };
+      const pick = async (m) => {
+        close(true);
+        if (m === current) return;
+        if (m === 'paper' && !(cfg && cfg.alpaca_configured)) { location.href = '/settings#connections'; return; }
+        if (!(pilot && pilot.running && pilot.config)) { location.href = `/agents?mode=${m}`; return; }
+        const c = pilot.config;
+        const body = { symbols: (c.symbols || []).map(String), interval_seconds: Number(c.interval_seconds) || 300, mode: m, portfolio: c.portfolio || 'default' };
+        btn.classList.add('is-loading');
+        try {
+          const st = await API.startAutopilot(body);
+          shell.setAutopilot(st);
+          toast(m === 'paper' ? 'The autopilot now places paper orders.' : 'The autopilot now only shows signals. Nothing is ordered.', { kind: 'ok' });
+        } catch (e) {
+          toast(`The mode did not change: ${brokerReason(e && e.message ? e.message : String(e))}`, { kind: 'bad', action: { label: 'Open Agents', onClick: () => { location.href = '/agents'; } } });
+        } finally { btn.classList.remove('is-loading'); }
+      };
+      const item = (m, ic, title, sub, disabled) => {
+        const on = m === current;
+        return `<button type="button" class="menu-item" role="menuitemradio" data-mode="${m}" aria-checked="${on}"${disabled ? ' aria-disabled="true"' : ''}>`
+          + `${icon(ic)}<span class="menu-item-main"><b>${esc(title)}</b><span class="menu-item-sub">${esc(sub)}</span></span>`
+          + `<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>`;
+      };
+      btn.addEventListener('click', () => {
+        if (pop) { close(true); return; }
+        pop = el('div', 'pop menu', `<div class="menu-label">Autopilot mode</div>`
+          + item('signals', 'eye', 'Signals only', 'Shows what it would do. Nothing is ordered.')
+          + item('paper', 'paper', 'Paper', cfg && cfg.alpaca_configured ? 'Places orders with pretend money.' : 'Connect your Alpaca paper keys first.')
+          + item('live', 'lock', 'Live', liveWhy(), true));
+        pop.setAttribute('role', 'menu');
+        pop.setAttribute('aria-label', 'Autopilot mode');
+        pop.addEventListener('click', (e) => {
+          const b = e.target.closest('.menu-item');
+          if (!b || b.getAttribute('aria-disabled') === 'true') return;
+          pick(b.dataset.mode);
+        });
+        wrap.appendChild(pop);
+        btn.setAttribute('aria-expanded', 'true');
+        document.addEventListener('pointerdown', outside, true);
+        document.addEventListener('keydown', onKey, true);
+        const first = pop.querySelector('.menu-item[aria-checked=true]') || pop.querySelector('.menu-item');
+        if (first) first.focus();
+      });
+      return wrap;
+    }
     shell = {
       main,
       page,

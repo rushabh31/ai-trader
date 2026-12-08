@@ -56,7 +56,7 @@
   }
 
   const chartOptions = (extra = {}) => ({
-    // Transparent: the card shows through. Axis figures are Geist with tabular numerals, like every figure.
+    // Transparent: the card shows through. Axis figures are Inter with tabular numerals, like every figure.
     layout: { background: { color: 'transparent' }, textColor: color('text-3'), fontFamily: getComputedStyle(root).getPropertyValue('--num').trim() || getComputedStyle(document.body).fontFamily, fontSize: 12, attributionLogo: false },
     grid: { vertLines: { visible: false }, horzLines: { color: color('text', 0.06) } },
     crosshair: {

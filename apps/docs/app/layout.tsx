@@ -9,7 +9,7 @@ const jetbrains = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jetbrai
 
 export const metadata: Metadata = {
   title: { template: `%s · ${appName} Docs`, default: `${appName} Docs` },
-  description: 'Documentation for AI Day Trader: agents that read the news and the chart, with limits in code.',
+  description: 'Documentation for Deskpilot: AI agents trade your desk. Your limits decide.',
 };
 
 export default function Layout({ children }: LayoutProps<'/'>) {

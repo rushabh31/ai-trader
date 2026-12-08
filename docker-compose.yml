@@ -1,4 +1,4 @@
-# AI Day Trader (adt): multi-user desk in Docker. Read deploy/README.md first.
+# Deskpilot (command: adt): multi-user desk in Docker. Read deploy/README.md first.
 #
 #   docker compose build
 #   docker compose run --rm migrate                 # create or upgrade auth.db
@@ -39,8 +39,11 @@ x-adt-base: &adt-base
 
 x-adt-secrets: &adt-secrets
   ADT_MASTER_KEY_FILE: /run/secrets/adt_master_key
-  # The owner's (user 1) own broker, model and news keys. Other users add theirs in
-  # Settings -> Connections; they are stored encrypted in auth.db under the master key.
+  # The owner's (user 1) server-environment broker, model and news keys. Every user,
+  # the owner included, can also add keys in Settings -> Connections (stored encrypted
+  # in auth.db under the master key); a key saved there wins over these files.
+  # Anthropic and OpenAI-compatible keys are best added in Settings; to supply them here
+  # instead, add ANTHROPIC_API_KEY_FILE / OPENAI_API_KEY_FILE and matching secrets.
   ALPACA_API_KEY_FILE: /run/secrets/alpaca_api_key
   ALPACA_SECRET_KEY_FILE: /run/secrets/alpaca_secret_key
   TYPESAFE_API_KEY_FILE: /run/secrets/typesafe_api_key

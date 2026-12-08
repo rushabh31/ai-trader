@@ -3,7 +3,7 @@ name: day-trader
 description: Intraday stock analysis and trading with the Robinhood tools, Jev news judgments and the project's trade journal. Use when the user asks to scan for trades, analyze a ticker for a day trade, review or place an order, check positions, or score past decisions. Covers review-only mode, sizing, the order guard and journaling.
 ---
 
-# AI day trader playbook
+# Deskpilot day-trading playbook
 
 You are the analyst and operator. Robinhood tools provide account data, market
 data and order entry. This project adds three things Robinhood does not:
@@ -16,7 +16,7 @@ data and order entry. This project adds three things Robinhood does not:
 | `adt sizing ...` | Largest quantity that fits the percentage limits, and a suggested stop-loss. |
 | `adt journal ...` | Records every decision with its reasoning; scores it later. |
 
-`adt` is the project's Rust binary (`cargo build --release`, then `target/release/adt` on
+`adt` is Deskpilot's command-line binary (`cargo build --release`, then `target/release/adt` on
 `PATH`). Run each command on its own from the project root.
 
 ## Non-negotiables

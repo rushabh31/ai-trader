@@ -1,4 +1,4 @@
-# Contributing to AI Day Trader Agent
+# Contributing to Deskpilot
 
 Thank you for your interest in contributing!
 

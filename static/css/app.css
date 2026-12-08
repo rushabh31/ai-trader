@@ -396,22 +396,6 @@ body.sheet-open{overflow:hidden}
 .auth-go{min-height:52px;font-size:var(--t-card);border-radius:14px}
 .auth .notice p+p{margin-top:var(--s2)}
 
-/* --- order ticket (ticket.js; used by Home, Portfolio and Trade) --------------------------- */
-.ticket .seg{display:flex}
-.ticket .seg-btn{flex:1}
-.ticket .seg-btn[data-side=buy][aria-pressed=true]{background:var(--up);color:var(--up-ink);box-shadow:none}
-.ticket .seg-btn[data-side=sell][aria-pressed=true]{background:var(--down);color:var(--down-ink);box-shadow:none}
-.ticket-est{padding:var(--s3);border-radius:var(--r-ctl);background:var(--bg);font-size:var(--t-sm)}
-.ticket-headline{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-lg);font-weight:600;color:var(--text)}
-.ticket-facts{margin:0;display:flex;flex-direction:column;border-radius:var(--r-ctl);background:var(--bg);padding:var(--s1) var(--s3)}
-.ticket-facts>div{display:flex;justify-content:space-between;gap:var(--s3);padding:var(--s2) 0;border-top:1px solid var(--border)}
-.ticket-facts>div:first-child{border-top:0}
-.ticket-facts dt{color:var(--text-2)}
-.ticket-facts dd{margin:0;text-align:right;font-weight:600;color:var(--text)}
-.ticket .sheet-foot{margin-top:var(--s1)}
-/* The ticket already sits in a card (or a sheet): its notes are plain text, not a box in a box. */
-.ticket .notice:not(.notice-warn):not(.notice-bad):not(.notice-ok){padding:0;border:0;background:none;color:var(--text-2);font-size:var(--t-xs);line-height:1.5}
-
 /* --- tablet and up: top navigation replaces the tab bar ----------------------------------- */
 @media (min-width:768px){
   .app{padding-bottom:0}

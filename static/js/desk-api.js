@@ -262,6 +262,21 @@ const API = (() => {
 
     // Read-only: open positions split into the buy orders that built them, with their stop and target.
     getPositions()    { return request('GET', '/desk/positions'); },
+    /**
+     * v2: account value through a period, for the Home curve (read-only, from the broker's
+     * account history). period: 1D | 1W | 1M | 3M | 1A. Answers
+     * {connected, period, timeframe, base_value, points: [{t: unix seconds, equity, profit_loss, profit_loss_pct}], message?}.
+     */
+    getEquity(period = '1D') { return request('GET', `/desk/equity?period=${enc(period)}`); },
+    /**
+     * v2: sell shares of a broker position in one server step. The server cancels the open stop and
+     * target orders on that symbol that hold the shares, sends a market sell for `qty` (null = all),
+     * and if the sell is refused puts the exits back. Close position uses it with qty null.
+     * Answers {ok, order, cancelled: [ids], restored: [ids], qty}; on failure the error carries
+     * err.message = the broker reason (pass through UI.brokerReason) and err.body =
+     * {detail, code, restored: [ids], restore_failed: [ids]} (exits put back, or not).
+     */
+    sellPosition(symbol, qty = null) { return request('POST', `/desk/positions/${enc(symbol)}/sell`, { qty }); },
     getEvents(limit = 500) { return request('GET', `/desk/events?limit=${enc(limit)}`); },
 
     // Agents view: booked profit, agent outputs on the candles, and the labeled simulation.

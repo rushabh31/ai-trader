@@ -661,7 +661,7 @@ impl AutoTrader {
         }
         let symbol = r["symbol"].as_str().unwrap_or("");
         let signal_id = match order_id.filter(|id| !id.is_empty()) {
-            Some(id) => signals::signal_id(Agent::Autopilot, true, &trunc(id, 8)),
+            Some(id) => signals::signal_id(Agent::Autopilot, true, id),
             None => signals::signal_id(Agent::Autopilot, placed, &short_id()),
         };
         let qty = r["quantity"].as_i64().unwrap_or(0);

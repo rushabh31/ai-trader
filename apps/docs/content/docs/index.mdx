@@ -1,11 +1,14 @@
 ---
 title: "What it is"
-description: "A Rust trading desk where agents read the news and the chart, and limits in code decide."
+description: "Deskpilot: AI agents trade your desk. Your limits decide."
 ---
 
-AI Day Trader is an intraday trading assistant that runs on your own machine. It is one Rust binary,
-`adt`, with a web desk, two automatic agents on Alpaca, and a guarded path for Claude Code to work
-with Robinhood.
+Deskpilot is an intraday trading desk that runs on your own machine: AI agents trade your desk, and
+your limits decide. It is one Rust binary, whose command is `adt`, with a web desk that works on a
+phone and a desktop, two automatic agents on Alpaca, and a guarded path for Claude Code to work with
+Robinhood.
+
+{/* TODO(v5 integrator): replace with a v5 Home or Chart screenshot from scripts/shots.mjs. */}
 
 ![The desk in demo mode](/screenshots/desk-light.png)
 
@@ -26,9 +29,9 @@ code. Fully automatic trading is the Alpaca path.
 ## Who acts
 
 - <Agent name="newsbot">News bot</Agent> trades Alpaca's news stream, with each headline judged by
-  TypeSafe's Jev model.
+  TypeSafe's Jev model (or, for signals, the model you choose).
 - <Agent name="autopilot">Autopilot</Agent> analyzes symbols on a timer using technicals, news
-  sentiment and dividends.
+  sentiment and dividends, inside the [trading rules](/docs/accounts/trading-rules) you set.
 - <Agent name="claude">Claude Code</Agent> analyzes, reviews and scores through the day-trader
   playbook.
 - <Agent name="you">You</Agent> watch, pause, stop and trade from the desk.
@@ -39,13 +42,18 @@ code. Fully automatic trading is the Alpaca path.
   the day's close.
 - An **order guard** hook that fails closed.
 - **Local paper portfolios** to compare approaches without a broker.
-- An **Agents & P&L** page that shows what each agent did on the candles and the profit it booked.
+- **Chart signals** that show every buy and sell an agent placed or only suggested, with the reason and
+  the P&L from entry to exit. See [Reading the chart](/docs/desk/chart-signals).
+- An **Agents** page with the profit each agent actually booked.
+- **Your choice of providers**: Alpaca paper or live, Typesafe, Anthropic (Claude) or any
+  OpenAI-compatible model, NewsAPI or Alpaca news, all connected in
+  [Settings](/docs/accounts/connections).
 
 ## Start here
 
 <Cards>
   <Card title="Quickstart" href="/docs/getting-started/quickstart">Run the desk with no keys in a few minutes.</Card>
   <Card title="Safety" href="/docs/safety">Defaults, the order guard and real-money gates.</Card>
-  <Card title="The desk" href="/docs/desk">What is on screen and how to drive it.</Card>
+  <Card title="The desk" href="/docs/desk">Home, Chart, Agents, Orders and Settings, on a phone or a desktop.</Card>
   <Card title="Operations" href="/docs/operations">Paper automation, services and troubleshooting.</Card>
 </Cards>

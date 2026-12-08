@@ -25,13 +25,21 @@ adt auth keygen                          # prints a new key
 adt auth keygen --out secrets/adt_master_key   # or writes it to a new file (mode 0600)
 ```
 
-Put it in `.env`, or in a file named by `ADT_MASTER_KEY_FILE` (better in Docker). Without it the desk
-runs, but nobody can save connections.
+Put it in `.env`, or in a file named by `ADT_MASTER_KEY_FILE` (better in Docker).
+
+**On a local install you can skip this.** When no key is set, the desk creates `master.key` (mode
+0600) next to `auth.db` on first start and prints one warning. On a laptop that key sits beside the
+database it protects: it guards against a leaked copy of `auth.db` alone, not against someone with
+the whole data folder. Docker never does this (`ADT_MASTER_KEY_AUTOGEN=false` in the image) and
+requires the secret file. Set `ADT_MASTER_KEY_AUTOGEN=false` yourself to turn it off; with no key the
+desk then runs, but nobody can save connections, and the welcome page shows the `adt auth keygen`
+command.
 
 Each saved key is tied to its user and provider: copied to another account, it no longer decrypts.
 
 Back the master key up **somewhere other than** the data backups. One without the other is useless,
-which is the point. If it is lost, people paste their keys again.
+which is the point. `adt db backup` does **not** copy `master.key`, so copy that file yourself. If it
+is lost, people paste their keys again; accounts, journals and rules are not affected.
 
 To change it, **stop the desk first** (a running desk keeps the old key in memory). Set the new key
 in `ADT_MASTER_KEY`, the old one in `ADT_MASTER_KEY_OLD` (or `ADT_MASTER_KEY_OLD_FILE`), run
@@ -66,7 +74,8 @@ Everything is in the data folder (next to `TRADER_JOURNAL_PATH`, `data/` by defa
 |---|---|
 | `journal.db` | the owner's journal and portfolios |
 | `users/<id>/journal.db` | each other user's journal and portfolios |
-| `auth.db` | accounts, sessions, encrypted keys, settings, activity log |
+| `auth.db` | accounts, sessions, encrypted keys, settings, trading rules, model choices, activity log |
+| `master.key` | the auto-created master key, if you did not set one. **Not** in `adt db backup`: copy it yourself, and keep it away from the backups. |
 
 Back them up together, while the desk runs:
 
@@ -76,6 +85,8 @@ adt db backup --out backups/$(date +%Y%m%d-%H%M)
 
 It takes a consistent copy of every file and keeps the newest `ADT_BACKUP_KEEP` (14; `--keep N`
 overrides). To restore, stop the desk and run `adt db restore --from <snapshot> --yes`, then start it.
+Saved keys in a restored `auth.db` only decrypt with the master key that was in use when the snapshot
+was taken, so bring `master.key` (or your `ADT_MASTER_KEY`) along when restoring on another machine.
 `adt health` exits 0 when the desk answers.
 
 ## Upgrades
@@ -90,13 +101,15 @@ when an upgrade is pending, and `adt db downgrade --to N` steps back.
 | Setting | Default | Meaning |
 |---|---|---|
 | `ADT_MASTER_KEY` / `ADT_MASTER_KEY_FILE` | none | Encrypts users' saved keys. |
+| `ADT_MASTER_KEY_AUTOGEN` | `true` (`false` in Docker) | Create `master.key` next to `auth.db` when no key is set. |
+| `ADT_ALLOW_PRIVATE_MODEL_HOSTS` | `false` | Let admins save a private-network or `http://` model URL (Ollama on the LAN). Not on a shared server. |
 | `ADT_MASTER_KEY_OLD` / `ADT_MASTER_KEY_OLD_FILE` | none | The previous key, only for `adt auth rotate-key`. |
 | `DESK_PUBLIC_ORIGIN` | none | The HTTPS address people use, behind a proxy. |
 | `DESK_COOKIE_SECURE` | `auto` | `auto` (Secure when the public origin is https), `true`, `false`. |
 | `DESK_TRUSTED_PROXY` | `false` | Take the visitor's address from the last `X-Forwarded-For` entry (the one your proxy adds). Only behind your own proxy. |
 | `DESK_SESSION_IDLE_HOURS` | `24` | Sign-in ends after this long unused. |
 | `DESK_SESSION_MAX_DAYS` | `14` | Sign-in ends after this long in any case. |
-| `ADT_SHARE_SERVER_KEYS` | `false` | Let users without their own model or NewsAPI key use the server's. |
+| `ADT_SHARE_SERVER_KEYS` | `false` | Let users without their own model or NewsAPI key use the server's (Typesafe, Anthropic, OpenAI-compatible, NewsAPI). |
 | `ADT_AUTH_DB` | `auth.db` next to the journal | Where accounts live. |
 | `ADT_DB_AUTO_MIGRATE` | `true` | Upgrade `auth.db` on open. |
 | `ADT_BACKUP_KEEP` | `14` | Snapshots `adt db backup` keeps. |

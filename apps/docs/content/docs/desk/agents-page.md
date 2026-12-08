@@ -3,13 +3,14 @@ title: "Agents & P&L"
 description: "How agent output becomes booked profit, and what each part of the page means."
 ---
 
-`/agents` (the **Agents & P&L** link in the desk's top bar, or http://127.0.0.1:8000/agents) shows
-every agent and every symbol on one page: what is held now, what has been booked, and what the
-agents are doing. It updates over the desk's live stream. If the stream drops, it asks the server
+`/agents` (**Agents** in the tab bar or top bar, or http://127.0.0.1:8000/agents) shows every agent
+and every symbol on one page: what is held now, what has been booked, and what the agents are
+doing. It updates over the desk's live stream. If the stream drops, it asks the server
 every 5 seconds instead.
 
-The page only reads. It has no order buttons and no Start or Stop controls; start the autopilot or
-the news bot on the [desk](/docs/desk).
+The page has no order buttons. It does have the autopilot's card (mode, symbols, interval,
+**Start** / **Stop** and a summary of your [trading rules](/docs/accounts/trading-rules)). The
+signals on the candles are explained in [Reading the chart](/docs/desk/chart-signals).
 
 ![The Agents & P&L page in demo mode](/screenshots/agents-light.png)
 

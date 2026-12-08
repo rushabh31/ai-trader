@@ -28,9 +28,10 @@ adt user add yourname        # your account; asks for a password (12+ characters
 DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
 
-Open [http://127.0.0.1:8000/desk](http://127.0.0.1:8000/desk) and sign in. Quotes and bars are
-simulated and labeled **DEMO DATA**. The desk always asks for a password; see
-[Signing in](/docs/accounts).
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) and sign in. Quotes and bars are simulated and
+labeled **DEMO DATA**. The desk always asks for a password; see [Signing in](/docs/accounts). A
+[welcome flow](/docs/accounts/onboarding) offers to connect a broker, pick a model and set your
+risk; in demo mode you can skip it all.
 
 <Callout>
 Settings in `.env` win over variables you set in the shell, and `.env.example` sets
@@ -42,7 +43,14 @@ Settings in `.env` win over variables you set in the shell, and `.env.example` s
 
 ### Connect an Alpaca paper account
 
-Create your settings file, then put paper keys and a Jev key in `.env`:
+The simplest way: run `adt desk` without `DESK_DEMO_MODE`, sign in, and paste your Alpaca **paper**
+keys in the welcome flow or in **Settings → Connections**. Add a model there too: Typesafe (Jev),
+Anthropic (Claude) or any OpenAI-compatible endpoint. The desk creates its encryption key
+(`master.key`, next to `auth.db`) on first start; keep a copy of it, because `adt db backup` does not
+include it. See [Connections and models](/docs/accounts/connections).
+
+Or, for the command-line tools too (`adt newsbot`, `adt scan`, cron), put paper keys and a Jev key in
+`.env`:
 
 ```bash
 cp .env.example .env
@@ -56,8 +64,9 @@ TYPESAFE_API_KEY=...
 
 Check the setup with `adt status` (it never prints secrets), create your account once with
 `adt user add yourname`, then run `adt desk` and sign in. The first account is the owner and trades
-with the keys in `.env`. With the defaults, both agents report what they would do and place **no
-orders**.
+with the keys in `.env` unless they save their own in Settings. With the defaults, both agents report
+what they would do and place **no orders**. Tune when and how much the autopilot may trade in
+[Trading rules](/docs/accounts/trading-rules).
 
 </Step>
 <Step>

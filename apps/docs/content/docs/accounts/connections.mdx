@@ -1,42 +1,104 @@
 ---
-title: "Settings and connections"
-description: "Add your own broker, model and news keys, and switch your account to live."
+title: "Connections and models"
+description: "Connect your broker, choose the AI model that judges headlines, pick your news sources, and switch to live."
 ---
 
-Open **Account → Connections**. Each card is one provider:
+Open **Settings → Connections**. It has three groups: **Trading accounts**, **AI models** and
+**News**. Each provider is one card.
 
-| Card | You paste | Used for |
+{/* TODO(v5 integrator): add a screenshot of Settings → Connections (light and dark) from scripts/shots.mjs. */}
+
+| Group | Card | You paste | Used for |
+|---|---|---|---|
+| Trading accounts | Alpaca · Paper | key ID, secret | paper orders, account, positions, your quotes, Alpaca news |
+| Trading accounts | Alpaca · Live | key ID, secret | real-money orders, only after you switch to live (below) |
+| AI models | Typesafe (Jev) | API key; optional base URL and model | judging headlines |
+| AI models | Anthropic (Claude) | API key; optional model | judging headlines |
+| AI models | OpenAI-compatible | API key, model; optional base URL | judging headlines (OpenAI, OpenRouter, Groq, Together, ...) |
+| News | NewsAPI | API key | extra headlines |
+| News | Alpaca news | nothing: it uses your Alpaca keys | the main headline feed |
+
+Each card has a **Get a key** link to the provider. Viewers see the cards but cannot change them.
+
+## Add, check, select
+
+1. Choose **Connect** on a card. The fields open in place (a sheet from the bottom on a phone).
+2. Paste the values and choose **Check and save**. The desk makes one cheap call to the provider
+   first. If the check fails you see the provider's message and **nothing is saved**. In demo mode
+   there is no check and the card says "Saved, not checked: demo mode".
+3. The card now shows the last 4 characters of the key and when it was checked. The full key is
+   never shown again, not to you and not to an admin. **Re-check**, **Replace key** and **Remove**
+   are on the card.
+4. Select it. Your first model becomes the active judge on its own. For a second one choose
+   **Use for judging**. On a trading card choose **Make active**; the active account carries an
+   **Orders go here** badge.
+
+Saving a key or changing your selection while your autopilot runs stops it, so it never trades on
+keys you just changed. Start it again when ready.
+
+## Which model judges, and fallbacks
+
+A model is used for two things only: the sentiment part of the autopilot's analysis, and the news
+bot's headline judgment. Technical and dividend signals are plain code and need no model.
+
+The **AI models** group ends with **Judging order**: up to three models, each with a model picker.
+The first answers every headline. If it fails (timeout, error, rate limit, refusal or an answer that
+does not parse) the next one is asked, then the third. Move rows with the up and down buttons.
+
+With no order set, every connected model is used in this order: Typesafe, Anthropic,
+OpenAI-compatible. That is how existing accounts keep working unchanged.
+
+**Test** judges one sample headline through each model in the order and shows the result and how
+long it took, for example `bullish 0.82 · material 0.67 · 1.4 s`, or the error. It spends a few
+tokens of your own key.
+
+| Provider | Suggested models | Notes |
 |---|---|---|
-| Alpaca paper | key ID, secret key | paper orders, account, positions, your quotes and Alpaca news |
-| Alpaca live (real money) | key ID, secret key | live orders, only after you switch to live (below) |
-| Model | API key; optional base URL and model name | judging headlines |
-| NewsAPI | API key | extra headlines |
+| Typesafe (Jev) | `jev-latest` | Fast (under a second). The news bot's thresholds are tuned on Jev. |
+| Anthropic | `claude-haiku-5-5` (default), `claude-sonnet-5-5`, `claude-opus-5-5` | Haiku is the fastest and cheapest, right for many headlines. |
+| OpenAI-compatible | whatever your provider lists | After a successful check the picker offers the ids the endpoint returns. You can type any id. |
 
-Viewers can see this page but not change it.
+Chat models take 1 to 5 seconds per headline and cost money per call; Jev is quicker. Answers are
+cached, so the same headline is not judged twice by the same model.
 
-## Adding a key
+<Callout title="The news bot and other models">
+The news bot's buy thresholds were tuned on Jev. When your first judge is not Typesafe, the bot
+only **signals** (journals what it would do, places nothing) unless the owner turns on the switch to
+allow any model. See [News bot](/docs/agents/news-bot).
+</Callout>
 
-Paste the values and choose **Save**. The desk checks them with one cheap call to the provider
-first. If the check fails, nothing is saved and you see the provider's error. In demo mode there is
-no check; the card says **not verified**.
+### Local models
 
-After saving, the card shows only the last 4 characters of the key and when it was saved and
-checked. The full key is never shown again, not to you and not to an admin. To change it, paste a new
-one. **Delete** removes it. **Check again** re-runs the provider check.
+Custom base URLs must be public `https` addresses. Local or LAN servers such as Ollama are refused,
+unless the server sets `ADT_ALLOW_PRIVATE_MODEL_HOSTS=true`, and then only admins may save one. Do
+not set it on a shared server.
 
-Saving or deleting any connection stops your autopilot, so it never runs on keys you just replaced.
+## News sources
+
+Under **News**, choose Alpaca news, NewsAPI or both (the default). Alpaca news is tried first and
+NewsAPI fills in when it has nothing. At least one must stay on.
 
 ## Without a connection
 
-- No Alpaca: the desk shows "Connect Alpaca in Settings" in place of quotes. Orders and the
-  autopilot are off. In demo mode (`DESK_DEMO_MODE=true`) everyone gets simulated quotes instead.
+- No Alpaca: Home and Chart say "Connect Alpaca" in place of quotes. Orders and the autopilot are
+  off. In demo mode (`DESK_DEMO_MODE=true`) everyone gets simulated quotes instead.
 - No model: headline judgments show "not connected". Technical signals still work.
 - No NewsAPI: only Alpaca news is used.
 
 The server can let people without their own model or NewsAPI key use its keys
-(`ADT_SHARE_SERVER_KEYS=true`). Broker keys are never shared.
+(`ADT_SHARE_SERVER_KEYS=true`); those cards say **Shared by the server**. Broker keys are never
+shared, and a key you save always wins over a shared one.
 
-The owner's cards say **managed by the server environment**: the owner uses the keys in `.env`.
+## The owner and `.env`
+
+The owner can now save keys here too. A saved key wins; the keys in `.env` stay as the fallback and
+their card says **From the server environment**. Nothing in `.env` stops working. Two things to know:
+
+- Commands run outside the desk (`adt newsbot`, `adt scan`, cron jobs, the order guard) still read
+  `.env` only.
+- If you move your **Alpaca** keys into Settings, the dividend strategy stops contributing to your
+  analyses (it only knows the `.env` keys). The Alpaca card says so before you save. Remove the saved
+  key to go back. Adding a model or news key here has no such cost.
 
 ## Switching to live (real money)
 
@@ -44,19 +106,20 @@ Your account starts on paper. It trades real money only when all three are true:
 
 1. The server allows live trading (`ALPACA_LIVE_TRADING=true`). The page shows whether it does.
 2. You saved Alpaca live keys and the check passed.
-3. You chose **Switch to live**, typed `LIVE` and entered your password.
+3. You chose **Make active** on the live card, typed `LIVE` and entered your password.
 
 Switching back to paper needs nothing. Every live order still asks you to type `LIVE`.
 
 You can save live keys while the server switch is off; they just cannot be used yet. Your account
-drops back to paper on its own whenever the live connection is deleted, replaced, or fails a check
+drops back to paper on its own whenever the live connection is removed, replaced, or fails a check
 again. Going live after that needs your password and `LIVE` again.
 
 ## Live limits
 
 The server sets the most a live buy may cost, how many live buys a day, and how much you may lose in
-a day before live buys stop. Under **Live limits** you can set lower numbers for yourself, never
-higher. Sells are never blocked.
+a day before live buys stop. Under **Settings → Live trading** you can set lower numbers for
+yourself, never higher. Sells are never blocked. Your [trading rules](/docs/accounts/trading-rules)
+can also only make a live order smaller or rarer.
 
 ## How keys are kept
 

@@ -1,0 +1,96 @@
+---
+title: "Trading rules"
+description: "Set when the autopilot may trade, how much, when it gets out and what it trades. Start from a preset."
+---
+
+Open **Settings → Trading rules**. These are your rules for the autopilot. They are checked in code
+before every order, not left to a model. If you never open the page you trade exactly as before:
+every field starts at the server default.
+
+{/* TODO(v5 integrator): add a screenshot of Settings → Trading rules from scripts/shots.mjs. */}
+
+At the top, one sentence restates what you chose, for example: "The autopilot buys when confidence
+is at least 65%, up to 3 times a day, risking 0.25% of equity per trade, and closes everything 10
+minutes before the bell." Under every field you see the server default ("Server default 50%").
+
+## Presets
+
+Choosing a preset fills the form. Nothing is saved until **Save**. Change any field afterwards and
+the label reads "Custom (from Balanced)".
+
+| | Conservative | Balanced (the defaults) | Aggressive |
+|---|---|---|---|
+| Minimum confidence | 65% | 50% | 45% |
+| Trades per day | 3 | 5 | 8 |
+| Cooldown per symbol | 60 min | 30 min | 15 min |
+| Open positions at most | 3 | no cap | 8 |
+| Size | risk 0.25% of equity | 2 to 10% by confidence | 3 to 15% by confidence |
+| Largest position | $1,000 | no cap | no cap |
+| Stop / target (× ATR) | 1.5 / 3.0 | 2.0 / 3.0 | 2.5 / 5.0 |
+| No buys in the first | 15 min | 0 min | 0 min |
+| No buys in the last | 30 min | 15 min | 15 min |
+
+Presets never change the run mode, your symbols, live limits or the news bot.
+
+## The groups
+
+**When to trade.** Minimum confidence, trades per day (0 means the autopilot places no orders),
+cooldown per symbol, minimum share price, the entry window (no new buys in the first and last
+minutes of the session; the page shows the result, for example "New buys 9:45 to 15:45 ET"), how
+many minutes before the close it sells everything (1 to 60), the most open positions, and the
+sentiment threshold. Regular hours only. Short selling is not supported.
+
+**How much.** The sizing method:
+
+| Method | Quantity |
+|---|---|
+| By confidence (default) | 2% to 10% of capital, more for higher confidence, less when the stock is volatile |
+| Fixed dollars | the dollar amount ÷ price |
+| Percent of equity | a fixed share of your equity |
+| Risk based | equity × risk % ÷ (price − stop), so a wider stop means fewer shares |
+
+Then two caps that apply to every method: the largest position in dollars, and the most of your
+account one symbol may take.
+
+**When to get out.** Stop and target from ATR multiples (default 2× and 3×), or as fixed percents
+(default 3% and 4.5%). Every autopilot buy is a bracket order with these levels. The form shows the
+reward-to-risk ratio and warns when it is under 1.0.
+
+**What to trade.** Your symbols or `AUTO` (today's in-play stocks), the most symbols per cycle, an
+allow list, a block list and the bar timeframe.
+
+**How it runs.** The defaults for the Start form: mode (`signals`, `record` or `paper`), interval and
+portfolio. `live` cannot be saved as a default: you choose it each time you start, and type `LIVE`.
+
+The owner also sees a **News bot** group with the bot's thresholds (probability, relevance,
+materiality, headline age, dollars per trade, take-profit and stop, trades per day, cooldown).
+`NEWSBOT_EXECUTION` stays a server setting.
+
+## Saving
+
+A bar at the bottom shows how many fields changed, with **Save** and **Discard**. A value out of
+range is marked under its field and nothing is saved. **Reset** returns every field to the server
+default. Each change is written to your activity feed, for example "You raised minimum confidence to
+65%".
+
+If the autopilot is running, the new gates and sizes apply from the next symbol it checks; an order
+already on its way finishes under the old values. Mode, symbols, interval and portfolio apply the
+next time it starts; the page offers **Restart now**.
+
+Viewers cannot change rules. Nobody can change anyone else's.
+
+## Rules that protect exits and real money
+
+- The new limits (open positions, largest position, share of account, allow and block lists, entry
+  window) only stop or shrink **buys**. Selling shares you hold, a bracket's stop or target, and the
+  end-of-day close are never blocked or resized.
+- On a live account the server's ceilings apply **last**: your rule can make a live order smaller or
+  rarer, never bigger. If your largest position is $2,000 and the live ceiling is $500, the page
+  says "Your limit $2,000 · live ceiling $500 applies". See [Real money](/docs/safety/live-money).
+- The order guard limits for Claude and Robinhood (`TRADER_*`) are separate and unchanged.
+
+## Where the defaults come from
+
+The server default for each field is the matching setting in the server's environment
+(`AUTOPILOT_MIN_CONFIDENCE`, `AUTOPILOT_MAX_TRADES_PER_DAY`, `STOP_LOSS_PCT`, `NEWSBOT_*`, ...) if
+set, otherwise the built-in value. See [Configuration](/docs/getting-started/configuration).

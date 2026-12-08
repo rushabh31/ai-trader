@@ -54,8 +54,13 @@ Out of the box nothing places an order:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TYPESAFE_API_KEY` | none | TypeSafe Jev key. Without it headlines cannot be judged. |
+| `TYPESAFE_API_KEY` | none | TypeSafe Jev key. Without any model key, headlines cannot be judged. |
 | `TYPESAFE_MODEL` | `jev-latest` | Jev model name. |
+| `ANTHROPIC_API_KEY` | none | Optional. Anthropic (Claude) as a headline judge for the owner (or everyone, with `ADT_SHARE_SERVER_KEYS`). |
+| `ADT_ANTHROPIC_MODEL` | `claude-haiku-5-5` | Claude model for the key above. |
+| `OPENAI_API_KEY` | none | Optional. Any OpenAI-compatible endpoint as a headline judge. |
+| `OPENAI_BASE_URL` | none | Base URL of that endpoint. Must be a public `https` host. |
+| `ADT_OPENAI_MODEL` | none | Model id for that endpoint (required to use it). |
 | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | none | Alpaca keys. Paper keys for paper; separate live keys for real money. |
 | `ALPACA_DATA_BASE_URL` | `https://data.alpaca.markets` | Market data host. |
 | `ALPACA_TRADING_BASE_URL` | `https://paper-api.alpaca.markets` | Trading host. |
@@ -140,12 +145,16 @@ The bot is long only. Bearish signals are journaled as `sell` decisions so they 
 
 ## Accounts and connections
 
-The keys above (Alpaca, `TYPESAFE_*`, `NEWS_API_KEY`) belong to the owner, the first account. Other
-users add their own in [Settings → Connections](/docs/accounts/connections).
+The keys above (Alpaca, `TYPESAFE_*`, `ANTHROPIC_*`, `OPENAI_*`, `NEWS_API_KEY`) are the *server
+environment* keys of the owner, the first account. Everyone, the owner included, can add their own
+in [Settings → Connections](/docs/accounts/connections); a saved key wins over these. Commands run
+outside the desk (`adt newsbot`, `adt scan`, cron, the order guard) only read these.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ADT_MASTER_KEY` | none | 32 random bytes, base64 (`adt auth keygen`). Encrypts users' saved keys; without it nobody can save connections. |
+| `ADT_MASTER_KEY` | none | 32 random bytes, base64 (`adt auth keygen`). Encrypts users' saved keys. Unset on a local install, the desk creates `master.key` next to `auth.db` (see the next row). |
+| `ADT_MASTER_KEY_AUTOGEN` | `true` (`false` in the Docker image) | With no key set, create `master.key` (mode 0600) next to `auth.db` on first start. `adt db backup` does not copy it: keep your own copy. `false` and no key: nobody can save connections. |
+| `ADT_ALLOW_PRIVATE_MODEL_HOSTS` | `false` | `true` lets **admins** save a private-network or `http://` model base URL (Ollama on the LAN). Do not set on a shared server. |
 | `ADT_MASTER_KEY_OLD` | none | The previous key, only while running `adt auth rotate-key` (desk stopped). |
 | `ADT_AUTH_DB` | `auth.db` next to the journal | Accounts, sessions, saved keys and the activity log. |
 | `DESK_PUBLIC_ORIGIN` | none | The HTTPS address people use when the desk is behind a proxy, e.g. `https://desk.example.com`. |
@@ -153,7 +162,7 @@ users add their own in [Settings → Connections](/docs/accounts/connections).
 | `DESK_TRUSTED_PROXY` | `false` | Take the visitor's address from `X-Forwarded-For`. Only behind your own proxy. |
 | `DESK_SESSION_IDLE_HOURS` | `24` | A sign-in ends after this many hours unused. |
 | `DESK_SESSION_MAX_DAYS` | `14` | A sign-in ends after this many days in any case. |
-| `ADT_SHARE_SERVER_KEYS` | `false` | `true` lets users without their own model or NewsAPI key use the owner's. Broker keys never fall back. |
+| `ADT_SHARE_SERVER_KEYS` | `false` | `true` lets users without their own model or NewsAPI key use the server's (Typesafe, Anthropic, OpenAI-compatible, NewsAPI). Broker keys never fall back. |
 | `ADT_DB_AUTO_MIGRATE` | `true` | Upgrade `auth.db` when adt opens it. `false`: run `adt db migrate` yourself (Docker does). |
 | `ADT_BACKUP_KEEP` | `14` | Snapshots `adt db backup` keeps. |
 | `ADT_BACKUP_INTERVAL_HOURS` | `6` | Hours between snapshots in the Docker backup profile. |
@@ -176,7 +185,12 @@ non-empty `NAME` wins). Docker secrets use this, e.g. `ADT_MASTER_KEY_FILE=/run/
 
 ## Desk autopilot limits
 
-Checked before every trade it would make, in `record` and `paper` modes alike:
+Checked before every trade it would make, in `record` and `paper` modes alike. These, the sizing
+and analysis values above (`MAX_POSITION_PERCENTAGE`, `MIN_POSITION_PERCENTAGE`,
+`MAX_PORTFOLIO_ALLOCATION`, `STOP_LOSS_PCT`, `SENTIMENT_THRESHOLD`, `ANALYSIS_TIMEFRAME`) and the
+`NEWSBOT_*` thresholds are now the **server defaults**. Each user can override them in
+[Settings → Trading rules](/docs/accounts/trading-rules); someone who never does trades with these
+values. Live ceilings (`ALPACA_LIVE_*`) cannot be loosened by a user.
 
 | Variable | Default | Meaning |
 |---|---|---|

@@ -36,8 +36,8 @@ plays depends on the subcommand:
         ▲                                            │
         │            ┌───────────────────────────────┘
         │            │
-        └──── adt desk ──► /desk  (live view, manual ticket, portfolios)
-                       └─► /agents (booked profit, agent output on candles)
+        └──── adt desk ──► /  /chart  /orders  (live view, signals, ticket, portfolios)
+                       └─► /agents  /settings (booked profit; connections, rules)
 
  Claude Code ──► Robinhood MCP tools ──► .claude/hooks/order_guard.sh ──► adt guard
 ```

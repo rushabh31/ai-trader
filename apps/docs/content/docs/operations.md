@@ -30,7 +30,7 @@ DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 `ADT_ENV_FILE=/dev/null` matters: settings in `.env` win over the shell, and `.env.example` sets
 `DESK_DEMO_MODE=false`. For a real setup, `cp .env.example .env`, then check it with `adt status`.
 
-Open http://127.0.0.1:8000/desk, and http://127.0.0.1:8000/agents for the agents chart. Everything is
+Open http://127.0.0.1:8000/ (Home), and http://127.0.0.1:8000/agents for the agents' booked profit. Everything is
 simulated and labeled DEMO DATA. In demo mode the autopilot cannot trade, because it needs Alpaca's
 market clock.
 
@@ -220,7 +220,7 @@ the order guard.
 | `/agents` shows "DEMO DATA" | `DESK_DEMO_MODE=true`. Quotes and bars are simulated. |
 | `/agents` booked P&L is $0 with trades visible | Booked counts only closed trades. Open positions are shown as Unrealized, never added. |
 | Some Alpaca sells are missing from booked | They closed buys outside the chosen window; they are counted as unmatched, not guessed. Widen the window (10D). |
-| "Connect Alpaca in Settings" for a user | That user has no Alpaca connection yet: Account → Connections. |
+| "Connect Alpaca in Settings" for a user | That user has no Alpaca connection yet: Settings → Connections. |
 | A bad number in `.env` stops a command | Numeric limits are strict by design. Fix the value. |
 
 Use `adt status` first for any setup question; it never prints secrets.

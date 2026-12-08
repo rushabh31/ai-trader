@@ -18,6 +18,19 @@ take-profit and a stop-loss. There is no approval step.
 
 Bearish signals are journaled as `sell` decisions so they get scored, but never shorted.
 
+## The bot inside the desk
+
+The owner's desk can run the bot too (`DESK_START_NEWSBOT=true`). That bot uses the owner's
+connections from **Settings → Connections**: their news sources and their judging order. Its
+thresholds are in **Settings → Trading rules → News bot** and apply from the next headline.
+
+The buy thresholds were tuned on Jev, and chat models are less well calibrated for single-headline
+trades. So when the first judge is not Typesafe, the bot runs **signals only**: it journals what it
+would do and places nothing, and its status says "Signals only: thresholds are calibrated for Jev".
+The owner can allow any model with the switch in Connections, which shows that warning next to it.
+
+The standalone `adt newsbot` command is unchanged: it reads `.env` only and judges with Jev.
+
 ## Modes
 
 | `NEWSBOT_EXECUTION` | Effect |

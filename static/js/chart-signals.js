@@ -61,7 +61,12 @@ const ChartSignals = (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const px = (v) => (isNum(v) ? v.toFixed(Math.abs(v) >= 1 ? 2 : 4) : '—');
   const usd = (v) => `${v < 0 ? '−' : '+'}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const pctS = (v) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(1)}%`;
+  // One decimal, two under 0.1%, and no sign on a value that rounds to zero (never "−0.0%").
+  const pctS = (v) => {
+    const d = Math.abs(v) < 0.1 ? 2 : 1;
+    const t = Math.abs(v).toFixed(d);
+    return `${Number(t) === 0 ? '' : v < 0 ? '−' : '+'}${t}%`;
+  };
   const fmtTime = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
   const timeEt = (ts) => (isNum(ts) ? fmtTime.format(new Date(ts * 1000)) : '');
   const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -239,6 +244,8 @@ const ChartSignals = (() => {
       const plotH = Math.max(0, H - axisH);
       plot.style.width = `${plotW}px`;
       plot.style.height = `${plotH}px`;
+      // Labels end at the plot's right edge, beside the price scale: over it they half-hid its ticks.
+      axis.style.width = `${plotW}px`;
       axis.style.height = `${plotH}px`;
       svg.setAttribute('width', String(plotW));
       svg.setAttribute('height', String(plotH));
@@ -354,7 +361,7 @@ const ChartSignals = (() => {
       }
 
       renderTags(tags);
-      const drawn = renderSvg(tags, bars, { xOf, yOf, plotW, plotH, inView, paneW: W });
+      const drawn = renderSvg(tags, bars, { xOf, yOf, plotW, plotH, inView });
       lastStats = { tags: tags.length, merged: tags.filter((t) => t.members.length > 1).length, hidden, connectors: drawn, spacing: Math.round(spacing * 10) / 10 };
       renderLegend();
     }
@@ -425,7 +432,7 @@ const ChartSignals = (() => {
       for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
       return n;
     }
-    function renderSvg(tags, bars, { xOf, yOf, plotW, plotH, inView, paneW }) {
+    function renderSvg(tags, bars, { xOf, yOf, plotW, plotH, inView }) {
       const frag = document.createDocumentFragment();
       const chipFrag = document.createDocumentFragment();
       const zones = el('g', { class: 'cs-zones' });
@@ -433,8 +440,8 @@ const ChartSignals = (() => {
       const stems = el('g', { class: 'cs-stems' });
       frag.append(zones, lines, stems);
       const occupied = tags.map((t) => ({ l: t.x - widthOf(t.choices[t.level]) / 2, r: t.x + widthOf(t.choices[t.level]) / 2, t: t.cy - t.h / 2 - POINT, b: t.cy + t.h / 2 + POINT }));
-      // Level labels sit at the right edge, over the price axis (as the axis labels would), and are
-      // spread apart so two close levels stay readable.
+      // Level labels sit at the plot's right edge, against the price axis, and are spread apart so
+      // two close levels stay readable.
       const labels = [];
       const label = (cls, y, text) => labels.push({ cls, y, text });
 
@@ -507,7 +514,7 @@ const ChartSignals = (() => {
         d.style.top = `${Math.round(lb.y)}px`;
         axisFrag.appendChild(d);
         const w = lb.text.length * 7 + 14;
-        occupied.push({ l: paneW - 2 - w, r: paneW, t: lb.y - 12, b: lb.y + 12 });
+        occupied.push({ l: plotW - 2 - w, r: plotW, t: lb.y - 12, b: lb.y + 12 });
       }
 
       // Trades: connectors and P&L chips for the 30 most recent in view (3.4, 3.5.7).

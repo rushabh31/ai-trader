@@ -431,8 +431,13 @@ const UI = (() => {
     let v = d;
     if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return esc(v); } }
     if (!v || typeof v !== 'object') return v === null || v === undefined ? '' : esc(v);
-    return Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== '')
-      .map(([k, x]) => `<span class="muted">${esc(k.replace(/_/g, ' '))}</span> ${esc(typeof x === 'object' ? JSON.stringify(x) : x)}`).join(' · ');
+    const words = (k) => k.replace(/_/g, ' ');
+    // Nested values read as "a, b" (a list) or "key value, key value" (an object), never raw JSON.
+    const text = (x) => (Array.isArray(x) ? x.map((y) => (y && typeof y === 'object' ? JSON.stringify(y) : String(y))).join(', ')
+      : typeof x === 'object' ? Object.entries(x).map(([k, y]) => `${words(k)} ${y && typeof y === 'object' ? JSON.stringify(y) : y}`).join(', ') : String(x));
+    const empty = (x) => x === null || x === undefined || x === '' || (typeof x === 'object' && !Object.keys(x).length);
+    return Object.entries(v).filter(([, x]) => !empty(x))
+      .map(([k, x]) => `<span class="muted">${esc(words(k))}</span> ${esc(text(x))}`).join(' · ');
   }
 
   /* ── boot: keep trying until the server answers ── */

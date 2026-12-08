@@ -24,7 +24,7 @@ use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, Utc};
 use futures::future::BoxFuture;
 use futures::{SinkExt, StreamExt};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tokio_tungstenite::tungstenite::Message;
@@ -69,6 +69,10 @@ pub struct Settings {
     /// NEWSBOT_SYMBOLS=auto: trade only today's in-play stocks.
     pub auto_symbols: bool,
     pub universe_refresh_minutes: i64,
+    /// v5 decision 5: why execution was forced to `off` (the judge is not Typesafe and the
+    /// owner has not opted in). None when execution is as configured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signals_only: Option<String>,
 }
 
 impl Default for Settings {
@@ -91,6 +95,7 @@ impl Default for Settings {
             flatten_minutes: 10,
             auto_symbols: false,
             universe_refresh_minutes: 15,
+            signals_only: None,
         }
     }
 }
@@ -120,6 +125,7 @@ pub fn load_settings_from(env: &HashMap<String, String>) -> Result<Settings> {
         min_price: strict_f64(env, "NEWSBOT_MIN_PRICE", 5.0)?,
         entry_cutoff_minutes: strict_i64(env, "NEWSBOT_ENTRY_CUTOFF_MINUTES", 15)?,
         flatten_minutes: strict_i64(env, "NEWSBOT_FLATTEN_MINUTES", 10)?,
+        signals_only: None,
     };
     if !(s.min_probability > 0.0 && s.min_probability <= 1.0) {
         bail!("NEWSBOT_MIN_PROBABILITY must be in (0, 1]");
@@ -144,6 +150,23 @@ pub fn load_settings_from(env: &HashMap<String, String>) -> Result<Settings> {
 
 pub fn load_settings() -> Result<Settings> {
     load_settings_from(&process_env())
+}
+
+/// The status line of a news bot whose execution was forced off by decision 5.
+pub const SIGNALS_ONLY_JEV: &str = "Signals only: thresholds are calibrated for Jev";
+
+/// Decision 5 (docs/design/v5.md 2.6): the thresholds are tuned on Jev's probabilities, so
+/// when the active judge is not Typesafe and the owner has not allowed other models, the
+/// bot journals signals and places nothing. Only ever tightens: execution becomes `off`.
+pub fn apply_calibration_rule(mut s: Settings, typesafe_primary: bool, allow_any_model: bool) -> Settings {
+    if !typesafe_primary && !allow_any_model && s.execution != "off" {
+        tracing::warn!("news bot: {SIGNALS_ONLY_JEV} (NEWSBOT_EXECUTION={} is not used)", s.execution);
+        s.execution = "off".into();
+        s.signals_only = Some(SIGNALS_ONLY_JEV.into());
+    } else if !typesafe_primary && !allow_any_model {
+        s.signals_only = Some(SIGNALS_ONLY_JEV.into());
+    }
+    s
 }
 
 // --- rules ---------------------------------------------------------------------------
@@ -314,10 +337,20 @@ pub fn system_clock() -> Clock {
     Arc::new(Utc::now)
 }
 
+/// Who judges headlines: a plain function (the CLI's env Jev, tests) or the owner's chain.
+enum Judger {
+    Plain(Judge),
+    Chain(Arc<crate::judge::JudgeChain>),
+}
+
 pub struct NewsBot {
-    pub settings: Settings,
+    /// Thresholds can be swapped while running (`set_settings`); each headline reads one
+    /// snapshot at its start.
+    settings: RwLock<Settings>,
     pub journal: Journal,
-    judge: Judge,
+    judge: Judger,
+    /// The news-stream keys; None = the env keys (today's behaviour).
+    stream_keys: Option<alpaca::AlpacaKeys>,
     broker: Arc<dyn Broker>,
     now: Clock,
     pub universe: Option<Universe>,
@@ -330,11 +363,40 @@ pub struct NewsBot {
 
 impl NewsBot {
     pub fn new(settings: Settings, journal: Journal, judge: Judge, broker: Arc<dyn Broker>, now: Clock, loader: Loader) -> Self {
+        Self::build(settings, journal, Judger::Plain(judge), None, broker, now, loader)
+    }
+
+    /// v5: a bot that judges with the owner's chain and authenticates the stream with
+    /// `keys` (the owner's resolved Alpaca keys). Every judgment's journal row names the
+    /// judge that answered (`judge: {provider, model}`).
+    pub fn with_chain(
+        settings: Settings,
+        journal: Journal,
+        chain: Arc<crate::judge::JudgeChain>,
+        keys: Option<alpaca::AlpacaKeys>,
+        broker: Arc<dyn Broker>,
+        now: Clock,
+        loader: Loader,
+    ) -> Self {
+        Self::build(settings, journal, Judger::Chain(chain), keys, broker, now, loader)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        settings: Settings,
+        journal: Journal,
+        judge: Judger,
+        stream_keys: Option<alpaca::AlpacaKeys>,
+        broker: Arc<dyn Broker>,
+        now: Clock,
+        loader: Loader,
+    ) -> Self {
         let universe = settings.auto_symbols.then(|| Universe::new(loader));
         NewsBot {
-            settings,
+            settings: RwLock::new(settings),
             journal,
             judge,
+            stream_keys,
             broker,
             now,
             universe,
@@ -342,6 +404,38 @@ impl NewsBot {
             order_lock: tokio::sync::Mutex::new(()),
             flattened_for: Mutex::new(None),
         }
+    }
+
+    /// The settings in force now (a copy).
+    pub fn settings(&self) -> Settings {
+        self.settings.read().clone()
+    }
+
+    /// v5 4.7: new thresholds from the owner's trading rules, from the next headline on.
+    /// Execution, the symbol list and the universe refresh stay as the bot started
+    /// (`NEWSBOT_EXECUTION` is read at process start, and a forced signals-only mode is
+    /// never lifted here).
+    pub fn set_settings(&self, new: Settings) {
+        let mut cur = self.settings.write();
+        let keep = cur.clone();
+        *cur = Settings {
+            execution: keep.execution,
+            symbols: keep.symbols,
+            auto_symbols: keep.auto_symbols,
+            universe_refresh_minutes: keep.universe_refresh_minutes,
+            signals_only: keep.signals_only,
+            ..new
+        };
+    }
+
+    /// Decision 5 at run time: stop placing orders (journal signals only). Never the reverse.
+    pub fn force_signals_only(&self, reason: &str) {
+        let mut cur = self.settings.write();
+        if cur.execution != "off" {
+            tracing::warn!("news bot: {reason}; execution is now off");
+        }
+        cur.execution = "off".into();
+        cur.signals_only = Some(reason.to_string());
     }
 
     pub async fn market_clock(&self) -> Result<Value> {
@@ -358,10 +452,19 @@ impl NewsBot {
     /// Judge one headline for one symbol, journal it and trade it if it passes every rule.
     pub async fn handle(&self, symbol: &str, article: &Article, received_at: DateTime<Utc>, news_id: &Value) -> Result<Value> {
         let symbol = symbol.to_uppercase();
+        let settings = self.settings();
         let started = Instant::now();
-        let judgment = (self.judge)(symbol.clone(), article.clone()).await;
+        let (judgment, by) = match &self.judge {
+            Judger::Plain(j) => (j(symbol.clone(), article.clone()).await, None),
+            Judger::Chain(c) => match c.judge(&symbol, article).await {
+                Some(j) => (Some(j.judgment), Some((j.by, j.fallback_used))),
+                None => (None, None),
+            },
+        };
         let jev_ms = started.elapsed().as_millis() as i64;
-        let signal = decide(article, judgment.as_ref(), &self.settings, (self.now)());
+        // Decided after judging, so a headline that went stale while an LLM judged it is
+        // dropped by the age rule.
+        let signal = decide(article, judgment.as_ref(), &settings, (self.now)());
 
         let mut r = Map::new();
         r.insert("news_id".into(), news_id.clone());
@@ -370,8 +473,14 @@ impl NewsBot {
         r.insert("signal".into(), json!(signal.action));
         r.insert("reason".into(), json!(signal.reason));
         r.insert("probability".into(), json!(signal.probability));
-        r.insert("execution".into(), json!(self.settings.execution));
+        r.insert("execution".into(), json!(settings.execution));
         r.insert("jev_ms".into(), json!(jev_ms));
+        if let Some((by, fallback)) = &by {
+            r.insert("judge".into(), json!({"provider": by.provider, "model": by.model}));
+            if *fallback {
+                r.insert("judge_fallback".into(), json!(true));
+            }
+        }
         if let Some(j) = &judgment {
             for (k, v) in [
                 ("relevance", json!(j.relevance)),
@@ -411,7 +520,7 @@ impl NewsBot {
             price,
             signal.probability,
             Some(&thesis),
-            Some(&format!("newsbot-{}", self.settings.execution)),
+            Some(&format!("newsbot-{}", settings.execution)),
             Some((self.now)()),
         )?;
         r.insert("decision_id".into(), json!(decision_id));
@@ -421,7 +530,7 @@ impl NewsBot {
         }
 
         let _guard = self.order_lock.lock().await;
-        let (blocked, qty) = self.check_limits(&symbol, price).await;
+        let (blocked, qty) = self.check_limits(&settings, &symbol, price).await;
         if let Some(b) = blocked {
             r.insert("blocked".into(), json!(b));
             return self.log(SIGNAL_EVENT, &symbol, r, received_at, Some(side), None);
@@ -431,8 +540,8 @@ impl NewsBot {
             &symbol,
             qty,
             price,
-            self.settings.take_profit_pct,
-            self.settings.stop_loss_pct,
+            settings.take_profit_pct,
+            settings.stop_loss_pct,
             key.as_deref(),
         )?;
         r.insert("order_request".into(), payload.clone());
@@ -455,7 +564,8 @@ impl NewsBot {
     /// day orders, so a position still open at the close would be held overnight with no
     /// stop. Failures are retried on the next check.
     pub async fn maybe_flatten(&self) -> Result<Option<Value>> {
-        if self.settings.execution == "off" {
+        let settings = self.settings();
+        if settings.execution == "off" {
             return Ok(None);
         }
         let clock = match self.market_clock().await {
@@ -472,12 +582,12 @@ impl NewsBot {
         if !is_open || self.flattened_for.lock().as_deref() == Some(close_str.as_str()) {
             return Ok(None);
         }
-        if next_close - (self.now)() > Duration::minutes(self.settings.flatten_minutes) {
+        if next_close - (self.now)() > Duration::minutes(settings.flatten_minutes) {
             return Ok(None);
         }
         let closed = {
             let _g = self.order_lock.lock().await;
-            let closed = if self.settings.execution == "live" {
+            let closed = if settings.execution == "live" {
                 self.broker.flatten_owned(ORDER_PREFIX).await?
             } else {
                 self.broker.close_all_positions().await?
@@ -493,9 +603,11 @@ impl NewsBot {
         Ok(Some(json!({"closed": closed.len(), "next_close": close_str})))
     }
 
-    async fn check_limits(&self, symbol: &str, price: f64) -> (Option<String>, i64) {
-        let s = &self.settings;
+    async fn check_limits(&self, s: &Settings, symbol: &str, price: f64) -> (Option<String>, i64) {
         if s.execution == "off" {
+            if let Some(why) = &s.signals_only {
+                return (Some(format!("{why}: signal journaled only")), 0);
+            }
             return (Some("execution off (NEWSBOT_EXECUTION=off): signal journaled only".into()), 0);
         }
         if self.journal.path.with_file_name("newsbot.paused").exists() {
@@ -699,8 +811,11 @@ pub fn news_tasks(
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn authenticate(ws: &mut Ws, s: &Settings) -> Result<()> {
-    let auth = json!({"action": "auth", "key": secret("ALPACA_API_KEY"), "secret": secret("ALPACA_SECRET_KEY")});
+async fn authenticate(ws: &mut Ws, s: &Settings, keys: Option<&alpaca::AlpacaKeys>) -> Result<()> {
+    let auth = match keys {
+        Some(k) => json!({"action": "auth", "key": k.key_id.as_str(), "secret": k.secret.as_str()}),
+        None => json!({"action": "auth", "key": secret("ALPACA_API_KEY"), "secret": secret("ALPACA_SECRET_KEY")}),
+    };
     ws.send(Message::Text(auth.to_string())).await?;
     loop {
         let Some(msg) = ws.next().await else { bail!("stream closed during authentication") };
@@ -750,7 +865,7 @@ async fn consume(ws: &mut Ws, bot: &Arc<NewsBot>, seen: &mut SeenIds, workers: &
             }
         }
         let universe = bot.universe.as_ref().map(|u| u.symbols());
-        for (symbol, article, id) in news_tasks(&messages, seen, &bot.settings, universe.as_ref()) {
+        for (symbol, article, id) in news_tasks(&messages, seen, &bot.settings(), universe.as_ref()) {
             let (bot, permit) = (bot.clone(), workers.clone().acquire_owned().await?);
             tokio::spawn(async move {
                 if let Err(e) = bot.handle(&symbol, &article, received_at, &id).await {
@@ -779,7 +894,7 @@ pub async fn stream(bot: Arc<NewsBot>) -> Result<()> {
     };
     let refresher = if let Some(u) = bot.universe.as_ref() {
         u.refresh().await;
-        let (bot, minutes) = (bot.clone(), bot.settings.universe_refresh_minutes);
+        let (bot, minutes) = (bot.clone(), bot.settings().universe_refresh_minutes);
         Some(tokio::spawn(async move {
             loop {
                 tokio::time::sleep(StdDuration::from_secs(minutes as u64 * 60)).await;
@@ -798,7 +913,7 @@ pub async fn stream(bot: Arc<NewsBot>) -> Result<()> {
         let url = secret("ALPACA_NEWS_STREAM_URL").unwrap_or_else(|| STREAM_URL.into());
         match tokio_tungstenite::connect_async(url.as_str()).await {
             Ok((mut ws, _)) => {
-                match authenticate(&mut ws, &bot.settings).await {
+                match authenticate(&mut ws, &bot.settings(), bot.stream_keys.as_ref()).await {
                     Ok(()) => {}
                     Err(e) => match e.downcast::<StreamError>() {
                         Ok(se) => break Err(se.into()),
@@ -811,15 +926,16 @@ pub async fn stream(bot: Arc<NewsBot>) -> Result<()> {
                     },
                 }
                 backoff = StdDuration::from_secs(1);
+                let settings = bot.settings();
                 tracing::info!(
                     "Connected to Alpaca news stream (execution={}, symbols={})",
-                    bot.settings.execution,
-                    if bot.settings.auto_symbols {
+                    settings.execution,
+                    if settings.auto_symbols {
                         "auto".to_string()
-                    } else if bot.settings.symbols.is_empty() {
+                    } else if settings.symbols.is_empty() {
                         "all".to_string()
                     } else {
-                        bot.settings.symbols.iter().cloned().collect::<Vec<_>>().join(",")
+                        settings.symbols.iter().cloned().collect::<Vec<_>>().join(",")
                     }
                 );
                 if let Err(e) = consume(&mut ws, &bot, &mut seen, &workers).await {
@@ -844,7 +960,31 @@ pub async fn stream(bot: Arc<NewsBot>) -> Result<()> {
 
 // --- CLI -------------------------------------------------------------------------------
 
+/// `adt newsbot run`, which is also how the desk runs the owner's bot (a supervised child
+/// process). When the owner's account can be read (an existing `auth.db` with an owner and
+/// a judge chain that resolves), the bot uses the owner's selection: headlines are judged
+/// by the owner's `JudgeChain`, the stream uses the owner's Alpaca keys, the thresholds are
+/// the owner's trading rules (watched for changes while running), and decision 5 applies.
+/// Otherwise, it runs exactly as before: env keys, env Jev, `NEWSBOT_*` thresholds.
+/// Nothing is created or migrated on the way: no `auth.db`, no `master.key`.
 pub async fn run(settings: Settings) -> i32 {
+    match owner_setup(&settings) {
+        Some(o) => {
+            let watch = RulesWatch {
+                db: o.db,
+                base: settings,
+                version: o.version,
+                vault: o.vault,
+                typesafe_primary: o.chain.is_typesafe_primary(),
+            };
+            run_with_broker(o.settings, o.keys, o.chain, o.broker, Some(watch)).await
+        }
+        None => run_env(settings).await,
+    }
+}
+
+/// Today's env-only news bot (unchanged).
+async fn run_env(settings: Settings) -> i32 {
     if !http::alpaca_configured() {
         eprintln!("ALPACA_API_KEY and ALPACA_SECRET_KEY are required for the news stream.");
         return SETUP_ERROR_EXIT;
@@ -859,13 +999,7 @@ pub async fn run(settings: Settings) -> i32 {
             return SETUP_ERROR_EXIT;
         }
         if settings.execution == "live" {
-            let l = alpaca::LiveLimits::from_env();
-            tracing::warn!(
-                "LIVE TRADING: the news bot will place REAL-MONEY orders (max ${} per buy, {} buys/day, stop after -${})",
-                money(l.max_order_usd),
-                l.max_orders_per_day,
-                money(l.max_daily_loss_usd)
-            );
+            warn_live();
         }
     }
     let journal = match Journal::open_default() {
@@ -876,28 +1010,213 @@ pub async fn run(settings: Settings) -> i32 {
         }
     };
     let bot = Arc::new(NewsBot::new(settings, journal, jev_judge(), Arc::new(Alpaca), system_clock(), default_loader()));
-    tokio::select! {
+    serve(bot, None).await
+}
+
+fn warn_live() {
+    let l = alpaca::LiveLimits::from_env();
+    tracing::warn!(
+        "LIVE TRADING: the news bot will place REAL-MONEY orders (max ${} per buy, {} buys/day, stop after -${})",
+        money(l.max_order_usd),
+        l.max_orders_per_day,
+        money(l.max_daily_loss_usd)
+    );
+}
+
+/// Run the stream until it refuses us or Ctrl-C, with the rules watcher when given.
+async fn serve(bot: Arc<NewsBot>, watch: Option<RulesWatch>) -> i32 {
+    let watcher = watch.map(|mut w| {
+        let bot = bot.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(RULES_CHECK).await;
+                w.check(&bot);
+            }
+        })
+    });
+    let code = tokio::select! {
         r = stream(bot) => match r {
             Ok(()) => 0,
             Err(e) => { eprintln!("{e}"); 1 }
         },
         _ = tokio::signal::ctrl_c() => 0,
+    };
+    if let Some(w) = watcher {
+        w.abort();
+    }
+    code
+}
+
+/// How often the child process looks for new trading rules and selection changes.
+const RULES_CHECK: StdDuration = StdDuration::from_secs(30);
+
+/// What the owner's account resolved to (`owner_setup`).
+struct OwnerSetup {
+    settings: Settings,
+    keys: alpaca::AlpacaKeys,
+    chain: Arc<crate::judge::JudgeChain>,
+    broker: Arc<dyn Broker>,
+    db: crate::auth::AuthDb,
+    vault: Arc<crate::vault::Vault>,
+    version: i64,
+}
+
+/// Read the owner's selection, keys and rules without creating anything. Any problem
+/// means "run the env way" (None), with the reason logged.
+fn owner_setup(base: &Settings) -> Option<OwnerSetup> {
+    use crate::auth::{Auth, AuthConfig, AuthDb, OWNER_ID};
+    use crate::vault::{MasterKey, Provider, Vault};
+    let path = crate::auth::auth_db_path();
+    if !path.is_file() {
+        return None;
+    }
+    let attempt = || -> Result<Option<OwnerSetup>> {
+        let db = AuthDb::open_with(&path, false)?;
+        let auth = Auth::open(db.clone(), AuthConfig::from_env())?;
+        let Some(owner) = auth.user(OWNER_ID)? else { return Ok(None) };
+        // The desk creates master.key on first start; this process only reads it.
+        let dir = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        let key = if dir.join("master.key").is_file() { MasterKey::from_env_or_file(&dir)? } else { MasterKey::from_env()? };
+        let vault = Vault::new(db.clone(), key);
+        let prefs = vault.prefs(OWNER_ID).unwrap_or_default();
+        let Some(chain) = crate::judge::JudgeChain::for_user(&vault, &owner, &prefs, false)? else { return Ok(None) };
+        let env = vault.active_env(OWNER_ID).unwrap_or(alpaca::AlpacaEnv::Paper);
+        let vault_keys = match vault.load(OWNER_ID, Provider::Alpaca, env.into()) {
+            Ok(secret) => secret.and_then(|s| s.alpaca_keys()),
+            Err(e) => {
+                tracing::warn!("news bot: the owner's stored Alpaca keys are unusable ({e}); using the server keys");
+                None
+            }
+        };
+        let Some(keys) = vault_keys.or_else(env_keys) else { return Ok(None) };
+        let stored = crate::params::load(&db, OWNER_ID)?;
+        let rules = crate::params::effective(&crate::params::TradeParams::server_defaults(), &stored.overrides);
+        let settings = apply_calibration_rule(rules.newsbot_settings(base), chain.is_typesafe_primary(), prefs.newsbot_allow_any_model);
+        let broker = vault.broker_for(&owner);
+        Ok(Some(OwnerSetup { settings, keys, chain: Arc::new(chain), broker, db, vault, version: stored.version }))
+    };
+    match attempt() {
+        Ok(Some(o)) => {
+            tracing::info!("news bot: judging with the owner's selection ({:?})", o.chain.refs());
+            Some(o)
+        }
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!("news bot: the owner's selection could not be read ({e:#}); running on the server environment");
+            None
+        }
     }
 }
 
-/// v5 2.3: the desk's news bot with the owner's resolved providers: stream keys from the
-/// owner's active Alpaca connection and headlines judged by the owner's `JudgeChain`.
-/// `run` (the `adt newsbot run` CLI path) stays env-only and unchanged. When the chain's
-/// primary judge is not Typesafe and `newsbot_allow_any_model` is off, the bot runs with
-/// execution forced to `off` (decision 5); the caller passes `settings` already adjusted.
+/// The env's Alpaca key pair (`ALPACA_API_KEY` / `ALPACA_SECRET_KEY`).
+fn env_keys() -> Option<alpaca::AlpacaKeys> {
+    let key = secret("ALPACA_API_KEY").or_else(|| secret("ALPACA_KEY_ID"))?;
+    let sec = secret("ALPACA_SECRET_KEY").or_else(|| secret("ALPACA_SECRET"))?;
+    Some(alpaca::AlpacaKeys { key_id: key.into(), secret: sec.into() })
+}
+
+/// The child process's view of the owner's stored rules: new thresholds apply from the
+/// next headline (v5 4.7), and a withdrawn "allow any model" opt-in stops orders at once.
+struct RulesWatch {
+    db: crate::auth::AuthDb,
+    base: Settings,
+    version: i64,
+    vault: Arc<crate::vault::Vault>,
+    typesafe_primary: bool,
+}
+
+impl RulesWatch {
+    /// One check; true when new thresholds were applied.
+    fn check(&mut self, bot: &NewsBot) -> bool {
+        if !self.typesafe_primary {
+            match self.vault.prefs(crate::auth::OWNER_ID) {
+                Ok(p) if !p.newsbot_allow_any_model => bot.force_signals_only(SIGNALS_ONLY_JEV),
+                Ok(_) => {}
+                Err(e) => tracing::warn!("news bot: selection check failed: {e:#}"),
+            }
+        }
+        apply_stored_rules(bot, &self.db, &self.base, &mut self.version)
+    }
+}
+
+/// When the owner's stored rules moved past `version`, apply them to `bot` (thresholds
+/// only) and remember the new version. True when applied.
+pub fn apply_stored_rules(bot: &NewsBot, db: &crate::auth::AuthDb, base: &Settings, version: &mut i64) -> bool {
+    match crate::params::load(db, crate::auth::OWNER_ID) {
+        Ok(stored) if stored.version != *version => {
+            let rules = crate::params::effective(&crate::params::TradeParams::server_defaults(), &stored.overrides);
+            bot.set_settings(rules.newsbot_settings(base));
+            *version = stored.version;
+            tracing::info!("news bot: trading rules version {} applied", stored.version);
+            true
+        }
+        Ok(_) => false,
+        Err(e) => {
+            tracing::warn!("news bot: trading rules check failed: {e:#}");
+            false
+        }
+    }
+}
+
+/// v5 2.3: the news bot with the owner's resolved providers: stream keys from the owner's
+/// Alpaca connection and headlines judged by the owner's `JudgeChain`. The caller passes
+/// `settings` already adjusted (`apply_calibration_rule`). Orders go through the server's
+/// env account exactly as `adt newsbot run` places them today, so a non-`off` execution
+/// must match that account (`require_mode`) and live orders keep every `ALPACA_LIVE_*`
+/// gate. `run` uses `run_with_broker` with the owner's broker instead.
 ///
-/// Frozen signature (v5 Phase 0). Phase 0 contract stub: refuses to start (exit code
-/// `SETUP_ERROR_EXIT`) until workstream B implements it.
-#[allow(dead_code)] // called by the desk once workstreams B and C land it
+/// Frozen signature (v5 Phase 0).
+#[allow(dead_code)] // the desk runs the bot as a child process (`run`) in v5
 pub async fn run_with(settings: Settings, keys: crate::alpaca::AlpacaKeys, judge: Arc<crate::judge::JudgeChain>) -> i32 {
-    let _ = (settings, keys, judge);
-    tracing::error!("the news bot with per-user providers is not available in this build yet");
-    SETUP_ERROR_EXIT
+    run_with_broker(settings, keys, judge, Arc::new(Alpaca), None).await
+}
+
+/// `run_with` on a given broker (the owner's account), with an optional rules watcher.
+async fn run_with_broker(
+    settings: Settings,
+    keys: alpaca::AlpacaKeys,
+    judge: Arc<crate::judge::JudgeChain>,
+    broker: Arc<dyn Broker>,
+    watch: Option<RulesWatch>,
+) -> i32 {
+    let journal = match Journal::open_default() {
+        Ok(j) => j,
+        Err(e) => {
+            eprintln!("journal: {e}");
+            return SETUP_ERROR_EXIT;
+        }
+    };
+    match prepare_with(settings, keys, judge, broker, journal, system_clock(), default_loader()) {
+        Ok(bot) => serve(Arc::new(bot), watch).await,
+        Err(e) => {
+            eprintln!("{e}");
+            SETUP_ERROR_EXIT
+        }
+    }
+}
+
+/// The checks `run_with` makes before streaming, and the bot it streams with. A non-`off`
+/// execution must match the broker's account (paper or live, with the live gates);
+/// otherwise the bot refuses to start, as `adt newsbot run` does today.
+pub fn prepare_with(
+    settings: Settings,
+    keys: alpaca::AlpacaKeys,
+    judge: Arc<crate::judge::JudgeChain>,
+    broker: Arc<dyn Broker>,
+    journal: Journal,
+    now: Clock,
+    loader: Loader,
+) -> Result<NewsBot> {
+    if keys.key_id.trim().is_empty() || keys.secret.trim().is_empty() {
+        bail!("Alpaca keys are required for the news stream.");
+    }
+    if settings.execution != "off" {
+        broker.require_mode(&settings.execution, &format!("NEWSBOT_EXECUTION={}", settings.execution))?;
+        if settings.execution == "live" {
+            warn_live();
+        }
+    }
+    Ok(NewsBot::with_chain(settings, journal, judge, Some(keys), broker, now, loader))
 }
 
 /// Apply the rules to recent headlines as if each arrived when published. Never trades or journals.
@@ -1086,5 +1405,147 @@ mod tests {
         let early = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(2)));
         let (_d2, b) = bot("paper", early.clone(), judgment(0.9, 0.0));
         assert!(b.maybe_flatten().await.unwrap().is_none());
+    }
+
+    // --- v5: the owner's judge chain, hot thresholds and decision 5 ---------------------
+
+    struct FakeJudge {
+        id: crate::judge::JudgeRef,
+        j: Option<jev::Judgment>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::judge::HeadlineJudge for FakeJudge {
+        fn id(&self) -> &crate::judge::JudgeRef {
+            &self.id
+        }
+        fn source(&self) -> crate::clients::KeySource {
+            crate::clients::KeySource::User
+        }
+        async fn judge(&self, _symbol: &str, _a: &Article) -> anyhow::Result<jev::Judgment> {
+            self.j.clone().ok_or_else(|| anyhow::anyhow!("fake judge failed"))
+        }
+    }
+
+    fn chain(entries: Vec<(crate::vault::Provider, Option<jev::Judgment>)>) -> Arc<crate::judge::JudgeChain> {
+        let judges: Vec<Arc<dyn crate::judge::HeadlineJudge>> = entries
+            .into_iter()
+            .map(|(p, j)| Arc::new(FakeJudge { id: crate::judge::JudgeRef::new(p, format!("{}-model", p.as_str())), j }) as Arc<dyn crate::judge::HeadlineJudge>)
+            .collect();
+        Arc::new(crate::judge::JudgeChain::new(judges).unwrap())
+    }
+
+    fn keys() -> alpaca::AlpacaKeys {
+        alpaca::AlpacaKeys { key_id: "PKTEST".to_string().into(), secret: "sk-test".to_string().into() }
+    }
+
+    fn chain_bot(settings: Settings, broker: Arc<FakeBroker>, c: Arc<crate::judge::JudgeChain>) -> (tempfile::TempDir, NewsBot) {
+        let d = tempfile::tempdir().unwrap();
+        let journal = Journal::open(&d.path().join("j.db")).unwrap();
+        let loader: Loader = Arc::new(|| Box::pin(async { Ok(vec![]) }));
+        let bot = prepare_with(settings, keys(), c, broker, journal, Arc::new(now), loader).unwrap();
+        (d, bot)
+    }
+
+    #[test]
+    fn decision_5_forces_signals_only_unless_jev_or_opted_in() {
+        let paper = Settings { execution: "paper".into(), ..Default::default() };
+        let s = apply_calibration_rule(paper.clone(), false, false);
+        assert_eq!((s.execution.as_str(), s.signals_only.as_deref()), ("off", Some(SIGNALS_ONLY_JEV)));
+        let s = apply_calibration_rule(paper.clone(), true, false);
+        assert_eq!((s.execution.as_str(), s.signals_only.as_deref()), ("paper", None));
+        let s = apply_calibration_rule(paper.clone(), false, true);
+        assert_eq!((s.execution.as_str(), s.signals_only.as_deref()), ("paper", None));
+        let live = Settings { execution: "live".into(), ..Default::default() };
+        assert_eq!(apply_calibration_rule(live, false, false).execution, "off");
+    }
+
+    #[tokio::test]
+    async fn the_owners_chain_judges_and_is_named_in_the_journal() {
+        use crate::vault::Provider;
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        // Anthropic fails, Jev answers: the fallback is recorded.
+        let c = chain(vec![(Provider::Anthropic, None), (Provider::Model, Some(judgment(0.9, 0.0)))]);
+        let (_d, bot) = chain_bot(Settings { execution: "paper".into(), ..Default::default() }, broker.clone(), c);
+        let r = bot.handle("ACME", &article(10), now(), &json!(7)).await.unwrap();
+        assert_eq!(r["kind"], ORDER_EVENT, "{r}");
+        assert_eq!(r["judge"], json!({"provider": "model", "model": "model-model"}));
+        assert_eq!(r["judge_fallback"], true);
+        let row = bot.journal.events(1).unwrap().remove(0);
+        assert!(row.payload.unwrap().contains("\"judge\""));
+        assert_eq!(bot.stream_keys.as_ref().map(|k| k.key_id.as_str()), Some("PKTEST"));
+        // No judge answers: no signal.
+        let c = chain(vec![(Provider::Anthropic, None)]);
+        let (_d2, bot) = chain_bot(Settings::default(), broker.clone(), c);
+        let r = bot.handle("ACME", &article(10), now(), &json!(8)).await.unwrap();
+        assert_eq!(r["reason"], "no Jev judgment");
+    }
+
+    #[tokio::test]
+    async fn a_non_jev_judge_only_signals_by_default() {
+        use crate::vault::Provider;
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let c = chain(vec![(Provider::Anthropic, Some(judgment(0.95, 0.0)))]);
+        let settings = apply_calibration_rule(Settings { execution: "paper".into(), ..Default::default() }, c.is_typesafe_primary(), false);
+        let (_d, bot) = chain_bot(settings, broker.clone(), c.clone());
+        let r = bot.handle("ACME", &article(10), now(), &json!(9)).await.unwrap();
+        assert_eq!(r["kind"], SIGNAL_EVENT);
+        assert!(r["blocked"].as_str().unwrap().starts_with(SIGNALS_ONLY_JEV), "{r}");
+        assert!(broker.orders.lock().is_empty());
+        assert!(bot.maybe_flatten().await.unwrap().is_none(), "off never flattens");
+        // Opted in: it trades.
+        let settings = apply_calibration_rule(Settings { execution: "paper".into(), ..Default::default() }, c.is_typesafe_primary(), true);
+        let (_d2, bot) = chain_bot(settings, broker.clone(), c);
+        let r = bot.handle("ACME", &article(10), now(), &json!(10)).await.unwrap();
+        assert_eq!(r["kind"], ORDER_EVENT, "{r}");
+        // A withdrawn opt-in stops orders at once.
+        bot.force_signals_only(SIGNALS_ONLY_JEV);
+        let r = bot.handle("ACME", &article(10), now(), &json!(11)).await.unwrap();
+        assert!(r["blocked"].as_str().unwrap().starts_with(SIGNALS_ONLY_JEV), "{r}");
+    }
+
+    #[test]
+    fn prepare_with_keeps_the_mode_and_key_checks() {
+        use crate::vault::Provider;
+        let c = || chain(vec![(Provider::Model, Some(judgment(0.9, 0.0)))]);
+        let loader: Loader = Arc::new(|| Box::pin(async { Ok(vec![]) }));
+        let d = tempfile::tempdir().unwrap();
+        let j = || Journal::open(&d.path().join("j.db")).unwrap();
+        let paper_broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let live = Settings { execution: "live".into(), ..Default::default() };
+        let err = prepare_with(live, keys(), c(), paper_broker.clone(), j(), Arc::new(now), loader.clone()).err().unwrap();
+        assert!(err.to_string().contains("LIVE"), "{err}");
+        let mut lb = FakeBroker::open(100.0, now() + Duration::hours(3));
+        lb.mode = "live";
+        let paper = Settings { execution: "paper".into(), ..Default::default() };
+        assert!(prepare_with(paper.clone(), keys(), c(), Arc::new(lb), j(), Arc::new(now), loader.clone()).is_err());
+        let empty = alpaca::AlpacaKeys { key_id: " ".to_string().into(), secret: "s".to_string().into() };
+        assert!(prepare_with(Settings::default(), empty, c(), paper_broker.clone(), j(), Arc::new(now), loader.clone()).is_err());
+        assert!(prepare_with(paper, keys(), c(), paper_broker, j(), Arc::new(now), loader).is_ok());
+    }
+
+    #[tokio::test]
+    async fn new_thresholds_apply_from_the_next_headline_and_execution_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = crate::auth::testing::auth_in(dir.path());
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, bot) = bot("off", broker.clone(), judgment(0.8, 0.0));
+        let base = Settings::default();
+        let mut version = 0;
+        assert!(!apply_stored_rules(&bot, &auth.db, &base, &mut version), "nothing stored yet");
+        let r = bot.handle("ACME", &article(10), now(), &json!(1)).await.unwrap();
+        assert_eq!(r["signal"], "buy");
+        let changes: crate::params::Overrides = serde_json::from_value(json!({"nb_min_probability": 0.85, "nb_order_usd": 250})).unwrap();
+        crate::params::save(&auth.db, crate::auth::OWNER_ID, &changes, None, 0).unwrap();
+        assert!(apply_stored_rules(&bot, &auth.db, &base, &mut version));
+        assert_eq!(version, 1);
+        let s = bot.settings();
+        assert_eq!((s.min_probability, s.order_usd, s.execution.as_str()), (0.85, 250.0, "off"));
+        let r = bot.handle("ACME", &article(10), now(), &json!(2)).await.unwrap();
+        assert_eq!(r["signal"], "none", "{r}");
+        assert!(!apply_stored_rules(&bot, &auth.db, &base, &mut version), "same version: nothing to do");
+        // set_settings never changes execution or lifts a forced signals-only mode.
+        bot.set_settings(Settings { execution: "live".into(), ..Default::default() });
+        assert_eq!(bot.settings().execution, "off");
     }
 }

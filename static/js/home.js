@@ -386,7 +386,7 @@
     return ['Placed', 'pill-ok'];
   }
   const confText = (c) => (c === null ? '' : `${Math.round(c * 100)}%`);
-  const shortReason = (r) => String(r || '').replace(/^confidence\s+\d+%\s*<\s*(\d+%)$/i, 'below $1').replace(/\s+/g, ' ').trim();
+  const shortReason = (r) => UI.brokerReason(r).replace(/^confidence\s+\d+%\s*<\s*(\d+%)$/i, 'below $1').replace(/\s+/g, ' ').trim();
 
   function buildActivity() {
     const today = etDay(API.now());

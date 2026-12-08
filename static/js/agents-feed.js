@@ -246,7 +246,7 @@
     if ((m = r.match(/^daily trade limit reached \((\d+)\/(\d+)\)/))) return `daily limit reached: ${m[1]} of ${m[2]} entries today`;
     if ((m = r.match(/^cooldown: traded (\S+) within (\d+) min/))) return `${m[1]} was traded less than ${m[2]} minutes ago`;
     if ((m = r.match(/^price \$([\d.]+) < \$([\d.]+)/))) return `price ${m[1]} is under your ${m[2]} minimum`;
-    return r;
+    return UI.brokerReason(r);
   }
   // Why line for a decision or order with no reason: the same symbol's strategy signal just before it.
   function signalWhy(ev, t) {

@@ -634,9 +634,9 @@
     }
     if (s.status === 'skipped' && s.skip_reason) {
       const link = RULES.has(s.skip_rule) ? ` <a href="/settings#rules" data-rule="${esc(s.skip_rule)}">Change this rule</a>` : '';
-      parts.push(`<p class="sd-note">Not placed: ${esc(s.skip_reason)}.${link}</p>`);
+      parts.push(`<p class="sd-note">Not placed: ${esc(UI.brokerReason(s.skip_reason))}.${link}</p>`);
     } else if (s.status === 'failed') {
-      parts.push(`<p class="sd-note">Failed: ${esc(s.skip_reason || 'the broker rejected the order')}.</p>`);
+      parts.push(`<p class="sd-note">Failed: ${esc(UI.brokerReason(s.skip_reason) || 'the broker rejected the order')}.</p>`);
     } else if (s.status === 'signal_only' && s.mode === 'signals') {
       parts.push('<p class="sd-note">Signals only: the agent is set to suggest, not to order. <a href="/settings#rules">Trading rules</a></p>');
     }
@@ -761,8 +761,8 @@
       case 'partially_filled': return [`${who} ${side === 'sell' ? 'sold' : 'bought'} part of${qty}${at}`, ''];
       case 'working': return [`${who} · ${side}${qty} is waiting to fill`, ''];
       case 'canceled': return [`${who} · ${side}${qty} was canceled`, ''];
-      case 'failed': return [`${who} · ${side}${qty} failed`, s.skip_reason || 'The broker rejected the order'];
-      case 'skipped': return [`${who} · ${side} signal${conf}`, s.skip_reason ? `Not placed: ${s.skip_reason}` : 'Not placed'];
+      case 'failed': return [`${who} · ${side}${qty} failed`, cap(UI.brokerReason(s.skip_reason)) || 'The broker rejected the order'];
+      case 'skipped': return [`${who} · ${side} signal${conf}`, s.skip_reason ? `Not placed: ${UI.brokerReason(s.skip_reason)}` : 'Not placed'];
       case 'signal_only': return [`${who} · ${side} signal${conf}`, 'Signal only: nothing was ordered'];
       default: return [s.placed ? `${who} ${side === 'sell' ? 'sold' : 'bought'}${qty}${at}` : `${who} · ${side} signal${conf}`, ''];
     }
@@ -810,7 +810,7 @@
     if (quiet.length > 3) {
       const today = quiet.filter((s) => isNum(s.time) && isToday(s.time)).length;
       const reasons = new Map();
-      for (const s of quiet) { const r = s.skip_reason || (s.status === 'signal_only' ? 'signals only' : ''); if (r) reasons.set(r, (reasons.get(r) || 0) + 1); }
+      for (const s of quiet) { const r = UI.brokerReason(s.skip_reason) || (s.status === 'signal_only' ? 'signals only' : ''); if (r) reasons.set(r, (reasons.get(r) || 0) + 1); }
       const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
       const note = document.createElement('div');
       note.className = 'tp-aquiet';

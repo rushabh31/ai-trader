@@ -46,6 +46,7 @@ const ChartSignals = (() => {
   const POINT = 5;              // the point's height
   const MAX_TAGS = 40;          // more than this in view: signal-only tags are hidden (3.5.5)
   const MAX_TRADES = 30;        // connectors for at most this many trades in view (3.5.7)
+  const MAX_CLOSED_CHIPS = 3;   // result chips on the chart for the newest closed trades only
   const PAD = 4;                // boxes closer than this overlap (3.5.4)
   const HOVER_MS = 120;
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -97,6 +98,7 @@ const ChartSignals = (() => {
   const sideOf = (s) => (String(s.side).toLowerCase() === 'sell' ? 'sell' : 'buy');
   const priceOf = (s) => (s.placed && isNum(s.fill_price) ? s.fill_price : isNum(s.price) ? s.price : isNum(s.fill_price) ? s.fill_price : null);
 
+  const reasonWords = (r) => (window.UI && UI.brokerReason ? UI.brokerReason(r) : String(r || ''));
   function ariaLabel(s, symbol, trade) {
     const side = sideOf(s);
     const parts = [`${AGENTS[agentOf(s)].label} ${side} signal`];
@@ -106,7 +108,7 @@ const ChartSignals = (() => {
     if (isNum(s.qty) && s.qty > 0) parts.push(`${s.qty} ${s.qty === 1 ? 'share' : 'shares'}${isNum(p) ? ` at ${px(p)}` : ''}`);
     else if (isNum(p)) parts.push(`at ${px(p)}`);
     let st = STATUS_WORD[s.status] || (s.placed ? 'placed' : 'signal only, not placed');
-    if ((s.status === 'skipped' || s.status === 'failed') && s.skip_reason) st += `: ${s.skip_reason}`;
+    if ((s.status === 'skipped' || s.status === 'failed') && s.skip_reason) st += `: ${reasonWords(s.skip_reason)}`;
     parts.push(st);
     if (isNum(s.confidence)) parts.push(`confidence ${Math.round(s.confidence * 100)} percent`);
     if (trade && trade.exit && trade.exit.signal_id === s.id && trade.exit.reason) parts.push(`closed by ${EXIT_WORD[trade.exit.reason] || trade.exit.reason}`);
@@ -574,15 +576,19 @@ const ChartSignals = (() => {
           const y = Math.max(12, Math.min(plotH - 12, cy + (open ? -dy : dy)));
           if (!hits(cx, y)) { cy = y; placed = true; break; }
         }
+        // A closed trade's chip with no free spot is left out: its result is in the marker's details.
+        if (!placed && !open) return false;
         if (!placed) { cx = Math.max(w / 2 + 2, cx - w - 8); cy = Math.max(12, Math.min(plotH - 12, cy)); }
         chip.style.left = `${Math.round(cx - w / 2)}px`;
         chip.style.top = `${Math.round(cy)}px`;
         chip._at = { cx, ax: xx };
         occupied.push({ l: cx - w / 2, r: cx + w / 2, t: cy - 12, b: cy + 12 });
         chipFrag.appendChild(chip);
+        return true;
       }
       // Trades: connectors and P&L chips for the 30 most recent in view (3.4, 3.5.7).
       let drawn = 0;
+      let closedChips = 0;
       if (filter.trades && bars.length) {
         const last = bars.length - 1;
         const trades = data.trades.filter((t) => t && t.entry && agentShown(AGENTS[t.agent] ? t.agent : 'autopilot'))
@@ -601,13 +607,17 @@ const ChartSignals = (() => {
           const xy = yOf(xp);
           if (ey === null || xy === null) continue;
           const win = isNum(tr.pnl) ? tr.pnl >= 0 : xp >= tr.entry.price;
-          lines.appendChild(el('line', { class: `cs-conn ${win ? 'cs-win' : 'cs-loss'}${tr.open ? ' cs-open' : ''}`, x1: ex, y1: ey, x2: xx, y2: xy, 'data-trade': tr.id }));
+          // Open lots all run to the newest bar, so their lines fan out and cross: they show only while
+          // their marker is hovered. The entry, stop and target levels already show the open position.
+          lines.appendChild(el('line', { class: `cs-conn ${win ? 'cs-win' : 'cs-loss'}${tr.open ? ' cs-open cs-conn-quiet' : ''}`, x1: ex, y1: ey, x2: xx, y2: xy, 'data-trade': tr.id }));
           drawn += 1;
           if (!inView(xx) || !isNum(tr.pnl)) continue;
           // Open trades share the newest bar, so their results are summed into one chip below.
           if (tr.open) { openNow.push({ tr, xx, xy }); continue; }
+          // Results on the chart for the newest few closed trades only; the rest are in their details.
+          if (closedChips >= MAX_CLOSED_CHIPS) continue;
           const pct = isNum(tr.pnl_pct) ? ` · ${pctS(tr.pnl_pct)}` : '';
-          placeChip(`${win ? '▲' : '▼'} ${usd(tr.pnl)}${pct}`, win, false, xx, xy, tr.id);
+          if (placeChip(`${win ? '▲' : '▼'} ${usd(tr.pnl)}${pct}`, win, false, xx, xy, tr.id)) closedChips += 1;
         }
         if (openNow.length === 1) {
           const { tr, xx, xy } = openNow[0];
@@ -657,7 +667,7 @@ const ChartSignals = (() => {
       const p = priceOf(s);
       const head = `${who} · ${sideOf(s).toUpperCase()}${isNum(s.qty) && s.qty > 0 ? ` ${s.qty}` : ''}${isNum(p) ? ` @ ${px(p)}` : ''}`;
       let status = STATUS_WORD[s.status] || '';
-      if (s.skip_reason && (s.status === 'skipped' || s.status === 'failed')) status = `${s.status === 'failed' ? 'Failed' : 'Not placed'}: ${s.skip_reason}`;
+      if (s.skip_reason && (s.status === 'skipped' || s.status === 'failed')) status = `${s.status === 'failed' ? 'Failed' : 'Not placed'}: ${reasonWords(s.skip_reason)}`;
       const rows = [`<b>${esc(head)}</b>`, `<span class="muted">${esc(timeEt(s.time))} ET · ${esc(status)}</span>`];
       if (isNum(s.confidence)) rows.push(`<span>Confidence ${Math.round(s.confidence * 100)}%</span>`);
       if (tr && isNum(tr.pnl)) rows.push(`<span class="${tr.pnl >= 0 ? 'up' : 'down'}">${tr.open ? 'Open' : 'Closed'} ${tr.pnl >= 0 ? '▲' : '▼'} ${esc(usd(tr.pnl))}</span>`);

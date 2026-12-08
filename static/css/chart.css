@@ -60,6 +60,8 @@
 .cs-conn{stroke-width:1.5;stroke-linecap:round}
 .cs-conn.cs-win{stroke:var(--up)}.cs-conn.cs-loss{stroke:var(--down)}
 .cs-conn.cs-open{stroke-dasharray:5 4}
+/* Open lots' lines run to the newest bar and cross each other: shown only for the hovered trade. */
+.cs-conn.cs-conn-quiet:not(.is-hot){opacity:0}
 .cs-zone-win{fill:color-mix(in srgb,var(--up) 10%,transparent)}.cs-zone-risk{fill:color-mix(in srgb,var(--down) 10%,transparent)}
 .cs-level{stroke-width:1}
 .cs-level.target{stroke:var(--up);stroke-dasharray:6 4}
@@ -78,7 +80,7 @@
 .cs-pnl.cs-open{border:1px dashed var(--border-strong)}
 
 /* hover card */
-.cs-pop{position:absolute;z-index:5;display:grid;gap:2px;max-width:260px;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--border-strong);
+.cs-pop{position:absolute;z-index:5;display:grid;gap:3px;width:max-content;max-width:min(300px,calc(100% - 8px));overflow-wrap:anywhere;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--border-strong);
   box-shadow:var(--pop-shadow);font-size:var(--t-xs);line-height:1.4;color:var(--text);pointer-events:none}
 .cs-pop[hidden]{display:none}
 .cs-pop .up{color:var(--up)}.cs-pop .down{color:var(--down)}

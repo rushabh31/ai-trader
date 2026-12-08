@@ -74,6 +74,7 @@
  *   UI.fmt.{num, px, money, signed, pct, etTime, etHm, when, ago, countdown}
  *   UI.store.{get, set}             JSON in localStorage, never throwing
  *   UI.esc(text)                    HTML-escape
+ *   UI.brokerReason(raw)            a broker error (HTTP, URL, JSON) in plain words; other text unchanged
  *   UI.agentName(agent), UI.AGENTS  display names: autopilot, newsbot, desk, claude, simulation
  *   UI.browser(ua), UI.actionLabel(action), UI.outcomePill(outcome), UI.auditDetail(detail),
  *   UI.ACTION                       audit wording shared by Settings and Admin
@@ -864,12 +865,50 @@ const UI = (() => {
     };
   }
 
+  /**
+   * A broker error in plain words. The server stores the broker's raw reply (HTTP status, URL and
+   * JSON) as the reason; this keeps the meaning and drops the plumbing. Text that is not a broker
+   * error comes back as it was.
+   */
+  function brokerReason(raw) {
+    let s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    if (!/HTTP \d{3}|https?:\/\/|\{"|insufficient|forbidden|buying power/i.test(s)) return s;
+    s = s.replace(/^(order failed|failed|error)\s*[:\-]\s*/i, '');
+    let body = null;
+    const j = s.indexOf('{');
+    if (j >= 0) { try { body = JSON.parse(s.slice(j)); } catch { body = null; } }
+    const msg = String((body && (body.message || body.error)) || '').trim();
+    const text = (msg || s).toLowerCase();
+    const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+    if (/insufficient qty/.test(text)) {
+      const req = num((msg.match(/requested:\s*(\d+)/) || [])[1]);
+      const free = num(body && body.available);
+      const held = num(body && body.held_for_orders);
+      if (held && free === 0) return `all ${held} shares were held by open stop and target orders, so none were free to sell`;
+      if (held && req !== null && free !== null) return `only ${free} of ${req} shares were free; ${held} were held by open stop and target orders`;
+      if (req !== null && free !== null) return `only ${free} of ${req} shares were free to sell`;
+      return 'not enough free shares to sell';
+    }
+    if (/insufficient buying power/.test(text)) return 'not enough buying power';
+    if (/wash trade/.test(text)) return 'it would have traded against your own open order';
+    if (/pattern day/.test(text)) return 'the pattern day trader rule blocked it';
+    if (/not (active|tradable)|asset .* is not/.test(text)) return 'the broker does not trade this stock';
+    if (/market (is )?closed|outside (of )?market hours/.test(text)) return 'the market was closed';
+    if (msg) return `the broker said: ${msg.replace(/https?:\/\/\S+/g, '').trim()}`;
+    const code = (s.match(/HTTP (\d{3})/) || [])[1];
+    const rest = s.replace(/\{.*$/, '').replace(/https?:\/\/\S+/g, '').replace(/\bHTTP \d{3}\b\s*(for)?\s*:?/i, '').replace(/[:\s]+$/, '').trim();
+    if (code === '401' || code === '403') return rest ? `the broker refused it: ${rest}` : 'the broker refused it (check the key in Connections)';
+    if (code) return rest ? `the broker returned an error: ${rest}` : `the broker returned error ${code}`;
+    return rest.length > 140 ? `${rest.slice(0, 137)}…` : rest;
+  }
+
   document.addEventListener('DOMContentLoaded', () => { if (document.body.dataset.page) mountShell({ page: document.body.dataset.page }); });
 
   return {
     PLACES, MODES, mountShell, sheet, toast, socket, signalTag, signalChip, esc,
     config, isLive, confirm: confirmSheet, boot, watchlist, fmt, store, icon, arrow, delta, empty, modeBadge,
-    AGENTS, agentName, browser, ACTION, actionLabel, outcomePill, auditDetail, lotLevels,
+    AGENTS, agentName, browser, ACTION, actionLabel, outcomePill, auditDetail, lotLevels, brokerReason,
   };
 })();
 window.UI = UI;

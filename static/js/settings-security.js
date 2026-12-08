@@ -283,6 +283,11 @@
       </div>`;
     const q = (k) => root.querySelector(`[data-s="${k}"]`);
     q('pw-form').addEventListener('submit', changePassword);
+    try {
+      const t = Number(sessionStorage.getItem('st-pw-changed'));
+      sessionStorage.removeItem('st-pw-changed');
+      if (t && Date.now() - t < 60000) msg(q('pw-msg'), 'Password changed. Other devices were signed out.', 'ok');
+    } catch { /* storage blocked */ }
     q('sessions').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-revoke]');
       if (!b) return;
@@ -323,6 +328,8 @@
       await API.changePassword(cur, next);
       ids.forEach((id) => { root.querySelector(`#${id}`).value = ''; });
       msg(q('pw-msg'), 'Password changed. Other devices were signed out.', 'ok');
+      // The session rotates; if the page reloads before this is read, say it again after.
+      try { sessionStorage.setItem('st-pw-changed', String(Date.now())); } catch { /* storage blocked */ }
       if (Settings.restricted) {
         UI.toast('Password changed. The desk is ready.', { kind: 'ok' });
         Settings.unrestrict();

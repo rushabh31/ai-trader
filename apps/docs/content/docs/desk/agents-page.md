@@ -12,9 +12,7 @@ The page has no order buttons. It does have the autopilot's card (mode, symbols,
 **Start autopilot** / **Stop autopilot** and a summary of your [trading rules](/docs/accounts/trading-rules)). The
 signals on the candles are explained in [Reading the chart](/docs/desk/chart-signals).
 
-<!-- TODO screenshot: agents-d-light.png — Agents on a desktop: agent cards, autopilot card, live activity, booked profit by agent -->
-
-![The Agents & P&L page in demo mode](/screenshots/agents-light.png)
+![The Agents page on a desktop: agent cards, the autopilot card, live activity and booked profit by agent](/screenshots/agents-d-light.png)
 
 ## What is on the page
 

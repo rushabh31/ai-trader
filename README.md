@@ -50,25 +50,25 @@ autopilot only reports, and Alpaca points at the paper account.
 
 ## See it
 
-<!-- TODO screenshot: home-d-light.png — Home on a desktop in demo mode (dark variant: home-d-dark.png) -->
-<!-- TODO screenshot: chart-d-light.png — Chart on a desktop with the signals overlay and legend (dark variant: chart-d-dark.png) -->
-<!-- TODO screenshot: home-m-light.png — Home on a phone with the bottom tab bar -->
-
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/agents-dark.png">
-  <img src="apps/docs/public/screenshots/agents-light.png" alt="Agents and P&L: booked profit, who booked it, and the candle chart" width="1000">
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/home-d-dark.png">
+  <img src="apps/docs/public/screenshots/home-d-light.png" alt="Home: account, agents, latest signals, positions and watchlist" width="1000">
 </picture>
 
-<sub>Demo mode with sample trades. The figures are not real results.</sub>
+<sub>Home in demo mode with sample trades. The figures are not real results.</sub>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/desk-dark.png">
-  <img src="apps/docs/public/screenshots/desk-light.png" alt="The desk: what the agents are doing, the candle chart and the watchlist" width="1000">
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/chart-d-dark.png">
+  <img src="apps/docs/public/screenshots/chart-d-light.png" alt="The Chart: candles with the agents' signals, a selected signal and the order ticket" width="1000">
 </picture>
 
-<sub>The desk in demo mode, with simulated quotes.</sub>
+<sub>The Chart with the signals overlay, in demo mode with simulated quotes.</sub>
+
+<img src="apps/docs/public/screenshots/home-m-light.png" alt="Home on a phone, with the bottom tab bar" width="300">
+
+<sub>The same desk on a phone.</sub>
 
 </div>
 

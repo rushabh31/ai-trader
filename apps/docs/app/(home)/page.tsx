@@ -74,7 +74,7 @@ export default function HomePage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 pb-20">
-        <Shot name="agents" alt="The Agents and P&L page: booked profit, who booked it, and the candle chart" />
+        <Shot name="agents-d" alt="The Agents page: agent cards, the autopilot, live activity and booked profit by agent" />
         <p className="mt-3 text-center text-sm text-fd-muted-foreground">Demo mode with sample trades. The figures are not real results.</p>
       </section>
 
@@ -103,8 +103,8 @@ export default function HomePage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 pb-20">
-        <Shot name="desk" alt="The desk: what the agents are doing now, the candle chart and the watchlist" />
-        <p className="mt-3 text-center text-sm text-fd-muted-foreground">The desk in demo mode, with simulated quotes.</p>
+        <Shot name="chart-d" alt="The Chart page: candles with the agents' signals, a selected signal and the order ticket" />
+        <p className="mt-3 text-center text-sm text-fd-muted-foreground">The Chart in demo mode, with simulated quotes.</p>
       </section>
 
       <section className="mx-auto max-w-3xl px-6 pb-20">

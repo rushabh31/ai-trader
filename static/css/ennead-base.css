@@ -1,5 +1,5 @@
-/* Ennead UI v2: shell and primitives shared by /desk and /agents (docs/design/ui-v2-spec.md).
-   Tokens come from ennead-tokens.css. Load this first, then desk.css or agents.css.
+/* Ennead UI v2: shell and primitives shared by every page (docs/design/ui-v2-spec.md).
+   Tokens come from ennead-tokens.css. Load this first, then app.css and the page's own sheet.
    Class names the JavaScript owns (.on, .sel, .up/.down, .chip, .ev, .btn-buy ...) keep their names. */
 
 /* ───────── 1 base ───────── */

@@ -35,7 +35,7 @@
  *                                   signal only, crossed = failed), with a full aria-label.
  *   UI.esc(text)                    HTML-escape
  *
- * Additions by D (not frozen, safe to use; they replace nav.js and common.js):
+ * Additions by D (not frozen, safe to use):
  *   shell.user                      the session user once `ready` has resolved (else null)
  *   UI.config() -> Promise          GET /api/desk/config, fetched once per page. The shell sets
  *                                   the Demo / LIVE / Paper badge from it.
@@ -394,7 +394,7 @@ const UI = (() => {
     return t;
   }
 
-  /* ── audit wording (shared by Settings and Admin; was common.js) ── */
+  /* ── audit wording (shared by Settings and Admin) ── */
   function browser(ua) {
     const s = String(ua || '');
     if (!s) return 'Unknown browser';

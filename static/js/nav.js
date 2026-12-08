@@ -1,3 +1,6 @@
+/* RETIRED in v5 (docs/design/v5.md 7.4 D): replaced by ui.js (UI.mountShell user menu, UI.confirm,
+   UI.toast, UI.boot, UI.fmt, UI.browser, UI.actionLabel, UI.outcomePill, UI.auditDetail). Only the
+   pre-v5 desk.html and account.html still load this file; delete it with them at integration (7.6 step 7). */
 /**
  * The user chip in the top bar, shared by every signed-in page: the username, then a menu with
  * Settings, Admin (admins only) and Sign out. A page calls Nav.mount(user) once it knows who is signed in.

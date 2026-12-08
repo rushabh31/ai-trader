@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Sign in · Deskpilot</title>
   <meta name="description" content="Sign in to Deskpilot.">
   <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
@@ -14,48 +14,54 @@
   <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" media="print">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/ennead-tokens.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/tokens-v5.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
-  <link rel="stylesheet" href="/static/css/auth.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
 </head>
-<body>
-  <main class="login" id="main">
-    <div class="login-card">
-      <div class="brand brand-lg" data-brand></div>
+<body class="auth">
+  <main class="auth-main" id="main">
+    <div class="auth-card">
+      <div class="auth-brand"><img src="/static/img/logo.svg?v=__ADT_VERSION__" alt="" width="36" height="36"><span id="brand-name">Deskpilot</span></div>
+      <p class="muted auth-tagline" id="tagline">AI agents trade your desk. Your limits decide.</p>
 
       <p class="muted" id="checking" role="status">Checking your session…</p>
 
       <!-- No accounts yet: the owner is created from the command line, never from the web. -->
-      <div id="setup" hidden>
-        <h1>Create the owner account</h1>
-        <div class="notice">
-          <div>
-            <b>No accounts exist yet.</b>
-            <p>On the machine that runs the desk, create the owner (the first account is always an admin):</p>
-            <code class="cmdline">adt user add &lt;name&gt;</code>
-            <p>Then reload this page and sign in.</p>
-          </div>
+      <div id="setup" class="stack" hidden>
+        <h1 class="auth-h1">Create the owner account</h1>
+        <div class="notice notice-info">
+          <p><b>No accounts exist yet.</b> On the machine that runs the server, create the owner (the first account is always an admin):</p>
+          <p><code class="auth-cmd" id="setup-cmd">adt user add &lt;name&gt;</code></p>
+          <p>Then reload this page and sign in.</p>
         </div>
-        <button class="btn" id="setup-reload" type="button">Reload</button>
+        <button class="btn btn-go btn-block" id="setup-reload" type="button">Reload</button>
       </div>
 
-      <form id="login-form" hidden novalidate>
-        <h1>Sign in</h1>
-        <label>Username <input id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required></label>
-        <label>Password <input id="login-pass" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
-        <div id="login-error" class="err" role="alert"></div>
-        <button class="btn btn-go" id="login-go" type="submit">Sign in</button>
-        <p class="login-foot">Accounts are created by an admin. Forgot your password? Ask an admin to reset it.</p>
+      <form id="login-form" class="stack" hidden novalidate>
+        <h1 class="sr-only">Sign in</h1>
+        <div class="field">
+          <label class="field-label" for="login-user">Username</label>
+          <input class="field-input" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="login-error">
+        </div>
+        <div class="field">
+          <label class="field-label" for="login-pass">Password</label>
+          <div class="auth-pass">
+            <input class="field-input" id="login-pass" name="password" type="password" autocomplete="current-password" maxlength="128" required aria-describedby="login-error">
+            <button class="auth-eye" id="login-eye" type="button" aria-label="Show password" aria-pressed="false" aria-controls="login-pass"></button>
+          </div>
+        </div>
+        <p id="login-error" class="field-error auth-error" role="alert"></p>
+        <button class="btn btn-go btn-block auth-go" id="login-go" type="submit">Sign in</button>
+        <p class="muted small">Accounts are created by an admin. Forgot your password? Ask an admin to reset it.</p>
       </form>
 
-      <div id="down" hidden>
-        <p class="muted" id="down-msg">Can't reach the desk server.</p>
-        <button class="btn btn-go" id="down-retry" type="button">Try again</button>
+      <div id="down" class="stack" hidden>
+        <p class="notice notice-bad" id="down-msg" role="alert">Can't reach the server.</p>
+        <button class="btn btn-go btn-block" id="down-retry" type="button">Try again</button>
       </div>
     </div>
   </main>
-
-  <div class="sr" aria-live="polite" id="live"></div>
-  <button type="button" class="iconbtn login-theme" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+  <button type="button" class="app-icon-btn auth-theme" id="theme-btn" aria-label="Switch light or dark theme"></button>
 
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>

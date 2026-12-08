@@ -1,0 +1,50 @@
+/* Home (/): page styles on top of app.css (docs/design/v5.md 5.3 Home). Owner: workstream D. */
+
+.home-setup{margin-bottom:var(--s3);border-color:var(--accent-line)}
+.home-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s2)}
+.home-step{display:flex;align-items:center;gap:var(--s3);font-size:var(--t-sm);color:var(--text)}
+.home-step-mark{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--line2);color:var(--accent-ink)}
+.home-step.is-done{color:var(--sub)}
+.home-step.is-done .home-step-mark{background:var(--accent);border-color:var(--accent)}
+.home-step-mark svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+
+/* Account: the stats are one link to Orders. */
+.home-acct-link{display:grid;grid-template-columns:1fr;gap:var(--s4);margin-top:var(--s2);padding:var(--s1) 0;border-radius:var(--r-ctl);color:inherit!important;text-decoration:none}
+.home-acct-link .stat-value{font-size:36px}
+.home-acct-link .stat:nth-child(2) .stat-value{font-size:var(--t-xl)}
+.home-acct-bp .stat-value{font-size:var(--t-lg)!important}
+.home-acct-link .stat-delta{margin-left:var(--s1)}
+.home-acct-note{margin-top:var(--s3)}
+.home-sk{display:inline-block;width:10ch;height:.9em}
+.home-sk-row{display:block;height:40px}
+
+/* Agents */
+.home-agent .dot{margin:0 var(--s1)}
+.home-agent-name{gap:var(--s2);flex-wrap:wrap}
+.home-agent-btn{flex:none;min-width:80px}
+.home-rules{display:flex;align-items:center;min-height:var(--tap);margin-top:var(--s1);font-size:var(--t-xs);color:var(--sub)!important;text-decoration:none}
+.home-rules:hover{color:var(--text)!important;text-decoration:underline}
+
+/* Signals: room above and below the tag's point. */
+.home-sig{padding:var(--s3) 0}
+.home-sig .sig{margin-left:2px}
+.home-more{justify-content:center;font-size:var(--t-sm);font-weight:600;color:var(--accent)!important}
+
+/* Watchlist */
+.home-watch-form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:var(--s2);margin-bottom:var(--s2)}
+.home-watch-form .field-error{grid-column:1/-1;margin:0}
+.home-watch-item{display:flex;align-items:center;gap:var(--s2)}
+.home-watch-item .list-row{flex:1;min-width:0}
+.home-watch-item+.home-watch-item{border-top:1px solid var(--line)}
+.home-watch-item+.home-watch-item .list-row{border-top:0}
+.home-last{min-width:5.5ch;text-align:right}
+.home-chg{min-width:8ch;justify-content:center}
+
+@media (min-width:480px){
+  .home-acct-link{grid-template-columns:repeat(auto-fit,minmax(150px,max-content));column-gap:var(--s7)}
+}
+@media (min-width:768px){
+  .home-setup{margin-bottom:var(--s4)}
+  .home-acct-link .stat-value,.home-acct-link .stat:nth-child(2) .stat-value,.home-acct-bp .stat-value{font-size:var(--t-xl)!important}
+}
+.home-grid{align-items:start}

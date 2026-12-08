@@ -17,20 +17,84 @@
   <link rel="stylesheet" href="/static/css/tokens-v5.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/home.css?v=__ADT_VERSION__">
 </head>
-<!-- v5 Phase 0 placeholder: loads the shell so every stream can run the app. Owner: workstream D. -->
 <body class="app" data-page="home">
   <main id="main">
-    <h1 class="page-h1">Home</h1>
-    <section class="card">
-      <h2 class="card-title">This page is being rebuilt</h2>
-      <p class="muted">How you are doing and what the agents are doing.</p>
-      <p><a class="btn" href="/desk">Open the current desk</a></p>
+    <h1 class="sr-only">Home</h1>
+
+    <!-- Setup: only until onboarding is done, or while the broker is disconnected. -->
+    <section class="card home-setup" id="setup" aria-labelledby="setup-h" hidden>
+      <div class="card-h"><h2 class="card-title" id="setup-h">Finish setting up</h2><span class="pill" id="setup-count"></span></div>
+      <ol class="home-steps" id="setup-steps"></ol>
+      <div class="card-foot"><a class="btn btn-go" id="setup-go" href="/welcome">Continue setup</a></div>
     </section>
+
+    <div class="grid home-grid">
+      <!-- Account summary: tapping it goes to Orders. -->
+      <section class="card col-8 home-account" id="account" aria-labelledby="acct-h">
+        <div class="card-h"><h2 class="card-title" id="acct-h">Account</h2><span class="pill" id="acct-pill">—</span></div>
+        <a class="home-acct-link" href="/orders" id="acct-link">
+          <span class="stat"><span class="stat-label">Equity</span><span class="stat-value num" id="acct-equity"><span class="skeleton home-sk"></span></span></span>
+          <span class="stat"><span class="stat-label" id="acct-day-label">Today</span><span class="stat-value num" id="acct-day">—</span></span>
+          <span class="stat home-acct-bp"><span class="stat-label" id="acct-bp-label">Buying power</span><span class="stat-value num" id="acct-bp">—</span></span>
+          <span class="sr-only">Open Orders</span>
+        </a>
+        <p class="notice home-acct-note" id="acct-note" hidden></p>
+      </section>
+
+      <!-- Agents: start and stop, with the rules in force. -->
+      <section class="card col-4 home-agents" id="agents" aria-labelledby="agents-h">
+        <div class="card-h"><h2 class="card-title" id="agents-h">Agents</h2><a class="xs-link" href="/agents">All<span class="sr-only"> agents</span></a></div>
+        <ul class="list" id="agent-list">
+          <li><div class="list-row home-agent" id="ap-row">
+            <span class="dot" id="ap-dot" aria-hidden="true"></span>
+            <div class="list-row-main"><div class="row home-agent-name"><b class="list-row-title">Autopilot</b><span class="pill" id="ap-pill" hidden></span></div>
+              <div class="list-row-meta" id="ap-meta">Loading…</div></div>
+            <button type="button" class="btn home-agent-btn" id="ap-btn" disabled>Start</button>
+          </div></li>
+          <li id="nb-item" hidden><div class="list-row home-agent" id="nb-row">
+            <span class="dot" id="nb-dot" aria-hidden="true"></span>
+            <div class="list-row-main"><div class="row home-agent-name"><b class="list-row-title">News bot</b><span class="pill" id="nb-pill" hidden></span></div>
+              <div class="list-row-meta" id="nb-meta">—</div></div>
+            <button type="button" class="btn home-agent-btn" id="nb-btn" disabled>Start</button>
+          </div></li>
+        </ul>
+        <a class="home-rules" id="rules-link" href="/settings#rules">Rules: loading…</a>
+      </section>
+
+      <!-- The three newest BUY or SELL signals. -->
+      <section class="card col-4" id="signals" aria-labelledby="sig-h">
+        <div class="card-h"><h2 class="card-title" id="sig-h">Latest signals</h2></div>
+        <ul class="list" id="sig-list"><li class="empty"><span class="skeleton home-sk-row"></span></li></ul>
+      </section>
+
+      <!-- Up to four open positions. -->
+      <section class="card col-4" id="positions" aria-labelledby="pos-h">
+        <div class="card-h"><h2 class="card-title" id="pos-h">Positions</h2><a class="xs-link" href="/orders">All<span class="sr-only"> positions</span></a></div>
+        <ul class="list" id="pos-list"><li class="empty"><span class="skeleton home-sk-row"></span></li></ul>
+      </section>
+
+      <!-- Watchlist: tap opens the chart; add a symbol in place. -->
+      <section class="card col-4" id="watch" aria-labelledby="watch-h">
+        <div class="card-h"><h2 class="card-title" id="watch-h">Watchlist</h2>
+          <button type="button" class="btn btn-quiet btn-sm" id="watch-edit" aria-expanded="false" aria-controls="watch-form">+ Add</button></div>
+        <form class="home-watch-form" id="watch-form" hidden novalidate>
+          <label class="sr-only" for="watch-input">Symbol to add</label>
+          <input class="field-input" id="watch-input" placeholder="Symbol, like NVDA" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" enterkeyhint="done" aria-describedby="watch-err">
+          <button type="submit" class="btn btn-go">Add</button>
+          <button type="button" class="btn btn-quiet" id="watch-done">Done</button>
+          <p class="field-error" id="watch-err" role="alert"></p>
+        </form>
+        <ul class="list" id="watch-list"></ul>
+      </section>
+    </div>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/ui.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/ticket.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/home.js?v=__ADT_VERSION__"></script>
 </body>
 </html>

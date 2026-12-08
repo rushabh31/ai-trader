@@ -1,3 +1,6 @@
+/* RETIRED in v5 (docs/design/v5.md 7.4 D): replaced by ui.js (UI.mountShell user menu, UI.confirm,
+   UI.toast, UI.boot, UI.fmt, UI.browser, UI.actionLabel, UI.outcomePill, UI.auditDetail). Only the
+   pre-v5 desk.html and account.html still load this file; delete it with them at integration (7.6 step 7). */
 /** Small helpers shared by the Settings and Admin pages: toast, confirm dialog, dates, browser names, audit wording. */
 const UI = (() => {
   'use strict';

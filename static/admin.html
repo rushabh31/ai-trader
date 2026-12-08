@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Admin · Deskpilot</title>
-  <meta name="description" content="Deskpilot admin: users, roles, password resets, sessions and the audit log.">
+  <meta name="description" content="Deskpilot admin: users, roles and the audit log.">
   <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
@@ -14,137 +14,60 @@
   <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap" media="print">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/ennead-tokens.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/tokens-v5.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
-  <link rel="stylesheet" href="/static/css/auth.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/admin.css?v=__ADT_VERSION__">
 </head>
-<body>
-  <div id="boot" class="gate" role="status">
-    <div class="login-card">
-      <div class="brand brand-lg" data-brand></div>
-      <p class="muted" id="boot-msg">Loading users…</p>
-      <button class="btn btn-go" id="boot-retry" type="button" hidden>Try again</button>
+<body class="app" data-page="admin">
+  <main id="main">
+    <div class="page-head admin-head">
+      <div><h1 class="page-h1">Admin</h1>
+        <p class="muted admin-lede">Create accounts, set roles, reset passwords and see who did what. Admins cannot see anyone else's journal, P&amp;L, portfolios or keys.</p></div>
     </div>
-  </div>
 
-  <div id="page" class="shell" hidden>
-    <a class="skip" href="#main">Skip to the admin page</a>
-    <div class="work">
-      <header class="topbar plain">
-        <a class="mbrand" href="/desk" aria-label="Deskpilot home" data-brand></a>
-        <nav class="topnav" aria-label="Main navigation">
-          <a class="navlink" href="/desk" title="Desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg><span class="navlabel">Desk</span></a>
-          <a class="navlink" href="/agents" title="Agents &amp; P&amp;L"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg><span class="navlabel">Agents &amp; P&amp;L</span></a>
-        </nav>
-        <div class="top-right">
-          <button type="button" class="iconbtn" data-theme-toggle aria-label="Switch light or dark theme" title="Light / dark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
-          <div class="usermenu" data-user-menu hidden></div>
-        </div>
-      </header>
+    <div class="grid">
+      <section class="card col-4" aria-labelledby="new-h">
+        <div class="card-h"><h2 class="card-title" id="new-h">Add a user</h2></div>
+        <form class="stack" id="new-form" novalidate>
+          <div class="field"><label class="field-label" for="new-name">Username</label>
+            <input class="field-input" id="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="new-hint new-msg">
+            <span class="field-hint" id="new-hint">3 to 32 characters: lowercase letters, digits, dot, dash, underscore</span></div>
+          <div class="field"><label class="field-label" for="new-role">Role</label>
+            <select class="field-input" id="new-role">
+              <option value="trader" selected>Trader: trades their own account</option>
+              <option value="viewer">Viewer: read-only</option>
+              <option value="admin">Admin: trader who also manages users</option>
+            </select></div>
+          <p class="field-hint">They get a temporary password and must change it at first sign-in.</p>
+          <p class="field-error" id="new-msg" role="alert"></p>
+          <button class="btn btn-go btn-block" id="new-go" type="submit">Create user</button>
+        </form>
+      </section>
 
-      <main class="main main-narrow" id="main" tabindex="-1">
-        <div class="pagehead">
-          <div>
-            <h1>Admin</h1>
-            <p>Create accounts, set roles, reset passwords and see who did what. Admins cannot see anyone else's journal, P&amp;L, portfolios or keys.</p>
-          </div>
-        </div>
+      <section class="card col-8" aria-labelledby="users-h">
+        <div class="card-h"><h2 class="card-title" id="users-h">Users <span class="muted small" id="users-sub"></span></h2>
+          <button class="btn btn-quiet btn-sm" id="users-refresh" type="button">Refresh</button></div>
+        <ul class="list admin-users" id="users-list"><li class="empty"><span class="skeleton admin-sk"></span></li></ul>
+        <p class="muted small admin-note">Disabling a user signs them out and stops their autopilot. It does <b>not</b> close their positions at their broker. The owner account is managed from the server's command line (<code>adt user</code>).</p>
+      </section>
 
-        <div class="stack">
-          <!-- ═══ Create ═══ -->
-          <section class="panel" aria-labelledby="new-h">
-            <div class="ph"><h2 id="new-h">Add a user</h2><span class="grow"></span><span class="ph-sub">They get a temporary password and must change it at first sign-in</span></div>
-            <form class="pb" id="new-form" novalidate>
-              <div class="form-grid">
-                <label class="field">Username <input id="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="e.g. alex" required><small>3 to 32 characters: lowercase letters, digits, dot, dash, underscore</small></label>
-                <label class="field">Role
-                  <select id="new-role">
-                    <option value="trader" selected>Trader: trades their own account</option>
-                    <option value="viewer">Viewer: read-only</option>
-                    <option value="admin">Admin: trader who also manages users</option>
-                  </select><small>&nbsp;</small>
-                </label>
-              </div>
-              <div class="form-actions">
-                <button class="btn btn-go" id="new-go" type="submit">Create user</button>
-                <span class="form-msg" id="new-msg" role="status"></span>
-              </div>
-            </form>
-          </section>
-
-          <!-- ═══ Users ═══ -->
-          <section class="panel" aria-labelledby="users-h">
-            <div class="ph"><h2 id="users-h">Users</h2><span class="ph-sub" id="users-sub"></span><span class="grow"></span>
-              <button class="btn btn-xs" id="users-refresh" type="button">Refresh</button>
-            </div>
-            <div class="scroll">
-              <table class="tbl tbl-wrap tbl-stack">
-                <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th class="r">Sessions</th><th class="r"><span class="sr">Actions</span></th></tr></thead>
-                <tbody id="users-body"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
-              </table>
-            </div>
-            <div class="pb"><p class="section-note">Disabling a user signs them out and stops their autopilot. It does <b>not</b> close their positions at their broker. The owner account is managed from the server's command line (<code>adt user</code>).</p></div>
-          </section>
-
-          <!-- ═══ Audit ═══ -->
-          <section class="panel" aria-labelledby="au-h">
-            <div class="ph"><h2 id="au-h">Audit log</h2><span class="ph-sub">Newest first. Times in your browser's time zone.</span></div>
-            <form class="pb filters" id="au-form">
-              <label class="field">User <select id="au-user"><option value="">Everyone</option></select></label>
-              <label class="field">Action <select id="au-action"><option value="">Every action</option></select></label>
-              <label class="field">Rows <select id="au-limit"><option>50</option><option selected>100</option><option>250</option></select></label>
-              <button class="btn" type="submit">Show</button>
-            </form>
-            <div class="scroll">
-              <table class="tbl tbl-wrap tbl-stack">
-                <thead><tr><th>When</th><th>User</th><th>By</th><th>What</th><th>Result</th><th>Address</th><th>Detail</th></tr></thead>
-                <tbody id="au-body"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
-              </table>
-            </div>
-            <div class="more"><button class="btn btn-ghost" id="au-more" type="button" hidden>Show older</button></div>
-          </section>
-        </div>
-      </main>
-
-      <nav class="bottomnav" aria-label="Quick navigation">
-        <a href="/desk"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0 M12 18l4-5 M3 21h18"/></svg>Desk</a>
-        <a href="/agents"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7"/></svg>Agents &amp; P&amp;L</a>
-        <a href="/admin" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z M9 12l2 2 4-4"/></svg>Admin</a>
-      </nav>
+      <section class="card col-12" aria-labelledby="au-h">
+        <div class="card-h"><h2 class="card-title" id="au-h">Audit log</h2><span class="muted small">Newest first, in your time zone</span></div>
+        <form class="admin-filters" id="au-form">
+          <div class="field"><label class="field-label" for="au-user">User</label><select class="field-input" id="au-user"><option value="">Everyone</option></select></div>
+          <div class="field"><label class="field-label" for="au-action">Action</label><select class="field-input" id="au-action"><option value="">Every action</option></select></div>
+          <div class="field"><label class="field-label" for="au-limit">Rows</label><select class="field-input" id="au-limit"><option>50</option><option selected>100</option><option>250</option></select></div>
+        </form>
+        <div id="au-body"><p class="empty">Loading…</p></div>
+        <div class="card-foot"><button class="btn btn-quiet btn-block" id="au-more" type="button" hidden>Show older</button></div>
+      </section>
     </div>
-  </div>
-
-  <!-- Confirm dialog (disable, reset, sign out). -->
-  <div id="dlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-title">
-    <form class="modal-card dlg-card" id="dlg-form">
-      <h2 id="dlg-title"></h2>
-      <div id="dlg-text"></div>
-      <div class="dlg-actions">
-        <button class="btn" id="dlg-cancel" type="button">Cancel</button>
-        <button class="btn btn-go" id="dlg-ok" type="submit">OK</button>
-      </div>
-    </form>
-  </div>
-
-  <!-- A temporary password, shown once. -->
-  <div id="pw-dlg" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="pw-title">
-    <div class="modal-card dlg-card">
-      <h2 id="pw-title">Temporary password</h2>
-      <p id="pw-for"></p>
-      <code class="secret-once" id="pw-value"></code>
-      <p class="section-note"><b>Shown once.</b> Copy it now and give it to the user in person or over a private channel. They must choose a new password when they sign in. Closing this window erases it from the page.</p>
-      <div class="dlg-actions">
-        <span class="form-msg" id="pw-copied" role="status"></span>
-        <button class="btn" id="pw-copy" type="button">Copy</button>
-        <button class="btn btn-go" id="pw-close" type="button">Done</button>
-      </div>
-    </div>
-  </div>
-
+  </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
-  <script src="/static/js/common.js?v=__ADT_VERSION__"></script>
-  <script src="/static/js/nav.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/ui.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/admin.js?v=__ADT_VERSION__"></script>
 </body>
 </html>

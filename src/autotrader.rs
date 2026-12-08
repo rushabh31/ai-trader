@@ -8,11 +8,21 @@
 //!   live     the same orders with REAL MONEY (needs ALPACA_LIVE_TRADING=true and the live
 //!            host; the desk asks you to type LIVE)
 //!
-//! Hard limits, checked before every trade (AUTOPILOT_* in .env): minimum confidence, daily
-//! trade cap, per-symbol cooldown, minimum price, market open and no new buys within the
-//! entry cutoff. Long only. In paper and live modes the autopilot closes the positions it
-//! opened AUTOPILOT_FLATTEN_MINUTES before the close; on a live account it only ever sells
-//! shares it bought itself, and every buy also passes the ALPACA_LIVE_* limits.
+//! Hard limits, checked before every trade (AUTOPILOT_* in .env, or the user's trading
+//! rules from v5 `params`): minimum confidence, daily trade cap, per-symbol cooldown,
+//! minimum price, market open and no new buys within the entry cutoff. Long only. In paper
+//! and live modes the autopilot closes the positions it opened AUTOPILOT_FLATTEN_MINUTES
+//! before the close; on a live account it only ever sells shares it bought itself, and
+//! every buy also passes the ALPACA_LIVE_* limits.
+//!
+//! v5 entry gates (`params::TradeGates`, docs/design/v5.md 4.3) apply to BUYs only: the
+//! wait after the open, blocked and allowed symbols, the open-position cap, and the
+//! `max_position_usd` and `max_symbol_pct` clamps. A SELL of held shares, a bracket leg and
+//! the pre-close flatten are never blocked or resized by them. Clamp order for a BUY:
+//! the analysis's sizing (with `max_position_pct`), then `max_position_usd`, then
+//! `max_symbol_pct`, then the live ceiling (`broker.max_live_qty`) last, so a user's rule
+//! can only make a live order smaller. Every BUY or SELL call is journaled as an
+//! `autopilot_signal` row (placed or skipped, with the rule that stopped it).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,9 +39,11 @@ use uuid::Uuid;
 use crate::alpaca::{self, Broker};
 use crate::config::env_f64;
 use crate::journal::{Event, Journal};
+use crate::params::{TradeGates, TradeParams};
 use crate::portfolios::Portfolios;
-use crate::util::{f, pct0, pyround, trunc};
-use crate::{analysis, market_feed, scan, timeutil};
+use crate::signals::{self, Agent, AutopilotSignalPayload, SkipRule};
+use crate::util::{f, money, pct0, pyround, trunc};
+use crate::{analysis, market_feed, scan, sizing, timeutil};
 
 pub const MODES: [&str; 4] = ["signals", "record", "paper", "live"];
 pub const BROKER_MODES: [&str; 2] = ["paper", "live"];
@@ -143,8 +155,50 @@ pub struct AutoTrader {
     universe: UniverseFn,
     now: Clock,
     limits: Mutex<Limits>,
+    /// v5: the BUY-only entry gates and caps (a separate struct so the `Limits { .. }`
+    /// literal and the 9-argument `new` keep compiling).
+    gates: Mutex<TradeGates>,
+    /// The user's rules from the last `set_params`; `start` keeps them instead of
+    /// re-reading the env. None until a user's rules have been applied.
+    params: Mutex<Option<TradeParams>>,
     state: Mutex<State>,
     trade_lock: tokio::sync::Mutex<()>,
+}
+
+/// Why an analysis was not turned into an order: the user-facing reason (unchanged from
+/// before v5) and, when one applies, the rule behind it (`signals::SkipRule`).
+#[derive(Debug, Clone)]
+struct Block {
+    rule: Option<SkipRule>,
+    reason: String,
+}
+
+impl Block {
+    fn new(rule: SkipRule, reason: impl Into<String>) -> Self {
+        Block { rule: Some(rule), reason: reason.into() }
+    }
+}
+
+/// 09:30 US/Eastern on `now`'s market date: the regular session's open.
+fn session_open(now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    use chrono::TimeZone;
+    let day = now.with_timezone(&timeutil::MARKET_TZ).date_naive();
+    let open = day.and_hms_opt(9, 30, 0)?;
+    timeutil::MARKET_TZ.from_local_datetime(&open).single().map(|t| t.with_timezone(&Utc))
+}
+
+fn signal_mode(mode: &str) -> signals::Mode {
+    match mode {
+        "record" => signals::Mode::Record,
+        "paper" => signals::Mode::Paper,
+        "live" => signals::Mode::Live,
+        _ => signals::Mode::Signals,
+    }
+}
+
+/// A short random id for signals that have no broker order id.
+fn short_id() -> String {
+    Uuid::new_v4().simple().to_string()[..8].to_string()
 }
 
 impl AutoTrader {
@@ -170,6 +224,8 @@ impl AutoTrader {
             universe,
             now,
             limits: Mutex::new(limits),
+            gates: Mutex::new(TradeGates::default()),
+            params: Mutex::new(None),
             state: Mutex::new(State::default()),
             trade_lock: tokio::sync::Mutex::new(()),
         })
@@ -184,11 +240,18 @@ impl AutoTrader {
     /// them and an in-flight order finishes under the old ones. Run defaults (mode, symbols,
     /// interval, portfolio) belong to the running `RunConfig` and are not touched.
     ///
-    /// Frozen signature (v5 Phase 0). Phase 0 contract stub: does nothing yet (workstream B
-    /// adds the `gates` field and the swap); nothing emits `TradeParamsChanged` until then.
-    pub fn set_params(&self, params: &crate::params::TradeParams) {
-        let _ = params;
-        tracing::debug!("autopilot rules update received; applying rules lands with workstream B");
+    /// Frozen signature (v5 Phase 0). `start` keeps these rules (it no longer re-reads the
+    /// env once a user's rules have been applied).
+    pub fn set_params(&self, params: &TradeParams) {
+        *self.limits.lock() = params.limits();
+        *self.gates.lock() = params.gates();
+        *self.params.lock() = Some(params.clone());
+    }
+
+    /// The entry gates in force (for the status answer and tests).
+    #[allow(dead_code)]
+    pub fn gates(&self) -> TradeGates {
+        self.gates.lock().clone()
     }
 
     pub fn config(&self) -> Option<RunConfig> {
@@ -207,6 +270,7 @@ impl AutoTrader {
             "last_error": st.last_error,
             "trades_today": self.journal.count_events_today(ORDER_EVENT, (self.now)()).unwrap_or(0),
             "limits": *self.limits.lock(),
+            "gates": *self.gates.lock(),
             "universe": st.last_universe,
         })
     }
@@ -221,7 +285,9 @@ impl AutoTrader {
             self.broker.require_mode(&config.mode, &format!("Autopilot {} mode", config.mode))?;
         }
         self.stop(false).await;
-        *self.limits.lock() = Limits::from_env();
+        // The user's rules when they have been applied (v5 4.7), else today's env limits.
+        let limits = self.params.lock().as_ref().map(TradeParams::limits).unwrap_or_else(Limits::from_env);
+        *self.limits.lock() = limits;
         {
             let mut st = self.state.lock();
             st.config = Some(config.clone());
@@ -382,7 +448,15 @@ impl AutoTrader {
     }
 
     async fn held_symbols(&self, config: &RunConfig) -> Vec<String> {
-        let r: Result<Vec<String>> = async {
+        self.try_held_symbols(config).await.unwrap_or_else(|e| {
+            tracing::warn!("Could not list autopilot holdings: {e}");
+            vec![]
+        })
+    }
+
+    /// The autopilot's holdings, or the error (the open-position cap must fail closed).
+    async fn try_held_symbols(&self, config: &RunConfig) -> Result<Vec<String>> {
+        async {
             if config.mode == "record" && self.portfolios.names()?.contains(&config.portfolio) {
                 return Ok(self.portfolios.get(&config.portfolio)?.holdings.into_iter().map(|h| h.symbol).collect());
             }
@@ -391,11 +465,7 @@ impl AutoTrader {
             }
             Ok(vec![])
         }
-        .await;
-        r.unwrap_or_else(|e| {
-            tracing::warn!("Could not list autopilot holdings: {e}");
-            vec![]
-        })
+        .await
     }
 
     pub async fn cycle_symbols(&self, config: &RunConfig) -> Vec<String> {
@@ -464,17 +534,12 @@ impl AutoTrader {
             }
             let rec = result["recommendation"].as_str().unwrap_or("HOLD").to_string();
             let conf = result["confidence"].as_f64().unwrap_or(0.0);
-            self.event(
-                "decision",
-                Some(&symbol),
-                "info",
-                &format!(
-                    "{symbol}: {rec} {} ({} conf) via {}",
-                    result["quantity"],
-                    pct0(conf),
-                    result["primary_strategy"].as_str().unwrap_or("")
-                ),
-                Some(result.clone()),
+            // Announced by `act` once the signal id is known (placed or skipped).
+            let decision = format!(
+                "{symbol}: {rec} {} ({} conf) via {}",
+                result["quantity"],
+                pct0(conf),
+                result["primary_strategy"].as_str().unwrap_or("")
             );
             if (rec == "BUY" || rec == "SELL") && result.get("current_price").and_then(f).is_some() {
                 let thesis = trunc(
@@ -495,88 +560,227 @@ impl AutoTrader {
                     Some((self.now)()),
                 )?;
             }
-            results.push(self.act(result, config).await);
+            results.push(self.act_inner(result, config, Some(decision)).await);
         }
         self.state.lock().current_symbol = None;
         Ok(results)
     }
 
-    async fn blocked(&self, r: &Value, config: &RunConfig) -> Result<Option<String>> {
+    async fn blocked(&self, r: &Value, config: &RunConfig) -> Result<Option<Block>> {
         let rec = r["recommendation"].as_str().unwrap_or("HOLD");
         let symbol = r["symbol"].as_str().unwrap_or("");
         let price = r.get("current_price").and_then(f).unwrap_or(0.0);
         let lim = self.limits.lock().clone();
+        let gates = self.gates.lock().clone();
         if config.mode == "signals" {
-            return Ok(Some("signals only".into()));
+            return Ok(Some(Block::new(SkipRule::SignalsMode, "signals only")));
         }
         if rec == "HOLD" {
-            return Ok(Some("HOLD".into()));
+            return Ok(Some(Block { rule: None, reason: "HOLD".into() }));
         }
         if r["quantity"].as_i64().unwrap_or(0) < 1 {
-            return Ok(Some(format!("quantity 0{}", if rec == "SELL" { " (nothing held to sell)" } else { "" })));
+            return Ok(Some(Block::new(
+                SkipRule::QuantityZero,
+                format!("quantity 0{}", if rec == "SELL" { " (nothing held to sell)" } else { "" }),
+            )));
         }
         let conf = r["confidence"].as_f64().unwrap_or(0.0);
         if conf < lim.min_confidence {
-            return Ok(Some(format!("confidence {} < {}", pct0(conf), pct0(lim.min_confidence))));
+            return Ok(Some(Block::new(SkipRule::MinConfidence, format!("confidence {} < {}", pct0(conf), pct0(lim.min_confidence)))));
         }
         if price < lim.min_price {
-            return Ok(Some(format!("price ${price:.2} < ${:.2}", lim.min_price)));
+            return Ok(Some(Block::new(SkipRule::MinPrice, format!("price ${price:.2} < ${:.2}", lim.min_price))));
         }
         let clock = self.broker.market_clock().await?;
         if !clock.get("is_open").and_then(Value::as_bool).unwrap_or(false) {
-            return Ok(Some("market closed".into()));
+            return Ok(Some(Block::new(SkipRule::MarketClosed, "market closed")));
         }
         let now = (self.now)();
         if let Some(nc) = clock.get("next_close").and_then(Value::as_str).and_then(timeutil::parse) {
             if rec == "BUY" && nc - now < Duration::minutes(lim.entry_cutoff_minutes) {
-                return Ok(Some(format!("within {} min of the close", lim.entry_cutoff_minutes)));
+                return Ok(Some(Block::new(SkipRule::EntryWindow, format!("within {} min of the close", lim.entry_cutoff_minutes))));
+            }
+        }
+        if rec == "BUY" && gates.entry_start_minutes > 0 {
+            if let Some(open) = session_open(now) {
+                if now >= open && now - open < Duration::minutes(gates.entry_start_minutes) {
+                    return Ok(Some(Block::new(
+                        SkipRule::EntryWindow,
+                        format!("within {} min of the open", gates.entry_start_minutes),
+                    )));
+                }
             }
         }
         let placed = self.journal.count_events_today(ORDER_EVENT, now)?;
         if placed >= lim.max_trades_per_day {
-            return Ok(Some(format!("daily trade limit reached ({placed}/{})", lim.max_trades_per_day)));
+            return Ok(Some(Block::new(
+                SkipRule::MaxTradesPerDay,
+                format!("daily trade limit reached ({placed}/{})", lim.max_trades_per_day),
+            )));
         }
         if let Some(last) = self.journal.last_event_for_symbol(ORDER_EVENT, symbol)? {
             if let Some(ts) = timeutil::parse(&last.ts) {
                 if now - ts < Duration::minutes(lim.cooldown_minutes) {
-                    return Ok(Some(format!("cooldown: traded {symbol} within {} min", lim.cooldown_minutes)));
+                    return Ok(Some(Block::new(
+                        SkipRule::Cooldown,
+                        format!("cooldown: traded {symbol} within {} min", lim.cooldown_minutes),
+                    )));
+                }
+            }
+        }
+        // v5 entry gates: BUY only, so a SELL of held shares always gets through.
+        if rec == "BUY" {
+            if gates.blocked_symbols.iter().any(|s| s == symbol) {
+                return Ok(Some(Block::new(SkipRule::BlockedSymbols, format!("{symbol} is on your blocked list"))));
+            }
+            if !gates.allowed_symbols.is_empty() && !gates.allowed_symbols.iter().any(|s| s == symbol) {
+                return Ok(Some(Block::new(SkipRule::AllowedSymbols, format!("{symbol} is not on your allowed list"))));
+            }
+            if let Some(cap) = gates.max_open_positions {
+                let held = self.try_held_symbols(config).await?;
+                if !held.iter().any(|s| s == symbol) && held.len() as i64 >= cap {
+                    return Ok(Some(Block::new(
+                        SkipRule::MaxOpenPositions,
+                        format!("{} positions open (your limit is {cap})", held.len()),
+                    )));
                 }
             }
         }
         Ok(None)
     }
 
+    /// Journal one BUY/SELL call as an `autopilot_signal` row (C's chart reads it). Returns
+    /// its signal id. A SELL with nothing held is not a signal (long only) and is not kept.
+    fn record_signal(&self, r: &Value, config: &RunConfig, placed: bool, block: Option<&Block>, order_id: Option<&str>) -> Option<String> {
+        let rec = r["recommendation"].as_str().unwrap_or("HOLD");
+        if rec != "BUY" && rec != "SELL" {
+            return None;
+        }
+        if rec == "SELL" && block.and_then(|b| b.rule) == Some(SkipRule::QuantityZero) {
+            return None;
+        }
+        let symbol = r["symbol"].as_str().unwrap_or("");
+        let signal_id = match order_id.filter(|id| !id.is_empty()) {
+            Some(id) => signals::signal_id(Agent::Autopilot, true, id),
+            None => signals::signal_id(Agent::Autopilot, placed, &short_id()),
+        };
+        let qty = r["quantity"].as_i64().unwrap_or(0);
+        let price = r.get("current_price").and_then(f);
+        let payload = AutopilotSignalPayload {
+            recommendation: rec.to_string(),
+            confidence: r["confidence"].as_f64().unwrap_or(0.0),
+            quantity: if placed { qty } else { 0 },
+            price,
+            risk_parameters: r.get("risk_parameters").cloned().unwrap_or_else(|| json!({})),
+            all_signals: r.get("all_signals").cloned().unwrap_or_else(|| json!({})),
+            primary_strategy: r.get("primary_strategy").and_then(Value::as_str).map(str::to_string),
+            mode: signal_mode(&config.mode),
+            placed,
+            skip_reason: block.map(|b| b.reason.clone()),
+            skip_rule: block.and_then(|b| b.rule),
+            order_id: order_id.map(str::to_string),
+            signal_id: Some(signal_id.clone()),
+        };
+        let detail = match block {
+            Some(b) => format!("{rec} not placed - {}", b.reason),
+            None => format!("{rec} {qty} placed"),
+        };
+        let row = Event::new(signals::SIGNAL_EVENT)
+            .tool("autopilot")
+            .symbol(Some(symbol))
+            .side(Some(&rec.to_lowercase()))
+            .quantity(Some(if placed { qty as f64 } else { 0.0 }))
+            .price(price)
+            .detail(detail)
+            .payload(serde_json::to_value(&payload).unwrap_or_else(|_| json!({})))
+            .at((self.now)());
+        if let Err(e) = self.journal.log_event(row) {
+            tracing::warn!("autopilot signal for {symbol} not journaled: {e}");
+        }
+        Some(signal_id)
+    }
+
+    /// The cycle's `decision` event for this analysis, carrying the signal id (the same id
+    /// as the journal row and the order event, so a reconnecting page does not show it twice).
+    fn announce(&self, decision: &Option<String>, r: &Value, signal_id: Option<&str>) {
+        if let Some(msg) = decision {
+            let mut data = r.clone();
+            if let Some(o) = data.as_object_mut() {
+                o.insert("signal_id".into(), json!(signal_id));
+            }
+            self.event("decision", r["symbol"].as_str(), "info", msg, Some(data));
+        }
+    }
+
+    /// Journal and announce a skipped call; the answer `act` returns.
+    fn skip(&self, r: &Value, config: &RunConfig, block: Block, decision: &Option<String>) -> Value {
+        let symbol = r["symbol"].as_str().unwrap_or("").to_string();
+        let rec = r["recommendation"].as_str().unwrap_or("HOLD").to_string();
+        let signal_id = self.record_signal(r, config, false, Some(&block), None);
+        self.announce(decision, r, signal_id.as_deref());
+        if block.reason != "HOLD" && block.reason != "signals only" {
+            self.event(
+                "order_skipped",
+                Some(&symbol),
+                "warning",
+                &format!("{symbol}: {rec} not placed - {}", block.reason),
+                Some(json!({"signal_id": signal_id, "skip_rule": block.rule})),
+            );
+        }
+        json!({"symbol": symbol, "action": "none", "reason": block.reason, "skip_rule": block.rule, "signal_id": signal_id})
+    }
+
     /// Act on one analysis: check the limits, then record or send the order and journal it.
-    pub async fn act(&self, mut r: Value, config: &RunConfig) -> Value {
+    #[allow(dead_code)] // the public entry point; `run_cycle` uses `act_inner` to announce its decision
+    pub async fn act(&self, r: Value, config: &RunConfig) -> Value {
+        self.act_inner(r, config, None).await
+    }
+
+    /// `act`, announcing the cycle's `decision` event (when given) with the signal id.
+    async fn act_inner(&self, mut r: Value, config: &RunConfig, decision: Option<String>) -> Value {
         let symbol = r["symbol"].as_str().unwrap_or("").to_string();
         let rec = r["recommendation"].as_str().unwrap_or("HOLD").to_string();
         let _g = self.trade_lock.lock().await;
         let blocked = match self.blocked(&r, config).await {
             Ok(b) => b,
-            Err(e) => Some(format!("limit check failed: {e}")),
+            Err(e) => Some(Block { rule: None, reason: format!("limit check failed: {e}") }),
         };
         if let Some(b) = blocked {
-            if b != "HOLD" && b != "signals only" {
-                self.event("order_skipped", Some(&symbol), "warning", &format!("{symbol}: {rec} not placed - {b}"), None);
-            }
-            return json!({"symbol": symbol, "action": "none", "reason": b});
+            return self.skip(&r, config, b, &decision);
         }
         let price = r["current_price"].as_f64().unwrap_or(0.0);
         let mut qty = r["quantity"].as_i64().unwrap_or(0);
-        if config.mode == "live" && rec == "BUY" {
-            qty = qty.min(self.broker.max_live_qty(price));
+        if rec == "BUY" {
+            // v5 4.3 clamp order: the analysis sized it (max_position_pct included), then the
+            // user's dollar cap, then the per-symbol share of equity, then the live ceiling.
+            let gates = self.gates.lock().clone();
+            let capital = r.get("capital").and_then(f).unwrap_or(0.0);
+            let held = r.get("held").and_then(f).unwrap_or(0.0);
+            qty = sizing::cap_usd(qty, price, gates.max_position_usd);
             if qty < 1 {
-                let reason = format!("one share at ${price:.2} exceeds ALPACA_LIVE_MAX_ORDER_USD");
-                self.event("order_skipped", Some(&symbol), "warning", &format!("{symbol}: {rec} not placed - {reason}"), None);
-                return json!({"symbol": symbol, "action": "none", "reason": reason});
+                let cap = gates.max_position_usd.unwrap_or(0.0);
+                let reason = format!("one share at ${price:.2} is above your ${} position cap", money(cap));
+                return self.skip(&r, config, Block::new(SkipRule::MaxPositionUsd, reason), &decision);
+            }
+            qty = sizing::cap_symbol_pct(qty, price, capital, held, gates.max_symbol_pct);
+            if qty < 1 {
+                let reason = format!("{symbol} would be over {}% of equity (max_symbol_pct)", gates.max_symbol_pct);
+                return self.skip(&r, config, Block::new(SkipRule::MaxSymbolPct, reason), &decision);
+            }
+            if config.mode == "live" {
+                qty = qty.min(self.broker.max_live_qty(price));
+                if qty < 1 {
+                    let reason = format!("one share at ${price:.2} exceeds ALPACA_LIVE_MAX_ORDER_USD");
+                    return self.skip(&r, config, Block::new(SkipRule::LiveLimit, reason), &decision);
+                }
             }
             r["quantity"] = json!(qty);
         }
-        let placed: Result<(String, Value)> = async {
+        let placed: Result<(String, Value, Option<String>)> = async {
             if config.mode == "record" {
                 let note = trunc(r["reason"].as_str().unwrap_or(""), 200);
                 let fill = self.portfolios.record_fill(&config.portfolio, &symbol, &rec.to_lowercase(), qty as f64, price, "autopilot", &note)?;
-                Ok((format!("recorded {rec} {qty} {symbol} @ {price} in {}", config.portfolio), json!({"fill": fill})))
+                Ok((format!("recorded {rec} {qty} {symbol} @ {price} in {}", config.portfolio), json!({"fill": fill}), None))
             } else {
                 let payload = self.order_payload(&r, qty)?;
                 let order = self.broker.submit_order(&payload).await?;
@@ -585,17 +789,30 @@ impl AutoTrader {
                 Ok((
                     format!("{label} {rec} {qty} {symbol} order {}", trunc(&id, 8)),
                     json!({"request": payload, "order_id": order.get("id"), "status": order.get("status")}),
+                    Some(id),
                 ))
             }
         }
         .await;
-        let (detail, payload) = match placed {
+        let (detail, payload, order_id) = match placed {
             Ok(v) => v,
             Err(e) => {
-                self.event("order_failed", Some(&symbol), "error", &format!("{symbol}: {rec} {qty} failed - {e}"), None);
-                return json!({"symbol": symbol, "action": "failed", "reason": e.to_string()});
+                // No rule and a reason: the chart shows a failed signal.
+                let failed = Block { rule: None, reason: format!("order failed: {e}") };
+                let signal_id = self.record_signal(&r, config, false, Some(&failed), None);
+                self.announce(&decision, &r, signal_id.as_deref());
+                self.event(
+                    "order_failed",
+                    Some(&symbol),
+                    "error",
+                    &format!("{symbol}: {rec} {qty} failed - {e}"),
+                    Some(json!({"signal_id": signal_id})),
+                );
+                return json!({"symbol": symbol, "action": "failed", "reason": e.to_string(), "signal_id": signal_id});
             }
         };
+        let signal_id = self.record_signal(&r, config, true, None, order_id.as_deref());
+        self.announce(&decision, &r, signal_id.as_deref());
         let mut journal_payload = json!({"mode": config.mode});
         if let (Some(o), Some(p)) = (journal_payload.as_object_mut(), payload.as_object()) {
             for (k, v) in p {
@@ -603,6 +820,7 @@ impl AutoTrader {
             }
             o.insert("confidence".into(), r["confidence"].clone());
             o.insert("risk".into(), r.get("risk_parameters").cloned().unwrap_or(Value::Null));
+            o.insert("signal_id".into(), json!(signal_id));
         }
         let _ = self.journal.log_event(
             Event::new(ORDER_EVENT)
@@ -616,8 +834,8 @@ impl AutoTrader {
                 .payload(journal_payload)
                 .at((self.now)()),
         );
-        self.event("order_submitted", Some(&symbol), "success", &format!("AUTO {detail}"), None);
-        json!({"symbol": symbol, "action": rec.to_lowercase(), "qty": qty, "detail": detail})
+        self.event("order_submitted", Some(&symbol), "success", &format!("AUTO {detail}"), Some(json!({"signal_id": signal_id})));
+        json!({"symbol": symbol, "action": rec.to_lowercase(), "qty": qty, "detail": detail, "signal_id": signal_id})
     }
 
     fn order_payload(&self, r: &Value, qty: i64) -> Result<Value> {
@@ -728,5 +946,265 @@ mod tests {
         assert_eq!(out[0]["reason"], "signals only");
         assert!(p.start(cfg("live", &["AAPL"])).await.unwrap_err().to_string().contains("set to trade LIVE"));
         assert!(broker.orders.lock().is_empty());
+    }
+
+    // --- v5 trading rules -------------------------------------------------------------
+
+    type Result_ = Arc<dyn Fn(&str, f64) -> Value + Send + Sync>;
+
+    /// A pilot whose analysis is `make(symbol, held)`.
+    fn pilot_with(broker: Arc<FakeBroker>, make: Result_) -> (tempfile::TempDir, Arc<AutoTrader>) {
+        let d = tempfile::tempdir().unwrap();
+        let journal = Journal::open(&d.path().join("j.db")).unwrap();
+        let portfolios = Portfolios::open(&journal.path).unwrap();
+        portfolios.create("default", 10_000.0).unwrap();
+        let publish: Publish = Arc::new(|_| {});
+        let analyze: Analyze = Arc::new(move |s, _, held, _| {
+            let v = make(&s, held);
+            Box::pin(async move { Ok(v) })
+        });
+        let prices: Prices = Arc::new(|_| Box::pin(async { HashMap::new() }));
+        let universe: UniverseFn = Arc::new(|| Box::pin(async { Ok(vec![]) }));
+        (d, AutoTrader::new(journal, portfolios, publish, analyze, broker, prices, universe, Limits::from_env_defaults(), Arc::new(now)))
+    }
+
+    fn buy(qty: i64) -> Result_ {
+        buy_with(qty, 10_000.0)
+    }
+
+    fn buy_with(qty: i64, capital: f64) -> Result_ {
+        Arc::new(move |s, held| {
+            let mut v = analysis_result(s, "BUY", qty, 0.7);
+            v["capital"] = json!(capital);
+            v["held"] = json!(held);
+            v
+        })
+    }
+
+    fn sell() -> Result_ {
+        Arc::new(|s, held| analysis_result(s, "SELL", held as i64, 0.7))
+    }
+
+    fn rules(edit: impl FnOnce(&mut TradeParams)) -> TradeParams {
+        let mut p = TradeParams::code_defaults();
+        edit(&mut p);
+        p
+    }
+
+    fn signal_rows(p: &AutoTrader) -> Vec<Value> {
+        p.journal
+            .events(100)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.kind == signals::SIGNAL_EVENT)
+            .map(|e| serde_json::from_str(e.payload.as_deref().unwrap()).unwrap())
+            .collect()
+    }
+
+    impl Limits {
+        /// Today's code constants, without reading the env (tests).
+        fn from_env_defaults() -> Self {
+            TradeParams::code_defaults().limits()
+        }
+    }
+
+    #[tokio::test]
+    async fn hot_swapped_rules_apply_to_the_next_decision_and_survive_start() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), buy(5));
+        p.set_params(&rules(|r| r.min_confidence = 0.8));
+        let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["skip_rule"], "min_confidence", "{out:?}");
+        assert!(broker.orders.lock().is_empty());
+        // No restart: the next cycle uses the new value.
+        p.set_params(&rules(|r| r.min_confidence = 0.6));
+        let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["action"], "buy", "{out:?}");
+        assert_eq!(broker.orders.lock().len(), 1);
+        // start keeps the user's rules instead of re-reading the env.
+        p.set_params(&rules(|r| {
+            r.min_confidence = 0.9;
+            r.blocked_symbols = vec!["TSLA".into()];
+        }));
+        p.start(cfg("signals", &["AAPL"])).await.unwrap();
+        let st = p.status();
+        assert_eq!(st["limits"]["min_confidence"], 0.9);
+        assert_eq!(st["gates"]["blocked_symbols"], json!(["TSLA"]));
+        p.stop(false).await;
+    }
+
+    /// Each v5 entry gate blocks a BUY and never a SELL of held shares.
+    #[tokio::test]
+    async fn each_entry_gate_blocks_buys_and_never_sells() {
+        let cases: Vec<(&str, TradeParams)> = vec![
+            ("blocked_symbols", rules(|r| r.blocked_symbols = vec!["AAPL".into()])),
+            ("allowed_symbols", rules(|r| r.allowed_symbols = vec!["MSFT".into()])),
+            ("max_open_positions", rules(|r| r.max_open_positions = Some(1))),
+            ("entry_window", rules(|r| r.entry_start_minutes = 120)),
+            ("max_position_usd", rules(|r| r.max_position_usd = Some(50.0))),
+            ("max_symbol_pct", rules(|r| r.max_symbol_pct = 1.0)),
+        ];
+        for (rule, params) in cases {
+            // BUY AAPL while ZZZ (and, for the SELL, AAPL) is held by the autopilot.
+            let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+            broker.held.lock().insert("ZZZ".into(), 1.0);
+            // $5,000 of equity: 1% is $50, under one $100 share.
+            let (_d, p) = pilot_with(broker.clone(), buy_with(5, 5_000.0));
+            p.set_params(&params);
+            let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+            assert_eq!(out[0]["skip_rule"], rule, "{rule}: {out:?}");
+            assert!(broker.orders.lock().is_empty(), "{rule}");
+            let row = signal_rows(&p).pop().unwrap();
+            assert_eq!((row["skip_rule"].as_str(), row["placed"].as_bool()), (Some(rule), Some(false)), "{rule}");
+
+            broker.held.lock().insert("AAPL".into(), 3.0);
+            let (_d2, s) = pilot_with(broker.clone(), sell());
+            s.set_params(&params);
+            let out = s.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+            assert_eq!(out[0]["action"], "sell", "{rule}: a SELL is never blocked: {out:?}");
+            let o = broker.orders.lock().last().cloned().unwrap();
+            assert_eq!((o["side"].as_str(), o["qty"].as_str()), (Some("sell"), Some("3")), "{rule}: never resized");
+        }
+    }
+
+    #[tokio::test]
+    async fn gates_never_touch_the_pre_close_flatten() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::minutes(5)));
+        let (_d, p) = pilot_with(broker.clone(), buy(5));
+        p.set_params(&rules(|r| {
+            r.max_open_positions = Some(1);
+            r.blocked_symbols = vec!["AAPL".into()];
+            r.allowed_symbols = vec!["MSFT".into()];
+            r.entry_start_minutes = 120;
+            r.max_position_usd = Some(1.0);
+        }));
+        assert_eq!(p.maybe_flatten(&cfg("paper", &["AAPL"])).await, Some(0));
+        assert_eq!(*broker.flatten_calls.lock(), 1);
+    }
+
+    #[tokio::test]
+    async fn buy_clamps_apply_in_order_and_live_ceiling_is_last() {
+        // max_position_usd: 20 shares asked, $450 cap at $100 = 4.
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), buy(20));
+        p.set_params(&rules(|r| {
+            r.max_position_usd = Some(450.0);
+            r.max_symbol_pct = 100.0;
+        }));
+        let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["qty"], 4, "{out:?}");
+        assert_eq!(broker.orders.lock()[0]["qty"], "4");
+        // max_symbol_pct: 25% of $10,000 with 15 held at $100 leaves 10.
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        broker.held.lock().insert("AAPL".into(), 15.0);
+        let (_d, p) = pilot_with(broker.clone(), buy(20));
+        p.set_params(&TradeParams::code_defaults());
+        let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["qty"], 10, "{out:?}");
+
+        // Live: the ceiling ($500 = 5 shares) is applied after the user's looser $2,000 cap,
+        // so a user value above the ceiling still yields the ceiling quantity...
+        let mut b = FakeBroker::open(100.0, now() + Duration::hours(3));
+        b.mode = "live";
+        let broker = Arc::new(b);
+        let (_d, p) = pilot_with(broker.clone(), buy(20));
+        p.set_params(&rules(|r| {
+            r.max_position_usd = Some(2_000.0);
+            r.max_symbol_pct = 100.0;
+        }));
+        let out = p.run_cycle(&cfg("live", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["qty"], 5, "{out:?}");
+        // ... and a tighter user value wins.
+        let mut b = FakeBroker::open(100.0, now() + Duration::hours(3));
+        b.mode = "live";
+        let broker = Arc::new(b);
+        let (_d, p) = pilot_with(broker.clone(), buy(20));
+        p.set_params(&rules(|r| {
+            r.max_position_usd = Some(300.0);
+            r.max_symbol_pct = 100.0;
+        }));
+        let out = p.run_cycle(&cfg("live", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["qty"], 3, "{out:?}");
+        // One share above the ceiling is a live_limit skip.
+        let mut b = FakeBroker::open(900.0, now() + Duration::hours(3));
+        b.mode = "live";
+        let broker = Arc::new(b);
+        let (_d, p) = pilot_with(
+            broker.clone(),
+            Arc::new(|s, _| {
+                let mut v = analysis_result(s, "BUY", 2, 0.7);
+                v["current_price"] = json!(900.0);
+                v
+            }),
+        );
+        p.set_params(&rules(|r| r.max_symbol_pct = 100.0));
+        let out = p.run_cycle(&cfg("live", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["skip_rule"], "live_limit", "{out:?}");
+        assert!(broker.orders.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn every_call_is_journaled_as_an_autopilot_signal() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), buy(5));
+        p.run_cycle(&cfg("signals", &["AAPL"])).await.unwrap();
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        let rows = signal_rows(&p);
+        assert_eq!(rows.len(), 3);
+        // Newest first: cooldown skip, placed order, signals-only.
+        assert_eq!((rows[0]["skip_rule"].as_str(), rows[0]["placed"].as_bool()), (Some("cooldown"), Some(false)));
+        assert_eq!((rows[1]["placed"].as_bool(), rows[1]["order_id"].as_str(), rows[1]["mode"].as_str()), (Some(true), Some("order-1"), Some("paper")));
+        assert_eq!(rows[1]["signal_id"], "ap-o-order-1");
+        assert_eq!(rows[1]["quantity"], 5);
+        assert_eq!(rows[2]["skip_rule"], "signals_mode");
+        assert!(rows[2]["signal_id"].as_str().unwrap().starts_with("ap-s-"));
+        let payload: AutopilotSignalPayload = serde_json::from_value(rows[0].clone()).unwrap();
+        assert_eq!(payload.skip_rule, Some(SkipRule::Cooldown));
+        // Signal rows are not orders: the daily count is one.
+        assert_eq!(p.journal.count_events_today(ORDER_EVENT, now()).unwrap(), 1);
+        // A SELL with nothing held is not a signal.
+        let (_d, s) = pilot_with(broker.clone(), sell());
+        s.run_cycle(&cfg("paper", &["QQQ"])).await.unwrap();
+        assert!(signal_rows(&s).is_empty());
+    }
+
+    #[tokio::test]
+    async fn live_events_carry_the_journal_rows_signal_id() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let events = Arc::new(Mutex::new(vec![]));
+        let (_d, p) = pilot(broker.clone(), "BUY", events.clone());
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        let rows = signal_rows(&p);
+        let ev = events.lock().clone();
+        let of = |t: &str| ev.iter().filter(|e| e["type"] == t).cloned().collect::<Vec<_>>();
+        let decisions = of("decision");
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0]["data"]["signal_id"], rows[1]["signal_id"]);
+        assert_eq!(decisions[1]["data"]["signal_id"], rows[0]["signal_id"]);
+        assert_eq!(of("order_submitted")[0]["data"]["signal_id"], rows[1]["signal_id"]);
+        let skipped = of("order_skipped");
+        assert_eq!(skipped[0]["data"]["signal_id"], rows[0]["signal_id"]);
+        assert_eq!(skipped[0]["data"]["skip_rule"], "cooldown");
+        // The decision comes before its order event.
+        let pos = |t: &str| ev.iter().position(|e| e["type"] == t).unwrap();
+        assert!(pos("decision") < pos("order_submitted"));
+    }
+
+    #[tokio::test]
+    async fn record_fills_and_failed_orders_are_journaled_as_c_reads_them() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), buy(5));
+        p.run_cycle(&cfg("record", &["AAPL"])).await.unwrap();
+        let row = signal_rows(&p).remove(0);
+        assert_eq!((row["placed"].as_bool(), row["order_id"].is_null(), row["mode"].as_str()), (Some(true), true, Some("record")));
+        // A portfolio that does not exist: the fill fails, a failed signal (no rule, a reason).
+        let (_d2, p) = pilot_with(broker.clone(), buy(5));
+        let out = p.act(buy(5)("MSFT", 0.0), &RunConfig { portfolio: "nope".into(), ..cfg("record", &["MSFT"]) }).await;
+        assert_eq!(out["action"], "failed", "{out:?}");
+        let row = signal_rows(&p).remove(0);
+        assert_eq!((row["placed"].as_bool(), row["skip_rule"].is_null()), (Some(false), true));
+        assert!(row["skip_reason"].as_str().unwrap().starts_with("order failed"));
     }
 }

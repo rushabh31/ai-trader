@@ -130,9 +130,9 @@ impl UserRuntime {
     /// v5 4.7: apply the user's new trading rules in place (no eviction; a running autopilot
     /// keeps running). Called by the desk on `AuthEvent::TradeParamsChanged`.
     ///
-    /// Frozen signature (v5 Phase 0). Phase 0 contract: forwards to `AutoTrader::set_params`
-    /// and `UserData::set_analysis_params` (both stubs); workstream B adds, for the owner, the
-    /// news bot's settings.
+    /// Frozen signature (v5 Phase 0). The owner's news bot runs as a separate process
+    /// (`adt newsbot run`), which picks up the owner's news-bot rules itself by watching the
+    /// stored rules' version (`newsbot`), so nothing is forwarded to it from here.
     pub fn apply_params(&self, params: &crate::params::TradeParams) {
         self.pilot.set_params(params);
         self.data.set_analysis_params(params.analysis());
@@ -245,6 +245,15 @@ impl Tenants {
             Arc::new(Utc::now),
         );
         let _ = cell.set(Arc::downgrade(&pilot));
+        // v5 4.1: the user's trading rules (server defaults when none are stored), so rules
+        // saved before a restart or an eviction apply to the rebuilt runtime too.
+        match crate::params::load_effective(&self.auth.db, rec.id) {
+            Ok(params) => {
+                pilot.set_params(&params);
+                data.set_analysis_params(params.analysis());
+            }
+            Err(e) => tracing::warn!("user {}: trading rules unavailable, using the server defaults: {e:#}", rec.id),
+        }
         // Start the cursors at the newest rows so old rows are not replayed as live.
         let last_event = journal.events(1)?.first().map(|e| e.id).unwrap_or(0);
         let last_decision = journal.decisions(1)?.first().map(|d| d.id).unwrap_or(0);
@@ -447,6 +456,34 @@ mod tests {
         auth.db.connect().unwrap().execute("UPDATE users SET status = 'disabled' WHERE id = ?1", [a.user.id]).unwrap();
         assert!(t.get(&a.user).is_err());
         assert!(t.get_by_id(4242).is_err());
+    }
+
+    #[tokio::test]
+    async fn runtimes_load_the_users_rules_and_apply_changes_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), None);
+        let t = Tenants::with_options(auth.clone(), vault, fake_factory(Arc::new(AtomicUsize::new(0))), TenantOptions::in_dir(dir.path()));
+        let a = add_user(&auth, "alice", Role::Trader);
+        let b = add_user(&auth, "bobby", Role::Trader);
+        let changes: crate::params::Overrides = serde_json::from_value(json!({"min_confidence": 0.8, "blocked_symbols": ["TSLA"]})).unwrap();
+        crate::params::save(&auth.db, a.user.id, &changes, None, 0).unwrap();
+        let ra = t.get(&a.user).unwrap();
+        assert_eq!(ra.pilot.status()["limits"]["min_confidence"], 0.8);
+        assert_eq!(ra.pilot.gates().blocked_symbols, vec!["TSLA"]);
+        let rb = t.get(&b.user).unwrap();
+        assert_eq!(rb.pilot.gates().blocked_symbols, Vec::<String>::new(), "another user's rules are their own");
+        // A change applies in place: same runtime, autopilot still running.
+        let run = RunConfig { symbols: vec!["AAPL".into()], interval_seconds: 600, mode: "signals".into(), portfolio: "default".into() };
+        ra.pilot.start(run).await.unwrap();
+        let next: crate::params::Overrides = serde_json::from_value(json!({"min_confidence": 0.6})).unwrap();
+        crate::params::save(&auth.db, a.user.id, &next, None, 1).unwrap();
+        ra.apply_params(&crate::params::load_effective(&auth.db, a.user.id).unwrap());
+        assert!(ra.pilot.running());
+        assert!(Arc::ptr_eq(&ra, &t.get(&a.user).unwrap()));
+        assert_eq!(ra.pilot.status()["limits"]["min_confidence"], 0.6);
+        assert_eq!(ra.pilot.gates().blocked_symbols, vec!["TSLA"]);
+        t.shutdown().await;
     }
 
     #[test]

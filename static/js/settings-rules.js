@@ -429,7 +429,7 @@
       if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Server default: ${words(k, def)}`);
       if (k in live && live[k] !== null && live[k] !== undefined) {
         const v = d[k];
-        if (v === null || (Number.isFinite(+v) && +live[k] < +v)) bits.push(`live ceiling ${words(k, live[k])} applies to real-money orders`);
+        if (typeof v !== 'symbol' && (v === null || (Number.isFinite(+v) && +live[k] < +v))) bits.push(`live ceiling ${words(k, live[k])} applies to real-money orders`);
       }
       if (hint) hint.textContent = bits.join(' · ');
       const out = node.querySelector(`[data-out="${CSS.escape(k)}"]`);

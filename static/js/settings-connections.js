@@ -522,7 +522,8 @@
       const host = S.root.querySelector(`[data-key="${CSS.escape(key)}"] .cx-form-host`);
       host.appendChild(form);
       S.open = { key, node: form, inline: true };
-      form.querySelector('input').focus();
+      form.scrollIntoView({ block: 'nearest' });
+      form.querySelector('input').focus({ preventScroll: true });
     } else {
       const sh = UI.sheet({ title: c && sourceOf(c) === 'vault' ? `Replace ${s.label} key` : `Connect ${s.label}`, body: form, onClose: () => { clearSecrets(form); if (S.open && S.open.node === form) S.open = null; } });
       S.open = { key, node: form, inline: false, sheet: sh };

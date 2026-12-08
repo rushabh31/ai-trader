@@ -46,3 +46,4 @@ body[data-page=welcome] .notice{display:block}
 @media (min-width:768px){
   .wl-narrow{margin-top:8vh}
 }
+.wl-code code{background:none;padding:0;font:inherit}

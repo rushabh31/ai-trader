@@ -77,7 +77,7 @@
   // One glyph per actor; colour (set by the a-* class) says who is acting.
   const GLYPH = {
     newsbot: 'M4 5h13v14H6a2 2 0 0 1-2-2z M17 9h3v8a2 2 0 0 1-2 2 M8 9h5 M8 13h5',
-    autopilot: 'M7 4v4 M7 16v4 M5 8h4v8H5z M17 3v3 M17 13v5 M15 6h4v7h-4z',
+    autopilot: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z M15.5 8.5l-2 5-5 2 2-5z',
     desk: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21q0-7 8-7t8 7',
     claude: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 3v6 M12 15v6 M3 12h6 M15 12h6',
     other: 'M4 12h12 M12 6l6 6-6 6 M20 5v14',

@@ -12,9 +12,10 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 use crate::config::{env_f64, secret};
+use crate::params::{AnalysisParams, ExitMethod, SizingMethod};
 use crate::technicals::{self, Bar, StrategySignal};
 use crate::util::{f, opt_num, pyround, trunc};
-use crate::{dividends, jev, market_feed, news_sources, timeutil};
+use crate::{dividends, jev, market_feed, news_sources, sizing, timeutil};
 
 pub const SENTIMENT_ARTICLES: usize = 10;
 
@@ -38,8 +39,13 @@ pub fn timeframe() -> String {
 
 /// Sentiment from an aggregate score (pure part of the sentiment strategy).
 pub fn sentiment_from_score(agg: &jev::Aggregate) -> StrategySignal {
+    sentiment_from_score_with(agg, &AnalysisParams::from_env())
+}
+
+/// `sentiment_from_score` with the user's `sentiment_threshold` (v5 4.2).
+pub fn sentiment_from_score_with(agg: &jev::Aggregate, params: &AnalysisParams) -> StrategySignal {
     let score = agg.score;
-    let threshold = env_f64("SENTIMENT_THRESHOLD", 0.3);
+    let threshold = params.sentiment_threshold;
     let signal = if score >= threshold {
         "BUY"
     } else if score <= -threshold {
@@ -60,7 +66,13 @@ pub fn sentiment_from_score(agg: &jev::Aggregate) -> StrategySignal {
     .with("headlines", json!(n))
 }
 
+#[allow(dead_code)] // the env-threshold entry point, kept for callers outside the analysis
 pub async fn sentiment_signal(symbol: &str) -> StrategySignal {
+    sentiment_signal_with(symbol, &AnalysisParams::from_env()).await
+}
+
+/// `sentiment_signal` with the user's sentiment threshold.
+pub async fn sentiment_signal_with(symbol: &str, params: &AnalysisParams) -> StrategySignal {
     if !jev::is_configured() {
         return StrategySignal::hold("Sentiment: Jev not configured (TYPESAFE_API_KEY)");
     }
@@ -69,7 +81,7 @@ pub async fn sentiment_signal(symbol: &str) -> StrategySignal {
         return StrategySignal::hold("Sentiment: no recent headlines").with("score", json!(0.0));
     }
     match jev::analyze_news(symbol, &articles, None, SENTIMENT_ARTICLES).await {
-        Ok(agg) => sentiment_from_score(&agg),
+        Ok(agg) => sentiment_from_score_with(&agg, params),
         Err(e) => {
             tracing::warn!("Sentiment failed for {symbol}: {e}");
             StrategySignal::hold(format!("Sentiment unavailable: {e}"))
@@ -123,44 +135,82 @@ pub fn fuse(signals: &[(&str, &StrategySignal)]) -> Fused {
 }
 
 pub fn position_size(signal: &str, confidence: f64, price: f64, capital: f64, vol: Option<f64>, bar_seconds: i64, held: f64) -> i64 {
+    position_size_with(signal, confidence, price, capital, vol, bar_seconds, held, None, &AnalysisParams::from_env())
+}
+
+/// The BUY quantity by the user's `sizing_method` (v5 4.2). SELL is the held quantity
+/// (long only), HOLD is 0. `stop` is the stop from the exit rules (`risk_based` needs it).
+///
+/// - `confidence` (today's rule): 2% to 10% of capital by confidence, scaled down by
+///   volatility, within `min_position_pct`..`max_position_pct`. Unchanged, so it stays
+///   bit-for-bit today's numbers.
+/// - `fixed_usd`: `floor(fixed_usd / price)`.
+/// - `pct_equity`: `max_position_pct` of capital.
+/// - `risk_based`: `floor(capital x risk_per_trade_pct / (price - stop))`.
+///
+/// The last three are also capped at `max_position_pct` of capital.
+#[allow(clippy::too_many_arguments)]
+pub fn position_size_with(
+    signal: &str,
+    confidence: f64,
+    price: f64,
+    capital: f64,
+    vol: Option<f64>,
+    bar_seconds: i64,
+    held: f64,
+    stop: Option<f64>,
+    params: &AnalysisParams,
+) -> i64 {
     if signal == "HOLD" || price <= 0.0 {
         return 0;
     }
     if signal == "SELL" {
         return if held > 0.0 { held as i64 } else { 0 };
     }
-    let min_pct = env_f64("MIN_POSITION_PERCENTAGE", 0.02);
-    let max_pct = env_f64("MAX_POSITION_PERCENTAGE", 0.10);
-    let base = if confidence >= 0.7 {
-        max_pct
-    } else if confidence >= 0.5 {
-        (min_pct + max_pct) / 2.0
-    } else {
-        min_pct
-    };
-    let vol_factor = match vol {
-        Some(v) if v != 0.0 => {
-            let bars_per_year =
-                if bar_seconds < 86400 { 252 * (23400 / bar_seconds.max(1)).max(1) } else { 252 } as f64;
-            (1.0 / (1.0 + v * bars_per_year.sqrt())).max(0.5)
+    let cap = || sizing::qty_pct_equity(capital, params.max_position_pct, price);
+    match params.sizing_method {
+        SizingMethod::Confidence => {
+            let min_pct = params.min_position_pct / 100.0;
+            let max_pct = params.max_position_pct / 100.0;
+            let base = if confidence >= 0.7 {
+                max_pct
+            } else if confidence >= 0.5 {
+                (min_pct + max_pct) / 2.0
+            } else {
+                min_pct
+            };
+            let vol_factor = match vol {
+                Some(v) if v != 0.0 => {
+                    let bars_per_year =
+                        if bar_seconds < 86400 { 252 * (23400 / bar_seconds.max(1)).max(1) } else { 252 } as f64;
+                    (1.0 / (1.0 + v * bars_per_year.sqrt())).max(0.5)
+                }
+                _ => 1.0,
+            };
+            let value = capital * base * confidence * vol_factor;
+            let mut qty = (value / price) as i64;
+            if qty == 0 && value >= price * 0.5 {
+                qty = 1;
+            }
+            qty
         }
-        _ => 1.0,
-    };
-    let value = capital * base * confidence * vol_factor;
-    let mut qty = (value / price) as i64;
-    if qty == 0 && value >= price * 0.5 {
-        qty = 1;
+        SizingMethod::FixedUsd => sizing::qty_fixed_usd(params.fixed_usd, price).min(cap()),
+        SizingMethod::PctEquity => cap(),
+        SizingMethod::RiskBased => sizing::qty_risk_based(capital, params.risk_per_trade_pct, price, stop).min(cap()),
     }
-    qty
 }
 
 pub fn risk_parameters(signal: &str, qty: i64, price: f64, atr: Option<f64>, capital: f64) -> Value {
-    let (stop_dist, target_dist, method) = match atr {
-        Some(a) if a > 0.0 => (2.0 * a, 3.0 * a, "ATR"),
-        _ => {
-            let d = price * env_f64("STOP_LOSS_PCT", 3.0) / 100.0;
-            (d, d * 1.5, "STOP_LOSS_PCT")
-        }
+    risk_parameters_with(signal, qty, price, atr, capital, &AnalysisParams::from_env())
+}
+
+/// Stop and target by the user's `exit_method` (v5 4.2): `atr` puts them `atr_stop_mult`
+/// and `atr_target_mult` ATRs from the price, falling back to the percentages when ATR is
+/// missing; `percent` uses `stop_loss_pct` and `take_profit_pct`.
+pub fn risk_parameters_with(signal: &str, qty: i64, price: f64, atr: Option<f64>, capital: f64, params: &AnalysisParams) -> Value {
+    let (stop_dist, target_dist, method) = match (params.exit_method, atr) {
+        (ExitMethod::Atr, Some(a)) if a > 0.0 => (params.atr_stop_mult * a, params.atr_target_mult * a, "ATR"),
+        _ => (price * params.stop_loss_pct / 100.0, price * params.take_profit_pct / 100.0, "STOP_LOSS_PCT"),
     };
     let (stop, target) =
         if signal == "SELL" { (price + stop_dist, price - target_dist) } else { (price - stop_dist, price + target_dist) };
@@ -181,6 +231,7 @@ pub fn default_capital() -> f64 {
 }
 
 /// Fuse precomputed strategy signals into the analysis result (pure).
+#[allow(clippy::too_many_arguments)]
 pub fn combine(
     symbol: &str,
     bars_tf: &str,
@@ -193,14 +244,39 @@ pub fn combine(
     held: f64,
     capital_source: &str,
 ) -> Value {
+    combine_with(symbol, bars_tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &AnalysisParams::from_env())
+}
+
+/// `combine` with the user's sizing and exit rules.
+#[allow(clippy::too_many_arguments)]
+pub fn combine_with(
+    symbol: &str,
+    bars_tf: &str,
+    technical: StrategySignal,
+    ind: technicals::Indicators,
+    sentiment: StrategySignal,
+    dividend: StrategySignal,
+    price: Option<f64>,
+    capital: f64,
+    held: f64,
+    capital_source: &str,
+    params: &AnalysisParams,
+) -> Value {
     let fused = fuse(&[("technical", &technical), ("sentiment", &sentiment), ("dividend", &dividend)]);
     let bar_seconds = market_feed::timeframe(bars_tf).map(|t| t.1).unwrap_or(900);
+    // The stop does not depend on the quantity; risk-based sizing needs it first.
+    let stop = match price {
+        Some(p) if p > 0.0 => risk_parameters_with(&fused.signal, 0, p, ind.atr, capital, params).get("stop_loss").and_then(f),
+        _ => None,
+    };
     let qty = match price {
-        Some(p) if p > 0.0 => position_size(&fused.signal, fused.confidence, p, capital, ind.volatility, bar_seconds, held),
+        Some(p) if p > 0.0 => {
+            position_size_with(&fused.signal, fused.confidence, p, capital, ind.volatility, bar_seconds, held, stop, params)
+        }
         _ => 0,
     };
     let risk = match price {
-        Some(p) if p > 0.0 => risk_parameters(&fused.signal, qty, p, ind.atr, capital),
+        Some(p) if p > 0.0 => risk_parameters_with(&fused.signal, qty, p, ind.atr, capital, params),
         _ => json!({}),
     };
     let mut reason = fused.primary_reason.clone();
@@ -236,25 +312,16 @@ pub fn combine(
 /// `analyze_with(.., &AnalysisParams::from_env(), None)`.
 ///
 /// Frozen signature (v5 Phase 0): `clients::UserData::analyze` (workstream A) calls it.
-/// Phase 0 contract stub: runs `analyze` unchanged (the params and a supplied sentiment are
-/// not applied yet); workstream B implements the `*_with` functions behind it.
-#[allow(dead_code)] // called by workstream A's UserData::analyze
 pub async fn analyze_with(
     symbol: &str,
     capital: Option<f64>,
     held: f64,
     capital_source: &str,
-    params: &crate::params::AnalysisParams,
+    params: &AnalysisParams,
     sentiment: Option<StrategySignal>,
 ) -> Result<Value> {
-    let _ = (params, sentiment);
-    analyze(symbol, capital, held, capital_source).await
-}
-
-/// Run the three strategies on a symbol (network) and combine them.
-pub async fn analyze(symbol: &str, capital: Option<f64>, held: f64, capital_source: &str) -> Result<Value> {
     let symbol = symbol.to_uppercase();
-    let tf = timeframe();
+    let tf = if market_feed::timeframe(&params.timeframe).is_some() { params.timeframe.clone() } else { "15Min".to_string() };
     let bars: Vec<Bar> = market_feed::get_bars(&symbol, &tf, 300).await?.bars;
     let (technical, ind) = technicals::technical_signal(&bars);
     let mut price = ind.current_price;
@@ -262,9 +329,17 @@ pub async fn analyze(symbol: &str, capital: Option<f64>, held: f64, capital_sour
         price = market_feed::get_quotes(&[symbol.clone()]).await.get(&symbol).and_then(|q| q.get("last")).and_then(f);
     }
     // Sentiment and dividend data are independent: fetch them concurrently.
-    let (sentiment, dividend) = tokio::join!(sentiment_signal(&symbol), dividends::dividend_signal(&symbol, price));
+    let (sentiment, dividend) = match sentiment {
+        Some(s) => (s, dividends::dividend_signal(&symbol, price).await),
+        None => tokio::join!(sentiment_signal_with(&symbol, params), dividends::dividend_signal(&symbol, price)),
+    };
     let capital = capital.unwrap_or_else(default_capital);
-    Ok(combine(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source))
+    Ok(combine_with(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, params))
+}
+
+/// Run the three strategies on a symbol (network) and combine them.
+pub async fn analyze(symbol: &str, capital: Option<f64>, held: f64, capital_source: &str) -> Result<Value> {
+    analyze_with(symbol, capital, held, capital_source, &AnalysisParams::from_env(), None).await
 }
 
 #[cfg(test)]
@@ -316,6 +391,76 @@ mod tests {
         assert_eq!(out["quantity"], 0);
         assert!(out["reason"].as_str().unwrap().ends_with("long only: nothing held to sell"));
         let _ = t;
+    }
+
+    fn params() -> AnalysisParams {
+        crate::params::TradeParams::code_defaults().analysis()
+    }
+
+    #[test]
+    fn each_sizing_method_sizes_a_buy() {
+        let base = params();
+        // confidence (today's rule) with the default params equals the legacy numbers.
+        assert_eq!(position_size_with("BUY", 0.75, 100.0, 10000.0, Some(0.01), 900, 0.0, None, &base), PY_SIZE_A);
+        assert_eq!(position_size_with("BUY", 0.55, 50.0, 5000.0, None, 900, 0.0, None, &base), PY_SIZE_B);
+        // A wider range sizes bigger: 0.75 conf -> 15% x 0.75 of 10,000 = 1,125 -> 11 at $100.
+        let wide = AnalysisParams { min_position_pct: 3.0, max_position_pct: 15.0, ..base.clone() };
+        assert_eq!(position_size_with("BUY", 0.75, 100.0, 10000.0, None, 900, 0.0, None, &wide), 11);
+        // fixed_usd: floor(500 / 120) = 4.
+        let fixed = AnalysisParams { sizing_method: SizingMethod::FixedUsd, fixed_usd: 500.0, ..base.clone() };
+        assert_eq!(position_size_with("BUY", 0.3, 120.0, 10000.0, None, 900, 0.0, None, &fixed), 4);
+        // ... capped by max_position_pct: 10% of 2,000 = 200 -> 1 share at $120.
+        assert_eq!(position_size_with("BUY", 0.3, 120.0, 2000.0, None, 900, 0.0, None, &fixed), 1);
+        // pct_equity: 10% of 10,000 at $100 = 10.
+        let pct = AnalysisParams { sizing_method: SizingMethod::PctEquity, ..base.clone() };
+        assert_eq!(position_size_with("BUY", 0.9, 100.0, 10000.0, Some(0.5), 900, 0.0, None, &pct), 10);
+        // risk_based: 0.5% of 10,000 = $50 over a $5 stop distance = 10, under the 10-share cap.
+        let risk = AnalysisParams { sizing_method: SizingMethod::RiskBased, risk_per_trade_pct: 0.5, ..base.clone() };
+        assert_eq!(position_size_with("BUY", 0.6, 100.0, 10000.0, None, 900, 0.0, Some(95.0), &risk), 10);
+        assert_eq!(position_size_with("BUY", 0.6, 100.0, 10000.0, None, 900, 0.0, Some(99.0), &risk), 10, "capped at max_position_pct");
+        let risk_small = AnalysisParams { risk_per_trade_pct: 0.25, ..risk.clone() };
+        assert_eq!(position_size_with("BUY", 0.6, 100.0, 10000.0, None, 900, 0.0, Some(95.0), &risk_small), 5);
+        assert_eq!(position_size_with("BUY", 0.6, 100.0, 10000.0, None, 900, 0.0, None, &risk), 0, "no stop, no size");
+        // Long only, every method: SELL is what is held, HOLD is nothing.
+        for p in [&base, &fixed, &pct, &risk] {
+            assert_eq!(position_size_with("SELL", 0.9, 100.0, 10000.0, None, 900, 7.0, None, p), 7);
+            assert_eq!(position_size_with("SELL", 0.9, 100.0, 10000.0, None, 900, 0.0, None, p), 0);
+            assert_eq!(position_size_with("HOLD", 0.9, 100.0, 10000.0, None, 900, 7.0, None, p), 0);
+        }
+    }
+
+    #[test]
+    fn exit_methods_and_threshold_follow_the_params() {
+        let base = params();
+        // atr with other multiples: 1.5 / 3.0 x ATR 2 = stop 97, target 106.
+        let atr = AnalysisParams { atr_stop_mult: 1.5, atr_target_mult: 3.0, ..base.clone() };
+        let r = risk_parameters_with("BUY", 10, 100.0, Some(2.0), 10000.0, &atr);
+        assert_eq!((r["stop_loss"].as_f64(), r["take_profit"].as_f64(), r["risk_reward_ratio"].as_f64()), (Some(97.0), Some(106.0), Some(2.0)));
+        assert_eq!(r["method"], "ATR");
+        // percent ignores ATR.
+        let pct = AnalysisParams { exit_method: ExitMethod::Percent, stop_loss_pct: 2.0, take_profit_pct: 5.0, ..base.clone() };
+        let r = risk_parameters_with("BUY", 10, 100.0, Some(2.0), 10000.0, &pct);
+        assert_eq!((r["stop_loss"].as_f64(), r["take_profit"].as_f64(), r["total_risk"].as_f64()), (Some(98.0), Some(105.0), Some(20.0)));
+        // atr without ATR falls back to the percentages.
+        let r = risk_parameters_with("BUY", 0, 100.0, None, 10000.0, &AnalysisParams { take_profit_pct: 6.0, ..base.clone() });
+        assert_eq!((r["stop_loss"].as_f64(), r["take_profit"].as_f64()), (Some(97.0), Some(106.0)));
+        // The defaults reproduce the legacy function.
+        assert_eq!(risk_parameters_with("BUY", 4, 100.0, Some(1.5), 10000.0, &base), risk_parameters("BUY", 4, 100.0, Some(1.5), 10000.0));
+        // Sentiment threshold.
+        let agg = jev::Aggregate { category: "x".into(), score: 0.2, rationale: String::new(), evidence_weight: 1.0, articles: vec![], provider: "test".into() };
+        assert_eq!(sentiment_from_score_with(&agg, &base).signal, "HOLD");
+        assert_eq!(sentiment_from_score_with(&agg, &AnalysisParams { sentiment_threshold: 0.15, ..base.clone() }).signal, "BUY");
+    }
+
+    #[test]
+    fn combine_with_sizes_risk_based_from_the_stop() {
+        let (_, ind) = technicals::technical_signal(&crate::technicals::tests::series(80));
+        let p = AnalysisParams { sizing_method: SizingMethod::RiskBased, exit_method: ExitMethod::Percent, stop_loss_pct: 2.0, risk_per_trade_pct: 0.5, ..params() };
+        let out = combine_with("X", "15Min", sig("BUY", 0.8), ind, sig("HOLD", 0.0), sig("HOLD", 0.0), Some(100.0), 10000.0, 0.0, "test", &p);
+        // $50 at risk over a $2 stop = 25 shares, capped at 10% of 10,000 = 10.
+        assert_eq!(out["quantity"], 10);
+        assert_eq!(out["risk_parameters"]["stop_loss"], 98.0);
+        assert_eq!(out["risk_parameters"]["total_risk"], 20.0);
     }
 
     const PY_SIZE_A: i64 = 4;

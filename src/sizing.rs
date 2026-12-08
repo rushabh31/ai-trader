@@ -112,9 +112,79 @@ pub fn size_trade(
     })
 }
 
+// --- v5 sizing methods and caps (docs/design/v5.md 4.2) -------------------------------------
+//
+// Pure helpers behind `analysis::position_size_with` (the methods) and `AutoTrader::act`
+// (the caps). Quantities are whole shares, never negative. Long only: these size BUYs.
+
+/// Whole shares `usd` buys at `price` (0 when either is not positive).
+pub fn shares_for_usd(usd: f64, price: f64) -> i64 {
+    if !(usd > 0.0 && price > 0.0) || !usd.is_finite() || !price.is_finite() {
+        return 0;
+    }
+    (usd / price).floor() as i64
+}
+
+/// Method `fixed_usd`: `floor(fixed_usd / price)`.
+pub fn qty_fixed_usd(fixed_usd: f64, price: f64) -> i64 {
+    shares_for_usd(fixed_usd, price)
+}
+
+/// Method `pct_equity`: `pct` percent (0..100) of equity.
+pub fn qty_pct_equity(equity: f64, pct: f64, price: f64) -> i64 {
+    shares_for_usd(equity * pct / 100.0, price)
+}
+
+/// Method `risk_based`: `floor(equity x risk_pct / (price - stop))`, so a stop-out loses about
+/// `risk_pct` percent of equity. 0 without a stop below the price.
+pub fn qty_risk_based(equity: f64, risk_pct: f64, price: f64, stop: Option<f64>) -> i64 {
+    match stop {
+        Some(s) if s.is_finite() && s > 0.0 && s < price => shares_for_usd(equity * risk_pct / 100.0, price - s),
+        _ => 0,
+    }
+}
+
+/// `max_position_usd`: at most `floor(max_usd / price)` shares (None = no cap).
+pub fn cap_usd(qty: i64, price: f64, max_usd: Option<f64>) -> i64 {
+    match max_usd {
+        Some(m) => qty.min(shares_for_usd(m, price)).max(0),
+        None => qty.max(0),
+    }
+}
+
+/// `max_symbol_pct`: the shares already held plus the order stay within `pct` percent of
+/// equity. Unknown equity (not positive) leaves `qty` unchanged.
+pub fn cap_symbol_pct(qty: i64, price: f64, equity: f64, held: f64, pct: f64) -> i64 {
+    if !(equity > 0.0) || !equity.is_finite() {
+        return qty.max(0);
+    }
+    let room = equity * pct / 100.0 - held.max(0.0) * price;
+    qty.min(shares_for_usd(room, price)).max(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v5_methods_and_caps() {
+        assert_eq!(qty_fixed_usd(500.0, 120.0), 4);
+        assert_eq!(qty_fixed_usd(500.0, 0.0), 0);
+        assert_eq!(qty_pct_equity(10_000.0, 10.0, 100.0), 10);
+        assert_eq!(qty_pct_equity(10_000.0, 2.5, 30.0), 8);
+        // 0.5% of 10,000 = $50 risked over a $2 stop distance = 25 shares.
+        assert_eq!(qty_risk_based(10_000.0, 0.5, 100.0, Some(98.0)), 25);
+        assert_eq!(qty_risk_based(10_000.0, 0.5, 100.0, Some(100.0)), 0, "stop at the price");
+        assert_eq!(qty_risk_based(10_000.0, 0.5, 100.0, Some(101.0)), 0, "stop above the price");
+        assert_eq!(qty_risk_based(10_000.0, 0.5, 100.0, None), 0);
+        assert_eq!(cap_usd(10, 100.0, Some(450.0)), 4);
+        assert_eq!(cap_usd(10, 100.0, Some(50.0)), 0);
+        assert_eq!(cap_usd(10, 100.0, None), 10);
+        // 25% of 10,000 = 2,500; 15 held at $100 leaves room for 10.
+        assert_eq!(cap_symbol_pct(30, 100.0, 10_000.0, 15.0, 25.0), 10);
+        assert_eq!(cap_symbol_pct(30, 100.0, 10_000.0, 30.0, 25.0), 0);
+        assert_eq!(cap_symbol_pct(3, 100.0, 0.0, 30.0, 25.0), 3, "unknown equity leaves the quantity");
+    }
 
     #[test]
     fn buy_and_sell() {

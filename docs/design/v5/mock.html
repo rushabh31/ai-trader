@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Home · Deskpilot (v5 mockup)</title>
+<!-- Mockup only. Inline style and script are used so this file opens from disk; shipped pages must not (CSP). Data is invented. -->
+<style>
+:root{--bg:#090B10;--panel:#12161D;--panel2:#181D26;--panel3:#1F2531;--ink:255,255,255;--line:rgba(var(--ink),.075);--line2:rgba(var(--ink),.13);
+--text:#ECEFF4;--text2:#D5DBE3;--sub:#A7B0BD;--dim:#7F8998;--strong:#fff;--accent:#9B87F5;--accent-ink:#120D22;--accent-soft:rgba(155,135,245,.14);--accent-line:rgba(155,135,245,.4);
+--green:#3FB68B;--green-t:#62D2A4;--green-bg:rgba(63,182,139,.13);--red:#F06B6B;--red-t:#F79A9A;--red-bg:rgba(240,107,107,.12);--amber:#F5B544;--amber-t:#F7CB7A;--amber-bg:rgba(245,181,68,.12);
+--pop:#1B212B;--well:rgba(0,0,0,.3);--agent-news:#7CC4FF;--agent-technical:#5FD4D6;--agent-you:#B5A6FA;
+--buy:#3FB68B;--buy-ink:#04150F;--sell:#F06B6B;--sell-ink:#2A0707;--zone-win:rgba(63,182,139,.10);--zone-risk:rgba(240,107,107,.10);--tag-surface:var(--pop);
+--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--r-card:16px;--r-ctl:12px;--tap:44px;--bar-h:56px;--top-h:48px;
+--font:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+html[data-theme=light]{--bg:#F5F6F8;--panel:#fff;--panel2:#F9FAFB;--panel3:#F2F4F7;--ink:16,24,40;--text:#101828;--text2:#344054;--sub:#475467;--dim:#667085;--strong:#101828;
+--accent:#5B45E0;--accent-ink:#fff;--accent-soft:rgba(91,69,224,.08);--accent-line:rgba(91,69,224,.38);--green:#17A672;--green-t:#0B7A53;--green-bg:rgba(23,166,114,.11);--red:#E5484D;--red-t:#C62A2F;--red-bg:rgba(229,72,77,.09);
+--amber:#DB8E00;--amber-t:#8F5D06;--amber-bg:rgba(219,142,0,.12);--pop:#fff;--well:#F3F4F7;--agent-news:#1570C9;--agent-technical:#0E8A8C;--agent-you:#5B45E0;
+--buy:#0B7A53;--buy-ink:#fff;--sell:#C62A2F;--sell-ink:#fff}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--text);font:400 16px/1.45 var(--font);-webkit-font-smoothing:antialiased;padding-bottom:calc(var(--bar-h) + env(safe-area-inset-bottom))}
+h1,h2,h3,p{margin:0}h1{font-size:20px;font-weight:650}h2{font-size:16px;font-weight:650}h3{font-size:14px;font-weight:650}
+.num{font-variant-numeric:tabular-nums}.sub{color:var(--sub);font-size:14px}.xs{font-size:12px;color:var(--sub)}.up{color:var(--green-t)}.dn{color:var(--red-t)}
+a{color:inherit;text-decoration:none}button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+/* bars */
+.top{position:sticky;top:0;z-index:20;height:var(--top-h);display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--bg);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:-.01em}.brand i{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#2a1f6b,#5B45E0);display:grid;place-items:center}
+.brand i svg{width:16px;height:16px;stroke:#fff;fill:none;stroke-width:2}
+.top nav{display:none;gap:2px;margin-left:var(--s4)}.top nav a{padding:8px 12px;border-radius:10px;color:var(--sub);font-size:14px;font-weight:550}.top nav a[aria-current]{background:var(--accent-soft);color:var(--text)}
+.top .cmd{display:none}.grow{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--panel3);color:var(--text2);white-space:nowrap}
+.pill.demo{background:var(--accent-soft);color:var(--accent)}.pill.ok{background:var(--green-bg);color:var(--green-t)}.pill.warn{background:var(--amber-bg);color:var(--amber-t)}.pill.bad{background:var(--red-bg);color:var(--red-t)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;height:calc(var(--bar-h) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line2)}
+.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:550;color:var(--dim);min-height:var(--tap)}
+.tabs a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tabs a[aria-current]{color:var(--accent)}
+main{padding:var(--s4);max-width:1360px;margin:0 auto;display:none}body[data-v=home] #v-home,body[data-v=chart] #v-chart,body[data-v=signal] #v-chart,body[data-v=agents] #v-agents,body[data-v=orders] #v-orders,body[data-v=settings] #v-settings,body[data-v=rules] #v-rules,body[data-v=welcome] #v-welcome,body[data-v=login] #v-login{display:block}
+body[data-v=welcome] .tabs,body[data-v=login] .tabs,body[data-v=login] .top,body[data-v=welcome] .top nav{display:none}
+/* components */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-card);padding:var(--s4)}.card+.card{margin-top:var(--s3)}
+.grid{display:grid;gap:var(--s3)}.row{display:flex;align-items:center;gap:var(--s3)}.between{justify-content:space-between}
+.stat b{display:block;font-size:28px;font-weight:650;letter-spacing:-.02em}.stat small{color:var(--sub);font-size:12px}
+.btn{min-height:var(--tap);padding:0 16px;border-radius:var(--r-ctl);border:1px solid var(--line2);background:var(--panel2);font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.go{background:var(--accent);border-color:transparent;color:var(--accent-ink)}.btn.buy{background:var(--buy);border-color:transparent;color:var(--buy-ink)}.btn.sell{background:var(--sell);border-color:transparent;color:var(--sell-ink)}.btn.ghost{background:transparent}.btn.wide{width:100%}
+.list>*{display:flex;align-items:center;gap:var(--s3);min-height:56px;padding:8px 0;border-top:1px solid var(--line)}.list>*:first-child{border-top:0}
+.seg{display:inline-flex;background:var(--well);border-radius:12px;padding:3px}.seg button{min-width:44px;min-height:38px;border:0;background:none;border-radius:9px;font-size:14px;font-weight:600;color:var(--sub);padding:0 12px}.seg button[aria-pressed=true]{background:var(--panel3);color:var(--text)}
+@media(pointer:coarse){.seg button{min-height:44px}}
+.field{display:block;font-size:14px;font-weight:550}.field input,.field select{display:block;width:100%;height:48px;margin-top:6px;padding:0 12px;border-radius:var(--r-ctl);border:1px solid var(--line2);background:var(--well);color:var(--text);font:inherit}
+.field small{display:block;margin-top:4px;color:var(--sub);font-size:12px;font-weight:400}
+input[type=range]{accent-color:var(--accent);padding:0!important;border:0!important;background:none!important}
+.notice{border-radius:12px;padding:12px;background:var(--amber-bg);color:var(--amber-t);font-size:14px}
+/* signal tag: the same element on Home, Agents, the feed and the chart */
+.tag{--c:var(--buy);--i:var(--buy-ink);position:relative;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:7px;background:var(--c);color:var(--i);font-size:12px;font-weight:700;line-height:1;white-space:nowrap}
+.tag.s{--c:var(--sell);--i:var(--sell-ink)}
+.tag::after{content:"";position:absolute;left:50%;margin-left:-5px;border:5px solid transparent}
+.tag.b::after{top:-9px;border-bottom-color:var(--c)}.tag.s::after{bottom:-9px;border-top-color:var(--c)}
+.tag.sig{height:20px;background:var(--tag-surface);color:var(--c);border:1.5px dashed var(--c);font-weight:650}
+.tag.sig.b::after{top:-10px}.tag.sig.s::after{bottom:-10px}
+.tag em{font-style:normal;width:12px;height:12px;border-radius:50%;background:var(--who,var(--agent-technical));border:1.5px solid var(--panel);flex:none}
+.who-ap{--who:var(--agent-technical)}.who-nb{--who:var(--agent-news)}.who-you{--who:var(--agent-you)}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);font-size:12px;font-weight:600;color:var(--text2);background:var(--panel)}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--who)}.chip[aria-pressed=false]{opacity:.5}
+/* chart */
+.chartwrap{position:relative;height:max(320px,calc(100dvh - 400px));border-radius:12px;background:var(--panel2);border:1px solid var(--line);overflow:hidden}
+.chartwrap svg{position:absolute;inset:0;width:100%;height:100%}
+.ov{position:absolute;inset:0;pointer-events:none}.ov .hit{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;display:grid;place-items:center;background:none;border:0;padding:0;pointer-events:auto}
+.ov .hit[aria-selected=true] .tag{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
+.pnl{position:absolute;transform:translate(-50%,-50%);padding:3px 8px;border-radius:999px;background:var(--pop);border:1px solid var(--buy);color:var(--green-t);font-size:12px;font-weight:700;white-space:nowrap}
+.pnl.loss{border-color:var(--sell);color:var(--red-t)}.pnl.open{border-style:dashed}
+.axis{position:absolute;right:6px;transform:translateY(-50%);font-size:12px;font-weight:600;padding:2px 6px;border-radius:6px;background:var(--pop);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:var(--s3) 0}.keys{display:flex;flex-wrap:wrap;gap:4px 2px}.filters{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:2px}.filters .chip{flex:none}.key{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);margin-right:6px}
+.stick{position:fixed;left:0;right:0;bottom:calc(var(--bar-h) + env(safe-area-inset-bottom));z-index:25;display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);padding:var(--s2) var(--s4);background:var(--bg);border-top:1px solid var(--line)}
+.detail .bar{height:8px;border-radius:4px;background:var(--well);position:relative;margin:6px 0 2px}.detail .bar i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent)}.detail .bar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text)}
+.sheet{display:none}body[data-v=signal] .sheet{display:block;position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--pop);border-radius:20px 20px 0 0;border:1px solid var(--line2);padding:var(--s4);padding-bottom:calc(var(--s4) + env(safe-area-inset-bottom));box-shadow:0 -20px 60px rgba(0,0,0,.5)}
+body[data-v=signal] .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:35}.sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line2);margin:0 auto var(--s3)}
+.side{display:none}
+.steps{display:flex;gap:6px;margin:var(--s4) 0}.steps i{flex:1;height:4px;border-radius:2px;background:var(--line2)}.steps i.on{background:var(--accent)}
+.opt{display:block;width:100%;text-align:left;border:1px solid var(--line2);border-radius:var(--r-card);background:var(--panel);padding:var(--s4)}.opt[aria-checked=true]{border-color:var(--accent);background:var(--accent-soft)}.opt+.opt{margin-top:var(--s2)}
+.carousel{display:flex;gap:var(--s3);overflow-x:auto;scroll-snap-type:x mandatory;margin:0 calc(var(--s4)*-1);padding:0 var(--s4)}.carousel>*{flex:0 0 78%;scroll-snap-align:start;margin:0!important}
+.narrow{max-width:440px;margin:8vh auto 0}
+@media(min-width:768px){body{padding-bottom:0}.tabs{display:none}.top{height:60px;padding:0 var(--s6)}.top nav{display:flex}.top .cmd{display:flex;align-items:center;height:38px;width:280px;padding:0 12px;border-radius:12px;border:1px solid var(--line2);color:var(--dim);font-size:14px;margin-left:auto}
+main{padding:var(--s6)}.cols{display:grid;grid-template-columns:repeat(12,1fr);gap:var(--s4)}.cols>.card{margin:0}.c8{grid-column:span 8}.c4{grid-column:span 4}.c6{grid-column:span 6}.c12{grid-column:span 12}
+.stick{display:none}.side{display:block}.chartwrap{height:520px}.carousel{overflow:visible;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr)}.carousel>*{flex:none}
+body[data-v=signal] .sheet,body[data-v=signal] .scrim{display:none}.two{display:grid;grid-template-columns:240px 1fr;gap:var(--s6)}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}.m-only{display:none!important}}
+@media(max-width:767px){.d-only{display:none!important}.formgrid{display:grid;gap:var(--s4)}.seg button,.chip,.brand,a.xs{min-height:var(--tap)}#v-chart{padding-bottom:84px}a.xs,.brand{display:inline-flex;align-items:center;min-width:var(--tap)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body data-v="home">
+<header class="top">
+  <a class="brand" href="#home"><i><svg viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/></svg></i>Deskpilot</a>
+  <nav aria-label="Main"><a href="#home">Home</a><a href="#chart">Chart</a><a href="#agents">Agents</a><a href="#orders">Orders</a><a href="#settings">Settings</a></nav>
+  <span class="cmd">Symbol or command &nbsp;/</span><span class="grow m-only"></span>
+  <span class="pill demo">Paper</span><span class="pill ok"><span class="dot"></span><span class="d-only">Streaming</span></span>
+</header>
+
+<!-- HOME -->
+<main id="v-home"><div class="cols">
+  <section class="card c8"><div class="row between"><h2>Account</h2><span class="pill">Alpaca · Paper</span></div>
+    <div class="row" style="margin-top:12px;gap:32px;flex-wrap:wrap"><div class="stat"><small>Equity</small><b class="num">$25,418.20</b></div>
+    <div class="stat"><small>Today</small><b class="num up">▲ +$182.40 <span class="sub up">+0.72%</span></b></div><div class="stat d-only"><small>Buying power</small><b class="num">$48,102</b></div></div></section>
+  <section class="card c4"><div class="row between"><h2>Agents</h2><a class="xs" href="#agents">All</a></div><div class="list">
+    <div><span class="dot"></span><div class="grow"><b>Autopilot</b> <span class="pill ok">Paper</span><div class="xs">Next check in 4:32 · 2 of 5 trades today</div></div><button class="btn">Stop</button></div>
+    <div><span class="dot" style="background:var(--dim)"></span><div class="grow"><b>News bot</b> <span class="pill">Signals only</span><div class="xs">3 signals today</div></div><button class="btn">Start</button></div></div>
+    <a class="xs" href="#rules" style="display:block;margin-top:8px">Rules: ≥ 50% confidence · 5 trades a day · 2–10% per trade ›</a></section>
+  <section class="card c4"><div class="row between"><h2>Latest signals</h2></div><div class="list">
+    <a href="#signal"><span class="tag b who-ap"><em></em>B 12</span><div class="grow"><b>NVDA</b> <span class="xs">Autopilot · 10:42</span><div class="xs">Placed · filled at 119.99</div></div><span class="num up">+$14.52</span></a>
+    <a href="#chart"><span class="tag sig s who-nb"><em></em>S 81%</span><div class="grow"><b>TSLA</b> <span class="xs">News bot · 10:31</span><div class="xs">Not placed · nothing held to sell</div></div></a>
+    <a href="#chart"><span class="tag sig b who-ap"><em></em>B 40%</span><div class="grow"><b>AMD</b> <span class="xs">Autopilot · 10:27</span><div class="xs">Not placed · under your 50% minimum</div></div></a></div></section>
+  <section class="card c4"><div class="row between"><h2>Positions</h2><a class="xs" href="#orders">All</a></div><div class="list">
+    <div><div class="grow"><b>NVDA</b> <span class="xs">12 @ 119.99 · Autopilot</span></div><span class="num up">▲ +$9.84</span></div>
+    <div><div class="grow"><b>AAPL</b> <span class="xs">8 @ 226.10 · You</span></div><span class="num dn">▼ −$3.20</span></div></div></section>
+  <section class="card c4"><div class="row between"><h2>Watchlist</h2><button class="btn ghost">+ Add</button></div><div class="list">
+    <a href="#chart"><b class="grow">SPY</b><span class="num">580.34</span><span class="pill ok num">+1.59%</span></a><a href="#chart"><b class="grow">NVDA</b><span class="num">121.23</span><span class="pill ok num">+0.68%</span></a><a href="#chart"><b class="grow">TSLA</b><span class="num">252.01</span><span class="pill bad num">−0.38%</span></a></div></section>
+</div></main>
+
+<!-- CHART -->
+<main id="v-chart"><div class="cols">
+  <section class="c8" style="min-width:0">
+    <div class="row between"><div><h1>NVDA <span class="num">121.23</span> <span class="sub up num">▲ +0.82 (+0.68%)</span></h1></div><button class="btn ghost m-only" aria-label="Indicators">Indicators</button></div>
+    <div class="row between" style="margin-top:10px;flex-wrap:wrap;gap:8px"><div class="seg" role="group" aria-label="Timeframe"><button>1m</button><button aria-pressed="true">5m</button><button>15m</button><button>1h</button><button>1D</button></div>
+      <div class="row d-only"><span class="chip">SMA20</span><span class="chip">EMA9</span><span class="chip">VWAP</span></div></div>
+    <div class="legend" aria-label="Legend"><div class="keys"><span class="key"><span class="tag b">B</span> Buy</span><span class="key"><span class="tag s">S</span> Sell</span><span class="key"><span class="tag b">B</span> placed</span><span class="key"><span class="tag sig b">B</span> signal only</span></div>
+      <div class="filters"><button class="chip who-ap" aria-pressed="true"><i></i>Autopilot</button><button class="chip who-nb" aria-pressed="true"><i></i>News bot</button><button class="chip who-you" aria-pressed="true"><i></i>You</button><button class="chip" aria-pressed="true">Signals</button><button class="chip" aria-pressed="true">Trades</button></div></div>
+    <div class="chartwrap" id="cw"><svg id="cs" preserveAspectRatio="none"></svg><div class="ov" id="ov"></div></div>
+    <p class="xs" style="margin-top:8px">Tap a tag for details. Solid tags placed an order; dashed tags were signals only.</p>
+  </section>
+  <aside class="c4 side">
+    <div class="card detail"><div class="row between"><h2>Autopilot · BUY 12 NVDA</h2><span class="pill ok">Placed · filled</span></div><p class="sub num">10:42 ET · filled at 119.99</p>
+      <p class="xs" style="margin-top:12px">Confidence 72% · your minimum 50%</p><div class="bar"><i style="width:72%"></i><u style="left:50%"></u></div>
+      <div class="list" style="margin-top:8px"><div><div class="grow"><b>Technical</b> <span class="pill ok">BUY 62%</span><div class="xs">RSI 44 low, MACD above signal</div></div></div>
+      <div><div class="grow"><b>Sentiment</b> <span class="pill ok">BUY 55%</span><div class="xs">claude-haiku-5-5 · +0.41 on 6 headlines</div></div></div>
+      <div><div class="grow"><b>Risk</b><div class="xs num">Stop 118.59 (−1.2%) · Target 122.79 (+2.3%) · R:R 2.0 · risk $16.80</div></div></div>
+      <div><div class="grow"><b>Trade</b><div class="xs num">Open · ▲ +$9.84 (+0.7%)</div></div></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn">Show in activity</button><button class="btn">Open ticket</button></div></div>
+    <div class="card"><h2>Order ticket</h2><div class="row" style="margin-top:12px"><button class="btn buy grow">Buy</button><button class="btn sell grow">Sell</button></div></div>
+  </aside>
+</div>
+<div class="stick"><button class="btn buy">Buy</button><button class="btn sell">Sell</button></div>
+<div class="scrim"></div>
+<div class="sheet detail" role="dialog" aria-label="Signal details"><div class="grab"></div><div class="row between"><h2>Autopilot · BUY 12 NVDA</h2><span class="pill ok">Placed · filled</span></div><p class="sub num">10:42 ET · filled at 119.99</p>
+  <p class="xs" style="margin-top:12px">Confidence 72% · your minimum 50%</p><div class="bar"><i style="width:72%"></i><u style="left:50%"></u></div>
+  <div class="list" style="margin-top:8px"><div><div class="grow"><b>Technical</b> <span class="pill ok">BUY 62%</span><div class="xs">RSI 44 low, MACD above signal</div></div></div>
+  <div><div class="grow"><b>Sentiment</b> <span class="pill ok">BUY 55%</span><div class="xs">claude-haiku-5-5 · +0.41 on 6 headlines</div></div></div>
+  <div><div class="grow"><b>Risk</b><div class="xs num">Stop 118.59 (−1.2%) · Target 122.79 (+2.3%) · R:R 2.0</div></div></div>
+  <div><div class="grow"><b>Trade</b><div class="xs num">Open · ▲ +$9.84 (+0.7%)</div></div></div></div>
+  <div class="row" style="margin-top:12px"><button class="btn grow">Show in activity</button><button class="btn grow">Open ticket</button></div></div>
+</main>
+
+<!-- AGENTS -->
+<main id="v-agents"><div class="row between"><h1>Agents</h1><div class="seg"><button aria-pressed="true">1D</button><button>3D</button><button>5D</button><button>10D</button></div></div>
+  <div class="carousel" style="margin-top:16px">
+    <div class="card"><div class="row between"><h2>All agents</h2><span class="pill">3 trades</span></div><div class="stat" style="margin-top:8px"><small>Booked today</small><b class="num up">▲ +$31.20</b></div><p class="xs">Open ▲ +$6.64 · win rate 67%</p></div>
+    <div class="card"><div class="row between"><h2>Autopilot</h2><span class="pill ok">Paper</span></div><div class="stat" style="margin-top:8px"><small>Booked today</small><b class="num up">▲ +$14.52</b></div><p class="xs">2 of 5 trades · next check 4:32</p></div>
+    <div class="card"><div class="row between"><h2>News bot</h2><span class="pill">Signals only</span></div><div class="stat" style="margin-top:8px"><small>Booked today</small><b class="num">$0.00</b></div><p class="xs">3 signals · thresholds are calibrated for Jev</p></div>
+    <div class="card"><div class="row between"><h2>You</h2><span class="pill">Manual</span></div><div class="stat" style="margin-top:8px"><small>Booked today</small><b class="num up">▲ +$16.68</b></div><p class="xs">1 closed trade</p></div></div>
+  <div class="cols" style="margin-top:12px"><section class="card c4"><h2>Autopilot</h2><div class="grid" style="margin-top:12px"><label class="field">Mode<select><option>Paper: Alpaca paper orders</option><option>Signals only</option></select></label>
+    <label class="field">Symbols<input value="AUTO"><small>AUTO = today's in-play stocks</small></label><a class="xs" href="#rules">≥ 50% confidence · 5 trades a day · Edit rules ›</a><button class="btn wide">Stop autopilot</button></div></section>
+  <section class="card c8"><div class="row between"><h2>Live activity</h2><div class="seg d-only"><button aria-pressed="true">All</button><button>Orders</button></div></div><div class="list">
+    <a href="#signal"><span class="tag b who-ap"><em></em>B 12</span><div class="grow"><b>NVDA</b> <span class="xs">Autopilot · 10:42</span><div class="xs">Paper BUY 12 @ 119.99 · 72% confidence</div></div></a>
+    <a href="#chart"><span class="tag s who-you"><em></em>S 5</span><div class="grow"><b>NVDA</b> <span class="xs">You · 10:20</span><div class="xs">Sold 5 @ 121.08 · booked ▲ +$16.68</div></div></a>
+    <a href="#chart"><span class="tag sig b who-ap"><em></em>B 40%</span><div class="grow"><b>AMD</b> <span class="xs">Autopilot · 10:27</span><div class="xs">Not placed · confidence 40% is under your 50% minimum</div></div></a></div></section></div></main>
+
+<!-- ORDERS -->
+<main id="v-orders"><div class="row between"><h1>Orders</h1><span class="pill">Alpaca · Paper</span></div>
+  <div class="seg" style="margin:16px 0"><button aria-pressed="true">Positions</button><button>Open orders</button><button>History</button></div>
+  <div class="cols"><section class="card c6"><div class="row between"><div><h2>NVDA <span class="xs">12 shares · Autopilot</span></h2><p class="xs num">Entry 119.99 · now 121.23</p></div><b class="num up">▲ +$9.84</b></div>
+    <p class="xs num" style="margin-top:8px">Stop 118.59 → Target 122.79</p><div class="row" style="margin-top:12px"><a class="btn grow" href="#chart">Chart</a><button class="btn sell grow">Close position</button></div></section>
+  <section class="card c6"><div class="row between"><div><h2>AAPL <span class="xs">8 shares · You</span></h2><p class="xs num">Entry 226.10 · now 225.70</p></div><b class="num dn">▼ −$3.20</b></div>
+    <p class="xs" style="margin-top:8px">No stop or target</p><div class="row" style="margin-top:12px"><a class="btn grow" href="#chart">Chart</a><button class="btn sell grow">Close position</button></div></section></div></main>
+
+<!-- SETTINGS: CONNECTIONS -->
+<main id="v-settings"><h1>Settings</h1><div class="two" style="margin-top:16px">
+  <nav class="card d-only" aria-label="Settings sections"><div class="list"><a href="#settings"><b>Connections</b></a><a href="#rules">Trading rules</a><a>Live trading</a><a>Security</a><a>Activity</a></div></nav>
+  <div><h2>Trading accounts</h2>
+    <div class="card" style="margin-top:8px"><div class="row between"><div><b>Alpaca · Paper</b> <span class="pill ok">Orders go here</span><div class="xs">····ABCD · checked 2 min ago</div></div><button class="btn">Manage</button></div></div>
+    <div class="card"><div class="row between"><div><b>Alpaca · Live</b><div class="xs">Real money. Off on this server.</div></div><button class="btn">Connect</button></div></div>
+    <h2 style="margin-top:24px">AI models</h2><p class="xs">A model judges headlines for sentiment. Technical signals work without one.</p>
+    <div class="card" style="margin-top:8px"><div class="row between"><div><b>Anthropic (Claude)</b> <span class="pill ok">Judging · 1st</span><div class="xs">····9f3K · checked today</div></div><button class="btn">Manage</button></div>
+      <label class="field" style="margin-top:12px">Model<select><option>claude-haiku-5-5: fastest, lowest cost</option><option>claude-sonnet-5-5</option><option>claude-opus-5-5</option></select></label></div>
+    <div class="card"><div class="row between"><div><b>Typesafe (Jev)</b> <span class="pill">Fallback · 2nd</span><div class="xs">From the server environment</div></div><button class="btn">Use first</button></div></div>
+    <div class="card"><div class="row between"><div><b>OpenAI-compatible</b><div class="xs">OpenAI, OpenRouter, Groq and others</div></div><button class="btn">Connect</button></div></div>
+    <div class="card"><div class="row between"><div><b>Judging order</b><div class="xs">1. Claude Haiku 5.5 → 2. Jev. The next one is used when a call fails.</div></div><button class="btn">Test</button></div></div>
+    <h2 style="margin-top:24px">News</h2>
+    <div class="card" style="margin-top:8px"><div class="row between"><div><b>Alpaca news</b><div class="xs">Uses your Alpaca keys</div></div><span class="pill ok">On</span></div></div>
+    <div class="card"><div class="row between"><div><b>NewsAPI</b><div class="xs">Extra headlines</div></div><button class="btn">Connect</button></div></div></div></div></main>
+
+<!-- SETTINGS: TRADING RULES -->
+<main id="v-rules"><div class="row between"><h1>Trading rules</h1><a class="xs" href="#settings">‹ Settings</a></div>
+  <div class="card" style="margin-top:16px"><p>The autopilot buys when confidence is at least <b>65%</b>, up to <b>3 times a day</b>, risking <b>0.25%</b> of equity per trade, and closes everything <b>10 minutes</b> before the bell.</p></div>
+  <div class="seg" style="margin:16px 0" role="radiogroup" aria-label="Preset"><button aria-pressed="true">Conservative</button><button>Balanced</button><button>Aggressive</button></div>
+  <div class="cols"><section class="card c6"><h2>When to trade</h2><div class="formgrid" style="margin-top:12px">
+    <label class="field">Minimum confidence <b class="num">65%</b><input type="range" min="20" max="95" value="65"><small>Server default 50%</small></label>
+    <label class="field">Most trades per day<input inputmode="numeric" value="3"><small>Server default 5 · live ceiling 3 applies</small></label>
+    <label class="field">Wait between trades in one stock (minutes)<input inputmode="numeric" value="60"><small>Server default 30</small></label>
+    <label class="field">Most open positions<input inputmode="numeric" value="3"><small>Default: no limit</small></label></div></section>
+  <section class="card c6"><h2>How much</h2><div class="formgrid" style="margin-top:12px">
+    <label class="field">Position size<select><option>Risk-based: a fixed % of equity at risk</option><option>By confidence (2–10% of equity)</option><option>Fixed dollars</option><option>% of equity</option></select></label>
+    <label class="field">Risk per trade (% of equity)<input inputmode="decimal" value="0.25"><small>About $63 on today's equity</small></label>
+    <label class="field">Most dollars in one position<input inputmode="decimal" value="1000"><small>Live ceiling $500 applies to real-money orders</small></label></div></section>
+  <section class="card c6"><h2>When to get out</h2><div class="formgrid" style="margin-top:12px">
+    <label class="field">Stop and target<select><option>From volatility (ATR)</option><option>Fixed percent</option></select></label>
+    <label class="field">Stop distance (× ATR)<input inputmode="decimal" value="1.5"></label><label class="field">Target distance (× ATR)<input inputmode="decimal" value="3.0"><small>Risk : reward 2.0</small></label></div></section>
+  <section class="card c6"><h2>What to trade</h2><div class="formgrid" style="margin-top:12px"><label class="field">Only these symbols<input placeholder="Any"><small>Leave empty to allow any stock</small></label>
+    <label class="field">Never these<input value="GME, AMC"></label></div><p class="xs" style="margin-top:12px">Long only: short selling is not supported.</p></section></div>
+  <div class="card row between" style="position:sticky;bottom:calc(var(--bar-h) + 8px);margin-top:12px"><span class="sub">4 changes</span><span class="row"><button class="btn ghost">Discard</button><button class="btn go">Save rules</button></span></div></main>
+
+<!-- ONBOARDING -->
+<main id="v-welcome"><div class="narrow"><p class="xs">Step 3 of 4</p><div class="steps"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></div><h1>Set your risk</h1><p class="sub" style="margin:8px 0 16px">Pick a starting point. You can fine-tune every number later in Settings → Trading rules.</p>
+  <button class="opt" role="radio" aria-checked="false"><b>Conservative</b><div class="xs">65% confidence · 3 trades a day · 0.25% of equity at risk per trade</div></button>
+  <button class="opt" role="radio" aria-checked="true"><b>Balanced</b> <span class="pill demo">Recommended</span><div class="xs">50% confidence · 5 trades a day · 2–10% of equity per trade</div></button>
+  <button class="opt" role="radio" aria-checked="false"><b>Aggressive</b><div class="xs">45% confidence · 8 trades a day · 3–15% of equity per trade</div></button>
+  <div class="notice" style="margin:16px 0">Next, the autopilot starts in <b>signals only</b> mode: it shows what it would do and orders nothing.</div>
+  <button class="btn go wide">Continue</button><button class="btn ghost wide" style="margin-top:8px">Skip for now</button></div></main>
+
+<!-- LOGIN -->
+<main id="v-login"><div class="narrow card"><div class="brand" style="font-size:20px"><i><svg viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/></svg></i>Deskpilot</div><p class="sub" style="margin:8px 0 20px">AI agents trade your desk. Your limits decide.</p>
+  <div class="grid"><label class="field">Username<input autocomplete="username" value="owner"></label><label class="field">Password<input type="password" autocomplete="current-password" value="••••••••••••"></label><button class="btn go wide">Sign in</button></div></div></main>
+
+<nav class="tabs" aria-label="Main">
+  <a href="#home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/></svg>Home</a>
+  <a href="#chart"><svg viewBox="0 0 24 24"><path d="M6 4v16M6 8h0M12 6v12M18 3v18M4 9h4v6H4zM10 8h4v8h-4zM16 7h4v6h-4z"/></svg>Chart</a>
+  <a href="#agents"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-7"/></svg>Agents</a>
+  <a href="#orders"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg>Orders</a>
+  <a href="#settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Settings</a>
+</nav>
+<script>
+(function(){
+  var TAB={home:'home',chart:'chart',signal:'chart',agents:'agents',orders:'orders',settings:'settings',rules:'settings',welcome:'',login:''};
+  function route(){var v=(location.hash||'#home').slice(1);if(!(v in TAB))v='home';document.body.dataset.v=v;
+    if(new URLSearchParams(location.search).get('theme')==='light')document.documentElement.dataset.theme='light';
+    document.querySelectorAll('.tabs a,.top nav a').forEach(function(a){if(a.getAttribute('href')==='#'+TAB[v])a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    document.title=({home:'Home',chart:'NVDA 121.23',signal:'NVDA 121.23',agents:'Agents',orders:'Orders',settings:'Settings',rules:'Trading rules',welcome:'Welcome',login:'Sign in'})[v]+' · Deskpilot (v5 mockup)';
+    if(v==='chart'||v==='signal')requestAnimationFrame(draw);}
+  var N=64,bars=[],seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647;}
+  (function(){var p=118.6;for(var i=0;i<N;i++){var drift=i<18?-0.02:i<40?0.11:i<50?-0.09:0.07,o=p,c=o+drift+(rnd()-.5)*.55,h=Math.max(o,c)+rnd()*.3,l=Math.min(o,c)-rnd()*.3;bars.push({o:o,h:h,l:l,c:c});p=c;}})();
+  // invented events: i = bar index
+  var EV=[{i:3,side:'b',who:'ap',sig:true,text:'B 40%'},{i:14,side:'b',who:'you',text:'B 5',px:'o'},{i:30,side:'s',who:'you',text:'S 5',px:'c'},{i:36,side:'s',who:'nb',sig:true,text:'S 81%'},
+          {i:46,side:'s',who:'ap',sig:true,text:'S 58%'},{i:52,side:'b',who:'ap',text:'B 12',px:'c',sel:true}];
+  function draw(){var w=document.getElementById('cw'),svg=document.getElementById('cs'),ov=document.getElementById('ov');if(!w.clientWidth)return;
+    var W=w.clientWidth,H=w.clientHeight,padR=W<600?64:84,padT=40,padB=44,lo=1e9,hi=-1e9;bars.forEach(function(b){lo=Math.min(lo,b.l);hi=Math.max(hi,b.h);});lo-=1.6;hi=Math.max(hi+.6,bars[52].c+3.4);
+    var x=function(i){return 10+(i+.5)*(W-padR-10)/N},y=function(p){return padT+(hi-p)/(hi-lo)*(H-padT-padB)},bw=Math.max(2,(W-padR)/N*.6),s='',css=getComputedStyle(document.documentElement),g=css.getPropertyValue('--green'),r=css.getPropertyValue('--red');
+    for(var k=0;k<5;k++){var yy=padT+k*(H-padT-padB)/4;s+='<line x1="0" x2="'+(W-padR)+'" y1="'+yy+'" y2="'+yy+'" stroke="rgba(128,128,128,.12)"/><text x="'+(W-padR+8)+'" y="'+(yy+4)+'" font-size="12" fill="'+css.getPropertyValue('--dim')+'">'+(hi-k*(hi-lo)/4).toFixed(2)+'</text>';}
+    // open trade (bar 52): zones, stop and target segments from the entry bar to the right edge
+    var e=bars[52].c,stop=e-1.4,tgt=e+2.8,x0=x(52),x1=W-padR;
+    s+='<rect x="'+x0+'" y="'+y(tgt)+'" width="'+(x1-x0)+'" height="'+(y(e)-y(tgt))+'" fill="var(--zone-win)"/><rect x="'+x0+'" y="'+y(e)+'" width="'+(x1-x0)+'" height="'+(y(stop)-y(e))+'" fill="var(--zone-risk)"/>';
+    s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+y(tgt)+'" y2="'+y(tgt)+'" stroke="var(--buy)" stroke-dasharray="5 4" stroke-width="1.5"/><line x1="'+x0+'" x2="'+x1+'" y1="'+y(stop)+'" y2="'+y(stop)+'" stroke="var(--sell)" stroke-dasharray="5 4" stroke-width="1.5"/><line x1="'+x0+'" x2="'+x1+'" y1="'+y(e)+'" y2="'+y(e)+'" stroke="var(--dim)" stroke-width="1"/>';
+    bars.forEach(function(b,i){var c=b.c>=b.o?g:r;s+='<line x1="'+x(i)+'" x2="'+x(i)+'" y1="'+y(b.h)+'" y2="'+y(b.l)+'" stroke="'+c+'"/><rect x="'+(x(i)-bw/2)+'" y="'+y(Math.max(b.o,b.c))+'" width="'+bw+'" height="'+Math.max(1,Math.abs(y(b.o)-y(b.c)))+'" fill="'+c+'"/>';});
+    // closed trade connector: You bought at bar 14, sold at bar 30
+    var a=bars[14].o,z=bars[30].c;s+='<line x1="'+x(14)+'" y1="'+y(a)+'" x2="'+x(30)+'" y2="'+y(z)+'" stroke="var(--buy)" stroke-width="1.5"/><circle cx="'+x(14)+'" cy="'+y(a)+'" r="3.5" fill="var(--buy)"/><circle cx="'+x(30)+'" cy="'+y(z)+'" r="3.5" fill="var(--buy)"/>';
+    s+='<line x1="'+x(52)+'" y1="'+y(e)+'" x2="'+x(N-1)+'" y2="'+y(bars[N-1].c)+'" stroke="var(--buy)" stroke-width="1.5" stroke-dasharray="3 4"/><circle cx="'+x(52)+'" cy="'+y(e)+'" r="3.5" fill="var(--buy)"/>';
+    EV.forEach(function(ev){var b=bars[ev.i],yt=ev.side==='b'?y(b.l)+26:y(b.h)-26;s+='<line x1="'+x(ev.i)+'" x2="'+x(ev.i)+'" y1="'+(ev.side==='b'?y(b.l)+2:y(b.h)-2)+'" y2="'+yt+'" stroke="var(--'+(ev.side==='b'?'buy':'sell')+')" stroke-width="1" opacity=".7"/>';ev._x=x(ev.i);ev._y=yt;});
+    svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;
+    var narrow=W<600,h='';EV.forEach(function(ev){var t=narrow&&!ev.sel?ev.text.split(' ')[0]:ev.text;h+='<button class="hit" style="left:'+ev._x+'px;top:'+ev._y+'px" aria-selected="'+(!!ev.sel)+'" aria-label="'+(ev.sig?'Signal only':'Order placed')+', '+(ev.side==='b'?'buy':'sell')+'"><span class="tag '+ev.side+(ev.sig?' sig':'')+' who-'+ev.who+'"><em></em>'+t+'</span></button>';});
+    h+='<span class="pnl" style="left:'+(x(30)+ (narrow?0:58))+'px;top:'+(y(z)+(narrow?24:0))+'px">▲ +$16.68 · +1.4%</span><span class="pnl open" style="left:'+(x(N-1)-34)+'px;top:'+(y(bars[N-1].c)-18)+'px">open ▲ +$9.84</span>';
+    h+='<span class="axis up" style="top:'+y(tgt)+'px">Target '+tgt.toFixed(2)+'</span><span class="axis dn" style="top:'+y(stop)+'px">Stop '+stop.toFixed(2)+'</span><span class="axis" style="top:'+y(e)+'px">Entry '+e.toFixed(2)+'</span>';
+    ov.innerHTML=h;ov.querySelectorAll('.hit').forEach(function(b){b.addEventListener('click',function(){location.hash='#signal';});});}
+  document.querySelector('.scrim').addEventListener('click',function(){location.hash='#chart';});
+  addEventListener('hashchange',route);addEventListener('resize',function(){if(document.body.dataset.v==='chart'||document.body.dataset.v==='signal')draw();});route();
+})();
+</script>
+</body>
+</html>

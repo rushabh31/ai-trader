@@ -45,6 +45,9 @@
 }
 @media (min-width:768px){
   .home-setup{margin-bottom:var(--s4)}
+  /* The Agents card sets the first row's height: Account fills it, its figures centred, instead of leaving a gap. */
+  .home-account{align-self:stretch;display:flex;flex-direction:column}
+  .home-account .home-acct-link{flex:1;align-content:center}
   .home-acct-link .stat-value,.home-acct-link .stat:nth-child(2) .stat-value,.home-acct-bp .stat-value{font-size:var(--t-xl)!important}
 }
 .home-grid{align-items:start}

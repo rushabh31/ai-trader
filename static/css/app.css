@@ -238,7 +238,8 @@ body.sheet-open{overflow:hidden}
 .toasts{position:fixed;left:var(--s4);right:var(--s4);bottom:calc(var(--bar-h) + var(--safe-bottom) + var(--s3));z-index:70;display:flex;flex-direction:column;gap:var(--s2);pointer-events:none}
 .toast{pointer-events:auto;padding:var(--s3) var(--s4);border-radius:var(--r-ctl);background:var(--pop);color:var(--text);border:1px solid var(--line2);border-left-width:4px;box-shadow:0 12px 32px -12px rgba(0,0,0,.5);font-size:var(--t-sm)}
 .toast-ok{border-left-color:var(--green)}.toast-warn{border-left-color:var(--amber)}.toast-bad{border-left-color:var(--red)}
-.notice{padding:var(--s3);border-radius:var(--r-ctl);background:var(--panel3);color:var(--text);font-size:var(--t-sm)}
+/* display:block undoes ennead-base's flex row, which set a notice's paragraphs side by side. */
+.notice{display:block;padding:var(--s3);border-radius:var(--r-ctl);background:var(--panel3);color:var(--text);font-size:var(--t-sm)}
 .notice-info{background:var(--blue-bg);color:var(--blue-t)}
 .notice-warn{background:var(--amber-bg);color:var(--amber-t)}
 .notice-bad{background:var(--red-bg);color:var(--red-t)}

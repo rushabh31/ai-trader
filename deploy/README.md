@@ -1,8 +1,10 @@
-# Running AI Day Trader in Docker
+# Running Deskpilot in Docker
 
-This runs the multi-user desk (`adt desk`) in a container. Everyone signs in with their
-own account. Each user connects their own Alpaca, model and NewsAPI keys in
-**Settings → Connections**, and their journal lives in its own SQLite file.
+This runs the multi-user desk (`adt desk`) in a container. Deskpilot is the product; `adt`
+is its command, and the image also links it as `deskpilot`. Everyone signs in with their
+own account. Each user connects their own Alpaca, model (Typesafe, Anthropic or any
+OpenAI-compatible endpoint) and news keys in **Settings → Connections**, and their journal
+lives in its own SQLite file.
 
 What runs where:
 
@@ -103,7 +105,8 @@ docker compose run --rm admin user enable bob
 docker compose run --rm admin user sessions bob --revoke
 ```
 
-New users connect their own keys after they sign in, in **Settings → Connections**. Live
+New users connect their own keys after they sign in, in **Settings → Connections** (a short
+welcome flow walks them through it). Live
 trading needs three things: the server switch `ALPACA_LIVE_TRADING=true` in
 `deploy/adt.env` (off by default), a verified live Alpaca connection, and the user
 switching to live with their password and the typed confirmation `LIVE`.
@@ -121,6 +124,13 @@ non-empty `NAME` variable would win over `NAME_FILE`, so do not set the plain va
 | `alpaca_api_key`, `alpaca_secret_key` | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | The owner's Alpaca account. |
 | `typesafe_api_key` | `TYPESAFE_API_KEY` | The owner's model key for headline judgments. |
 | `news_api_key` | `NEWS_API_KEY` | The owner's NewsAPI key. |
+
+The owner's files are the *server environment* keys. The owner can also save keys in
+**Settings → Connections**; a key saved there wins and the file stays as the fallback
+(labelled "From the server environment"). Anthropic and OpenAI-compatible keys are easiest
+to add in Settings. To supply them as files instead, add `ANTHROPIC_API_KEY_FILE` or
+`OPENAI_API_KEY_FILE` and a matching secret in a compose override; the plain model names
+(`ADT_ANTHROPIC_MODEL`, `OPENAI_BASE_URL`, `ADT_OPENAI_MODEL`) go in `deploy/adt.env`.
 
 Compose bind-mounts these files with their host owner and mode. On Linux the container user
 (uid 10001) must be able to read them, so run `sudo chown 10001:10001 secrets/*` and
@@ -217,8 +227,12 @@ To list snapshots: `docker compose run --rm --entrypoint ls admin -l /backups`.
 
 - Generate it with `adt auth keygen`: 32 random bytes in base64.
 - In Docker the key is required: the desk listens on `0.0.0.0` in the container and
-  refuses to start without it. (A desk bound to 127.0.0.1 outside Docker runs without a
-  key, but refuses to save connections.)
+  refuses to start without it. The image sets `ADT_MASTER_KEY_AUTOGEN=false`, so a
+  container never writes a key file onto the data volume.
+- Outside Docker, a desk with no key configured creates `master.key` (mode 0600) next to
+  `auth.db` on first start and prints one warning. `adt db backup` does not copy it, so
+  keep your own copy. Set `ADT_MASTER_KEY_AUTOGEN=false` to turn this off; the desk then
+  shows the `adt auth keygen` command instead of letting anyone save keys.
 - Losing the key means every user must enter their keys again. Accounts and journals are
   not affected.
 - The key never appears in logs, backups or the image.

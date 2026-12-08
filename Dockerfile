@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# AI Day Trader (adt) container image. See deploy/README.md for running it.
+# Deskpilot container image (the command inside is `adt`, also linked as `deskpilot`). See deploy/README.md for running it.
 #
 #   docker build -t adt:local .
 #
@@ -39,14 +39,20 @@ RUN apt-get update \
  && install -d -o 10001 -g 10001 -m 0700 /data /backups
 
 COPY --from=build /out/adt /usr/local/bin/adt
+# Deskpilot is the product, `adt` its command. The link is a convenience only: hooks,
+# healthchecks and docs keep calling `adt`.
+RUN ln -s adt /usr/local/bin/deskpilot
 COPY --chmod=0755 deploy/backup-loop.sh /usr/local/bin/backup-loop.sh
 COPY static /app/static
 
 # ADT_ENV_FILE=/dev/null: the container never reads a .env; settings come from the
 # environment and secrets from /run/secrets via NAME_FILE.
+# ADT_MASTER_KEY_AUTOGEN=false: a container must get its master key from the
+# adt_master_key secret; it never writes one next to auth.db on the data volume.
 ENV ADT_PROJECT_ROOT=/app \
     ADT_ENV_FILE=/dev/null \
     TRADER_JOURNAL_PATH=/data/journal.db \
+    ADT_MASTER_KEY_AUTOGEN=false \
     DESK_HOST=0.0.0.0 \
     DESK_PORT=8000 \
     DESK_START_NEWSBOT=false \
@@ -64,6 +70,6 @@ STOPSIGNAL SIGTERM
 ENTRYPOINT []
 CMD ["adt", "desk"]
 
-LABEL org.opencontainers.image.title="adt" \
-      org.opencontainers.image.description="AI Day Trader desk (multi-user)" \
+LABEL org.opencontainers.image.title="Deskpilot" \
+      org.opencontainers.image.description="Deskpilot: AI agents trade your desk, your limits decide (multi-user; command: adt)" \
       org.opencontainers.image.licenses="MIT"

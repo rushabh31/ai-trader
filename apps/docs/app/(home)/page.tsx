@@ -1,27 +1,27 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { agentColors, Logo, type AgentName } from '@/components/brand';
-import { basePath, repo } from '@/lib/shared';
+import { appName, basePath, repo } from '@/lib/shared';
 
 export const metadata: Metadata = {
-  title: { absolute: 'AI Day Trader · Agents with limits in code' },
-  description: 'A Rust trading desk where a news bot and an autopilot read the news and the chart, limits in code decide, and paper trading is the default. Open source, MIT.',
+  title: { absolute: 'Deskpilot · AI agents trade your desk. Your limits decide.' },
+  description: 'Deskpilot is a Rust trading desk where a news bot and an autopilot read the news and the chart, your limits in code decide, and paper trading is the default. Open source, MIT.',
 };
 
 const steps = ['You set the limits', 'Read', 'Judge', 'Check', 'Trade'];
 
 const crew: [AgentName, string, string][] = [
-  ['newsbot', 'News bot', 'Streams Alpaca news. Jev scores each headline and rules in code decide whether a bracket order goes in.'],
-  ['autopilot', 'Autopilot', 'Combines technicals, news sentiment and dividends on a timer, then applies its caps before acting.'],
+  ['newsbot', 'News bot', 'Streams Alpaca news. A model judges each headline and rules in code decide whether a bracket order goes in.'],
+  ['autopilot', 'Autopilot', 'Combines technicals, news sentiment and dividends on a timer, then applies your trading rules before acting.'],
   ['claude', 'Claude Code', 'Analyzes and reviews through a playbook. An order guard checks every Robinhood order first.'],
   ['you', 'You', 'Watch it all live, pause or stop any agent, and place your own orders from the ticket.'],
 ];
 
 const pillars = [
-  ['Limits live in code', 'Size, daily caps, cooldowns, entry cutoffs and an end-of-day flatten are checked before an order is sent, not left to a model.'],
+  ['Limits live in code', 'You pick the rules (or a preset) in Settings. Size, daily caps, cooldowns, entry windows and an end-of-day flatten are checked in code before an order is sent, not left to a model.'],
   ['Paper by default', 'Out of the box nothing places an order. Real money needs the live host, an explicit flag and an opt-in per agent.'],
   ['Booked means realized', 'The agents page counts only closed trades. Open positions are shown apart and a simulation is labeled as not real.'],
-  ['One Rust binary', 'Agents, desk, journal and order guard are a single executable, adt, with a SQLite journal you can read.'],
+  ['Your keys, your models', 'Connect Alpaca, then Typesafe (Jev), Claude or any OpenAI-compatible model in Settings, with a fallback order. One Rust binary, adt, runs it all.'],
 ];
 
 function Shot({ name, alt }: { name: string; alt: string }) {
@@ -46,9 +46,9 @@ export default function HomePage() {
 
       <section className="mx-auto flex max-w-5xl flex-col items-center px-6 pb-10 pt-20 text-center">
         <Logo size={108} className="drop-shadow-[0_10px_30px_rgba(91,69,224,0.45)]" />
-        <h1 className="mt-6 text-5xl font-bold tracking-[-0.04em] sm:text-7xl">AI Day Trader</h1>
+        <h1 className="mt-6 text-5xl font-bold tracking-[-0.04em] sm:text-7xl">{appName}</h1>
         <p className="mt-5 text-2xl text-fd-muted-foreground sm:text-3xl">
-          Agents read the market. <span className="font-semibold text-fd-primary">Limits in code</span> decide.
+          AI agents trade your desk. <span className="font-semibold text-fd-primary">Your limits</span> decide.
         </p>
         <ol className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm">
           {steps.map((s, i) => (
@@ -116,7 +116,7 @@ cargo build --release
 ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false ./target/release/adt desk`}</code>
         </pre>
         <p className="mt-3 text-center text-sm text-fd-muted-foreground">
-          Then open <code>http://127.0.0.1:8000/desk</code>.
+          Then open <code>http://127.0.0.1:8000/</code>.
         </p>
       </section>
 

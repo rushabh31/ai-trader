@@ -3,8 +3,7 @@ title: "HTTP and websocket API"
 description: "The desk's endpoints, authentication and live stream."
 ---
 
-`adt desk` serves a JSON API and a websocket. The desk page (`static/desk.html`) and the agents
-page (`static/agents.html`) use it; you can use it from scripts too. All routes are served from the
+`adt desk` serves a JSON API and a websocket. The desk pages in `static/` use it; you can use it from scripts too. All routes are served from the
 same host and port (`DESK_HOST`, `DESK_PORT`; default http://127.0.0.1:8000).
 
 ## Pages and static files
@@ -12,9 +11,13 @@ same host and port (`DESK_HOST`, `DESK_PORT`; default http://127.0.0.1:8000).
 | Path | Serves |
 |---|---|
 | `/login` | Sign-in page (public). |
-| `/`, `/desk` | The trading desk. |
+| `/` | Home. `/desk` redirects here. |
+| `/chart`, `/chart/:symbol` | The chart with agent signals and the ticket (`/chart` opens the last symbol). |
 | `/agents` | The agents page (booked profit and agent output). |
-| `/account`, `/admin` | Your account and connections; user management (admins). |
+| `/orders` | Positions, open orders and history. |
+| `/settings` | Connections, trading rules, live trading, security, activity. `/account` redirects here. |
+| `/welcome` | The welcome flow for a new account. |
+| `/admin` | User management (admins). |
 | `/healthz` | `{"ok": true}`, public. |
 | `/static/...` | CSS, JavaScript and the bundled TradingView Lightweight Charts (Apache 2.0). |
 
@@ -42,8 +45,12 @@ Auth, account and admin routes:
 | `POST /api/auth/password` | `{current_password, new_password}`; rotates this session, signs out the others. |
 | `GET /api/auth/sessions`, `DELETE /api/auth/sessions/:id`, `POST /api/auth/sessions/revoke-others` | Your sessions. |
 | `GET /api/auth/audit` | Your own activity log. |
-| `GET /api/account/connections` | Provider cards, your connections (last 4 characters only), live status and limits. |
-| `PUT`, `DELETE /api/account/connections/:provider/:env`, `POST .../verify` | Save, remove or re-check one connection. |
+| `GET /api/account/connections` | Provider cards (with `kind`, suggested `models`, `help_url`), your connections (last 4 characters only, `source`: `vault`, `env` or `shared`), live status and limits, and your `selection`. |
+| `PUT`, `DELETE /api/account/connections/:provider/:env`, `POST .../verify` | Save, remove or re-check one connection. Providers: `alpaca` (`paper`, `live`), `model` (Typesafe), `anthropic`, `openai`, `newsapi`; env `default` for the last four. The owner may write too. |
+| `GET`, `PUT /api/account/selection` | Your judging order (1 to 3 `{provider, model}`; empty = automatic), `news_sources` (`alpaca_news`, `newsapi`) and `newsbot_allow_any_model`. 422 on a bad entry. |
+| `POST /api/account/selection/test` | `{"symbol"?}`. Judges one sample headline through each model in the order; per entry `ok`, `latency_ms`, `judgment` or `error`. |
+| `GET`, `PUT`, `DELETE /api/account/trade-params` | Your trading rules: effective `params`, your `overrides`, server `defaults`, `bounds`, `presets`, `effective_live`, `ceilings`, `version`. `PUT {"version","overrides","preset"}` (a field set to `null` returns to the default); 409 on a stale `version`, 422 with the field on a bad value. `DELETE` resets. |
+| `GET /api/account/onboarding`, `POST /api/account/onboarding/complete` | Welcome-flow state (`done`, `steps`, `master_key_configured`, `demo`); mark it done (204). |
 | `PUT /api/account/active` | `{"env": "paper"}`, or `{"env": "live", "confirm": "LIVE", "current_password"}`. |
 | `PUT /api/account/live-limits` | Lower your own live limits. |
 | `/api/admin/users`, `/api/admin/users/:id[/reset-password, /revoke-sessions]`, `/api/admin/audit` | Admins only. |
@@ -63,7 +70,7 @@ Auth, account and admin routes:
 | `GET /api/desk/portfolios/:name` | | One portfolio: cash, holdings with live prices, unrealized P&L, fills. |
 | `GET /api/desk/autopilot` | | Autopilot status: mode, symbols, interval, last cycle. |
 | `GET /api/desk/pnl` | `days` (default 1, clamped 0.01 to 90) | **Booked profit**: `total`, per-`agents` (`booked`, `trades`, `wins`, `losses`, `series`), `trades` list, `since`, `broker` status, `unmatched_sell_qty`, `unrealized` (`alpaca`, `portfolios`), `portfolio_fills`. |
-| `GET /api/desk/agents/:symbol` | `timeframe`, `limit` (default 400) | Candle bars plus agent `markers` for the charted period, `source`, `errors`. |
+| `GET /api/desk/agents/:symbol` | `timeframe`, `limit` (default 400) | Candle bars plus agent `markers` (legacy) for the charted period, `source`, `errors`, and the chart overlay data: `signals` (one per decision or order: `agent`, `side`, `status`, `placed`, `skip_reason`, `skip_rule`, `confidence`, `qty`, `price`, `fill_price`, `stop`, `target`, `reasons`, ...), `trades` (entry and exit paired, `pnl`, `pnl_pct`, exit `reason`) and `levels` (open position's entry, stop, target). |
 | `GET /api/desk/simulate/:symbol` | `timeframe`, `capital` | The labeled simulation: trades, markers, series, signals, skipped entries, `compute_ms`, `bars`. |
 
 Example:
@@ -107,6 +114,10 @@ own events and account; quotes are shared. The server sends JSON text frames of 
 | `newsbot_process` | Supervised process state: `managed`, `running`, `pid`, `started_at`, `restarts`, `last_exit`, `restart_at`, `error`, `log`. |
 | `autopilot` | Autopilot status. |
 | `account` | Alpaca account snapshot. |
+| `settings_changed` | Your trading rules changed in another tab; reload them. |
+
+Order and decision events carry a `signal_id` matching `signals[].id` from `/api/desk/agents/:symbol`,
+so a page can add a chart tag live and jump between the chart and the activity feed.
 
 The client can send `{"type": "watch", "symbols": ["AAPL", "NVDA"]}` to choose which symbols it
 receives quotes for. Symbols are upper-cased, validated (letters and `.`, up to 10 characters),

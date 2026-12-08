@@ -6,6 +6,51 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added (v5: Deskpilot)
+- Provider choice in Settings → Connections, grouped as Trading accounts, AI models and News:
+  Alpaca paper and live, Typesafe (Jev), Anthropic (Claude, default model `claude-haiku-5-5`), any
+  OpenAI-compatible endpoint (OpenAI, OpenRouter, Groq, ...), NewsAPI and Alpaca news. Each key is
+  checked with the provider before it is stored.
+- Judging order: up to three models, the first judges and the others are fallbacks when it fails;
+  empty means every connected model in catalogue order (today's behaviour). **Test** judges a sample
+  headline through each. News sources can be switched per user.
+- Trading rules (Settings → Trading rules): Conservative, Balanced and Aggressive presets, and every
+  autopilot limit per user: confidence, trades per day, cooldown, minimum price, entry window,
+  flatten time, open positions, four sizing methods, dollar and per-symbol caps, ATR or percent exits,
+  allow and block lists, timeframe, run defaults; and the news bot's thresholds for the owner. Rules
+  apply to a running autopilot from the next symbol. New limits only stop or shrink buys; live
+  ceilings apply last and can only make a live order smaller.
+- Chart signals: every buy and sell drawn as a `B` / `S` tag (solid = placed, dashed = signal only,
+  crossed = failed) with the agent's glyph, a stem to the exact price, entry-to-exit lines with a P&L
+  chip and exit reason, stop and target zones, clustering, a legend with per-agent toggles, and a
+  detail card with the reasons, risk and why a signal was not placed. Works by tap, hover and
+  keyboard. Not-placed autopilot signals are now journaled (`autopilot_signal`).
+- A welcome flow (`/welcome`) for new accounts: connect a broker, pick a model, choose a risk preset,
+  start in signals mode. Every step can be skipped.
+- On a local install the desk creates `master.key` (mode 0600) next to `auth.db` when no master key
+  is set, so Settings can save keys out of the box. `adt db backup` does not copy it; keep your own
+  copy. `ADT_MASTER_KEY_AUTOGEN=false` turns it off (the Docker image sets it).
+- New optional settings: `ADT_MASTER_KEY_AUTOGEN`, `ADT_ALLOW_PRIVATE_MODEL_HOSTS`,
+  `ANTHROPIC_API_KEY`, `ADT_ANTHROPIC_MODEL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`,
+  `ADT_OPENAI_MODEL`. The Docker image adds a `deskpilot` link to `adt`.
+
+### Changed (v5: Deskpilot)
+- The product is now called **Deskpilot** ("AI agents trade your desk. Your limits decide."). The
+  command stays `adt`, and every env var, cookie, file and database name is unchanged.
+- New layout, mobile first: five places (Home, Chart, Agents, Orders, Settings), a bottom tab bar on
+  phones and a top bar on wider screens, one chart with the agents' signals instead of two, the order
+  ticket as a sheet with a review step, 44 px touch targets and no text under 12 px. `/desk` redirects
+  to Home and `/account` to Settings.
+- The owner can save keys in Settings too; a saved key wins and `.env` stays as the fallback
+  ("From the server environment"). Commands outside the desk still read `.env` only. Moving the
+  owner's Alpaca keys into Settings turns off the dividend strategy for their analyses.
+- Sentiment in every analysis, the owner's included, now comes from the user's selected news sources
+  and judging order.
+- The desk's news bot only signals (places nothing) when its first judge is not Typesafe, unless the
+  owner allows any model. The `adt newsbot` command is unchanged.
+- Custom model base URLs must be public https hosts, checked on every call; local endpoints need
+  `ADT_ALLOW_PRIVATE_MODEL_HOSTS=true` and an admin.
+
 ### Added
 - Accounts. The desk always asks for a username and password, also on 127.0.0.1. The first
   `adt user add <name>` creates the owner, who keeps the existing journal, portfolios, news bot and

@@ -6,7 +6,7 @@ description: "Every adt command."
 | Command | Purpose |
 |---|---|
 | `adt status` | Mode, limits and credential status. Never prints secrets |
-| `adt desk` | The live desk; starts the agents. Serves `/desk` and `/agents` |
+| `adt desk` | The live desk; starts the agents. Serves Home (`/`), `/chart`, `/agents`, `/orders`, `/settings` |
 | `adt desk service` | Print a systemd user unit for running the desk |
 | `adt scan [--all]` | Today's candidates, ranked with Jev |
 | `adt news SYMBOL [--json] [--sample]` | Jev judgments of recent headlines |
@@ -28,4 +28,5 @@ description: "Every adt command."
 | `adt db backup --out DIR [--keep N]` / `restore --from DIR --yes` | Consistent snapshots of `auth.db` and every journal; restore with the desk stopped |
 | `adt health` | Exit 0 when the desk on `DESK_PORT` answers `/healthz` |
 
-Add `--help` to any command for its options.
+Add `--help` to any command for its options. In the Docker image `deskpilot` is a link to `adt`; both
+names run the same binary.

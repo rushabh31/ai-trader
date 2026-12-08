@@ -1,0 +1,86 @@
+---
+title: "Reading the chart"
+description: "What the B and S tags, outlines, lines and shaded zones on the chart mean."
+---
+
+Every buy and sell an agent made or suggested is drawn on the **Chart** page as a small tag on the
+candles. Each tag answers three questions, and none of them depends on colour alone.
+
+{/* TODO(v5 integrator): add a Chart screenshot with the signals overlay, legend and a selected signal (light and dark, desktop and phone) from scripts/shots.mjs. */}
+
+## Buy or sell
+
+| | Buy | Sell |
+|---|---|---|
+| Letter | `B` | `S` |
+| Where | below the candle, pointing up | above the candle, pointing down |
+| Colour | green | red |
+
+A thin stem runs from the tag to a dot on the candle at the exact price: the fill price for a placed
+order, the signal price otherwise.
+
+## Did it trade
+
+| Tag | Meaning |
+|---|---|
+| Solid | An order was placed (filled, partly filled or still working). |
+| Dashed outline | Signal only: the agent suggested it, nothing was placed. |
+| Outline with a cross | The order failed or was rejected. |
+
+Tap a signal-only tag to see why it was not placed, for example "Not placed: confidence 40% is under
+your 50% minimum". A rule reason links to that rule in
+[Trading rules](/docs/accounts/trading-rules).
+
+## Who
+
+A small glyph at the end of the tag, in the agent's colour: <Agent name="autopilot">Autopilot</Agent>,
+<Agent name="newsbot">News bot</Agent>, <Agent name="you">You</Agent>,
+<Agent name="claude">Claude review</Agent>. Simulated trades have a dotted grey outline and say `SIM`.
+
+## What the text says
+
+When there is room the tag shows more: a placed tag shows side and quantity (`B 12`), a signal-only
+tag shows side and confidence (`B 72%`). Zoom out and the text shrinks to the letter. Several tags on
+the same bar and side merge into one with a count (`B ×3`). If more than 40 tags would show, the
+signal-only ones are hidden and the legend says how many (`+18 signals hidden · Show`); zoom in to
+bring them back. HOLD decisions and skipped headlines are never drawn.
+
+## Entry to exit
+
+- A line joins each entry to its exit: green when the trade made money or broke even, red when it
+  lost. An open trade gets a dashed line to the last price.
+- A chip at the exit shows the result, `▲ +$12.40 · +1.0%` or `▼ −$8.10 · −0.7%`. An open trade
+  shows the unrealised figure, outlined, with the word `open`.
+- The exit tag says why it closed when there is room: `· target`, `· stop`, `· close` (the
+  end-of-day close), `· signal` (the autopilot sold) or `· manual` (you sold).
+
+## Stop and target
+
+For an open position, two dashed lines start at the entry bar and run to the right edge:
+`Target 122.60 +2.0%` and `Stop 118.20 −1.0%`, with the space between entry and each level lightly
+shaded green (reward) and red (risk). A thin grey line marks the average entry. Select a signal
+that was not placed and its proposed stop and target appear as dotted lines, so you can see what the
+trade would have been.
+
+## Details
+
+Hover a tag (with a mouse) or tap it (on a phone, it opens a sheet from the bottom). The detail
+shows:
+
+1. Who, side, quantity, symbol, price and time (Eastern).
+2. Status: `Placed · filled`, `Working`, `Not placed: ...` or `Failed: ...`.
+3. Confidence, with a mark at your minimum.
+4. Why: one line per strategy (technical, sentiment with the model that judged, dividend), or for the
+   news bot the headline and its scores.
+5. Risk: stop, target, reward-to-risk and dollars at risk.
+6. The other half of the trade: `Closed 19:52 at 121.62 by target · +$14.88 (+1.0%)` or `Open · +$3.10`.
+7. **Show in activity**, and for traders **Open ticket** (fills in the ticket; never sends).
+
+With a keyboard: Tab reaches the tags, Left and Right move between them, Enter opens the detail, Esc
+closes it. The **Activity** tab under the chart lists the same signals as text.
+
+## Legend
+
+The row above the chart repeats the key (`▲ B Buy  ▼ S Sell  ■ placed  ▫ signal only`), then one
+chip per agent to show or hide it, then **Signals** (show or hide unplaced signals) and **Trades**
+(the entry-to-exit lines and zones). Your choice is remembered in this browser.

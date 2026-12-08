@@ -1,7 +1,9 @@
 # Plan
 
-> Note: this plan was written for the Python version. The code is now the Rust binary `adt`;
-> read `python -m trader.X` below as `adt X`.
+> Note: this plan was written for the Python version. The product is now **Deskpilot**, a
+> Rust binary whose command is `adt`; read `python -m trader.X` below as `adt X`. The v5 design
+> (providers in the UI, trading rules, chart signals, the mobile-first layout) is in
+> `docs/design/v5.md`.
 
 The tool is being rebuilt around Claude Code and Robinhood's MCP tools. Robinhood
 covers market data, indicators, account data and order entry, so this repository keeps

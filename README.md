@@ -3,10 +3,10 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img src="assets/banner-light.svg" alt="AI Day Trader: agents read the news and the chart, limits in code decide, paper trading by default" width="1000">
+  <img src="assets/banner-light.svg" alt="Deskpilot: AI agents trade your desk, your limits decide, paper trading by default" width="1000">
 </picture>
 
-### A Rust trading desk where agents read the market and limits in code decide.
+### Deskpilot: AI agents trade your desk. Your limits decide.
 
 **[Website](https://rushabh.info/ai-trader/)** · **[Docs](https://rushabh.info/ai-trader/docs/)** · **[Contributing](CONTRIBUTING.md)**
 
@@ -27,14 +27,20 @@
 
 ## What it is
 
-One Rust binary, `adt`, that runs on your own machine:
+Deskpilot is a trading desk that runs on your own machine. It is one Rust binary; its command is
+`adt`.
 
-- **A news bot** that judges each Alpaca headline with TypeSafe's Jev model and, if rules in code
-  pass, places a bracket order with no approval step.
-- **An autopilot** that combines technicals, news sentiment and dividends on a timer.
+- **A news bot** that judges each Alpaca headline with a model (TypeSafe's Jev by default) and, if
+  rules in code pass, places a bracket order with no approval step.
+- **An autopilot** that combines technicals, news sentiment and dividends on a timer, inside the
+  trading rules you set (or a Conservative, Balanced or Aggressive preset).
 - **An order guard** for Claude Code that checks every Robinhood order and fails closed.
-- **A live desk** to watch, pause and stop the agents, and to trade yourself.
-- **Agents & P&L**: what each agent did on the candles, and the profit it actually booked.
+- **A live desk** (Home, Chart, Agents, Orders, Settings; the same five places on a phone) to
+  watch, pause and stop the agents, and to trade yourself.
+- **Readable chart signals**: every buy and sell an agent placed or only suggested, with the reason,
+  the stop and target, and the P&L from entry to exit.
+- **Your choice of providers**: connect Alpaca (paper or live), Typesafe, Anthropic (Claude) or any
+  OpenAI-compatible model, and NewsAPI or Alpaca news, in Settings, with a fallback order for models.
 - **A trade journal** that records every decision and scores it against the close.
 - **Accounts** for the people you invite: each signs in and has their own journal, portfolios,
   autopilot and broker keys. Nobody, admins included, sees anyone else's.
@@ -43,6 +49,10 @@ Out of the box **nothing places an order**: Robinhood is review-only, the news b
 autopilot only reports, and Alpaca points at the paper account.
 
 ## See it
+
+<!-- TODO(v5 integrator): these are pre-v5 screenshots. Replace with Home, Chart (signals overlay)
+     and a phone shot from scripts/shots.mjs on an isolated demo desk, keeping the file names or
+     updating the paths below. -->
 
 <div align="center">
 
@@ -78,10 +88,11 @@ adt user add yourname                      # the first account is the owner; ask
 DESK_DEMO_MODE=true DESK_START_NEWSBOT=false adt desk
 ```
 
-Open http://127.0.0.1:8000/desk and sign in. The desk always asks for a password, also on your own
-machine. Add other people with `adt user add <name> --role trader` or the Admin page; they connect
-their own Alpaca and model keys in Settings. To connect a paper account, copy `.env.example` to `.env` and follow
-the [quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/).
+Open http://127.0.0.1:8000/ and sign in. The desk always asks for a password, also on your own
+machine. A short welcome flow then helps you connect a broker, pick a model and choose your risk;
+every step can be skipped. Add other people with `adt user add <name> --role trader` or the Admin
+page; they connect their own keys in Settings → Connections. See the
+[quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/) for paper keys.
 
 ## How it fits together
 
@@ -91,10 +102,10 @@ you ──► Claude Code ──► Robinhood MCP tools (quotes, account, orders
              │               └── order guard hook ─► adt guard   (before every order; fails closed)
              └──► adt scan / news / sizing / journal
 
-Alpaca news ──► adt newsbot ──► Jev ──► rules in code ──► bracket order (paper by default)
-timer ───────► autopilot ─────► technicals + sentiment + dividend ──► caps ──► order or signal
+Alpaca news ──► news bot ──► Jev (or your chosen model) ──► rules in code ──► bracket order or signal
+timer ───────► autopilot ──► technicals + sentiment + dividend ──► your rules ──► order or signal
 
-browser ─────► adt desk ──────► /desk and /agents: everything above, live
+browser ─────► adt desk ──────► Home, Chart, Agents, Orders, Settings: everything above, live
 ```
 
 ## Documentation
@@ -104,8 +115,8 @@ browser ─────► adt desk ──────► /desk and /agents: eve
 | [Quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/) | Build, demo mode, paper keys |
 | [Configuration](https://rushabh.info/ai-trader/docs/getting-started/configuration/) | Every setting and its default |
 | [Agents](https://rushabh.info/ai-trader/docs/agents/) | News bot, autopilot, Claude's scheduled runs |
-| [Desk](https://rushabh.info/ai-trader/docs/desk/) | The screens, commands and booked-profit rules |
-| [Accounts](https://rushabh.info/ai-trader/docs/accounts/) | Signing in, users and roles, connections, security and backups |
+| [Desk](https://rushabh.info/ai-trader/docs/desk/) | The five places, reading chart signals, commands, booked-profit rules |
+| [Accounts](https://rushabh.info/ai-trader/docs/accounts/) | Welcome flow, connections and models, trading rules, users, security and backups |
 | [Safety](https://rushabh.info/ai-trader/docs/safety/) | Defaults, order guard, real money |
 | [Operations](https://rushabh.info/ai-trader/docs/operations/) | Paper automation, services, troubleshooting |
 | [Reference](https://rushabh.info/ai-trader/docs/reference/cli/) | Commands, API, architecture |

@@ -18,11 +18,15 @@ It asks for a password twice. Passwords are 12 to 128 characters and must not co
 Until the owner exists, the sign-in page shows this command and nothing else.
 
 The owner is an admin and keeps everything the desk had before accounts existed: the journal, the
-portfolios, the news bot, and the keys in `.env`.
+portfolios, the news bot, and the keys in `.env` (as a fallback; the owner can also save keys in
+Settings).
+
+After the first sign-in a short [welcome flow](/docs/accounts/onboarding) helps a new account connect
+a broker, pick a model and choose its risk.
 
 ## Signing in
 
-Open `/login` (any desk page sends you there). After five wrong passwords in a row the account waits
+Open `/login` (any desk page sends you there). On a phone the inputs are large enough to type into without zooming. After five wrong passwords in a row the account waits
 one minute before it accepts another try, then longer each time, at most 15 minutes. It never locks
 for good. One address also gets at most 10 tries per 5 minutes. The page tells you how long to wait.
 
@@ -34,18 +38,18 @@ count towards the same lock.
 A sign-in lasts 24 hours without use and 14 days at most. Then you sign in again. Sign out from the
 menu under your name.
 
-**Account → Sessions** lists every browser where you are signed in, with its address and when it was
+**Settings → Security** lists every browser where you are signed in, with its address and when it was
 last used. You can sign any of them out, or all but this one.
 
 ## Temporary passwords
 
 An account an admin creates, or one whose password an admin resets, starts with a temporary
-password. The first sign-in goes straight to **Account → Password**: nothing else works until you
+password. The first sign-in goes straight to **Settings → Security** to change it: nothing else works until you
 pick your own.
 
 ## Changing your password
 
-**Account → Password** asks for the current one. Changing it signs out every other browser.
+**Settings → Security** asks for the current one. Changing it signs out every other browser.
 
 Forgot it? Ask an admin to reset it. A reset also deletes your saved keys and stops your autopilot,
 so the admin cannot use your broker account. The owner's password can only be reset on the server:
@@ -59,7 +63,9 @@ adt user passwd yourname
 1. Build the new version and run `adt user add yourname`. Your journal, portfolios and `.env` keys
    stay where they are and become the owner's.
 2. Remove `DESK_TOKEN` from `.env`. It is ignored now; the desk logs that once at startup.
-3. If other people will use the desk, make an encryption key for their saved keys:
-   `adt auth keygen`, then put the output in `ADT_MASTER_KEY`. See [Security](/docs/accounts/security).
+3. Saved keys need a master key. On a local install the desk creates `master.key` next to
+   `auth.db` by itself on first start; keep a copy of it, because `adt db backup` does not include
+   it. To use your own instead, run `adt auth keygen` and put the output in `ADT_MASTER_KEY`. See
+   [Security](/docs/accounts/security).
 4. Add people from the Admin page or with `adt user add <name> --role trader`. See
    [Users and roles](/docs/accounts/users-and-roles).

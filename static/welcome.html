@@ -17,20 +17,26 @@
   <link rel="stylesheet" href="/static/css/tokens-v5.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ennead-base.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/welcome.css?v=__ADT_VERSION__">
 </head>
-<!-- v5 Phase 0 placeholder: loads the shell so every stream can run the app. Owner: workstream F. -->
 <body class="app" data-page="welcome">
-  <main id="main">
-    <h1 class="page-h1">Welcome</h1>
-    <section class="card">
-      <h2 class="card-title">This page is being rebuilt</h2>
-      <p class="muted">Connect a broker, pick a model, set your risk, start in signals mode.</p>
-      <p><a class="btn" href="/desk">Open the current desk</a></p>
-    </section>
+  <main id="main" class="wl-page">
+    <div class="wl-narrow">
+      <p class="wl-count" id="wl-count" aria-live="polite">Getting ready…</p>
+      <ol class="steps wl-steps" id="wl-steps" aria-label="Setup progress">
+        <li class="step"><span class="sr-only">Connect a broker</span></li>
+        <li class="step"><span class="sr-only">Pick a model</span></li>
+        <li class="step"><span class="sr-only">Set your risk</span></li>
+        <li class="step"><span class="sr-only">Start in signals mode</span></li>
+      </ol>
+      <h1 class="wl-h1" id="wl-h1" tabindex="-1">Welcome</h1>
+      <div id="wl-body"><p class="muted">Loading…</p></div>
+    </div>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/ui.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/welcome.js?v=__ADT_VERSION__"></script>
 </body>
 </html>

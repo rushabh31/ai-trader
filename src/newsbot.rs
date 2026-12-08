@@ -1076,7 +1076,7 @@ struct OwnerSetup {
 /// means "run the env way" (None), with the reason logged.
 fn owner_setup(base: &Settings) -> Option<OwnerSetup> {
     use crate::auth::{Auth, AuthConfig, AuthDb, OWNER_ID};
-    use crate::vault::{MasterKey, Provider, Vault};
+    use crate::vault::{MasterKey, Vault};
     let path = crate::auth::auth_db_path();
     if !path.is_file() {
         return None;
@@ -1091,15 +1091,7 @@ fn owner_setup(base: &Settings) -> Option<OwnerSetup> {
         let vault = Vault::new(db.clone(), key);
         let prefs = vault.prefs(OWNER_ID).unwrap_or_default();
         let Some(chain) = crate::judge::JudgeChain::for_user(&vault, &owner, &prefs, false)? else { return Ok(None) };
-        let env = vault.active_env(OWNER_ID).unwrap_or(alpaca::AlpacaEnv::Paper);
-        let vault_keys = match vault.load(OWNER_ID, Provider::Alpaca, env.into()) {
-            Ok(secret) => secret.and_then(|s| s.alpaca_keys()),
-            Err(e) => {
-                tracing::warn!("news bot: the owner's stored Alpaca keys are unusable ({e}); using the server keys");
-                None
-            }
-        };
-        let Some(keys) = vault_keys.or_else(env_keys) else { return Ok(None) };
+        let Some(keys) = owner_stream_keys(&vault, &owner) else { return Ok(None) };
         let stored = crate::params::load(&db, OWNER_ID)?;
         let rules = crate::params::effective(&crate::params::TradeParams::server_defaults(), &stored.overrides);
         let settings = apply_calibration_rule(rules.newsbot_settings(base), chain.is_typesafe_primary(), prefs.newsbot_allow_any_model);
@@ -1116,6 +1108,19 @@ fn owner_setup(base: &Settings) -> Option<OwnerSetup> {
             tracing::warn!("news bot: the owner's selection could not be read ({e:#}); running on the server environment");
             None
         }
+    }
+}
+
+/// The news stream's keys (v5 2.3): the Alpaca keys the owner saved in Settings, as the
+/// owner's market data resolves them (`MarketData::for_user`), else the env pair.
+pub fn owner_stream_keys(vault: &crate::vault::Vault, owner: &crate::auth::UserRecord) -> Option<alpaca::AlpacaKeys> {
+    match crate::clients::MarketData::for_user(vault, owner, false) {
+        crate::clients::MarketData::User(k) => Some(k),
+        crate::clients::MarketData::Disconnected => {
+            tracing::warn!("news bot: the owner's stored Alpaca keys are unusable; using the server keys");
+            env_keys()
+        }
+        _ => env_keys(),
     }
 }
 
@@ -1499,6 +1504,27 @@ mod tests {
         let (_d2, bot) = chain_bot(Settings::default(), broker.clone(), c);
         let r = bot.handle("ACME", &article(10), now(), &json!(8)).await.unwrap();
         assert_eq!(r["reason"], "no Jev judgment");
+    }
+
+    #[test]
+    fn the_stream_uses_the_owners_saved_alpaca_keys_else_the_env_pair() {
+        use crate::vault::{tests as vt, Env, Provider, Vault};
+        let dir = tempfile::tempdir().unwrap();
+        let auth = crate::auth::testing::auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), Some(vt::test_key()));
+        let owner = auth.user(crate::auth::OWNER_ID).unwrap().unwrap();
+        let env = [("ALPACA_API_KEY", Some("PKENV")), ("ALPACA_SECRET_KEY", Some("env-secret")), ("ALPACA_API_KEY_FILE", None), ("ALPACA_SECRET_KEY_FILE", None)];
+        crate::alpaca::tests::with_env(&env, || {
+            assert_eq!(owner_stream_keys(&vault, &owner).map(|k| k.key_id.to_string()), Some("PKENV".into()));
+            vault.save(owner.id, Provider::Alpaca, Env::Paper, &vt::alpaca_fields(), true).unwrap();
+            assert_eq!(owner_stream_keys(&vault, &owner).map(|k| k.key_id.to_string()), Some(vt::TEST_KEY_ID.to_string()));
+        });
+        let none = [("ALPACA_API_KEY", None), ("ALPACA_SECRET_KEY", None), ("ALPACA_KEY_ID", None), ("ALPACA_SECRET", None)];
+        let fresh = tempfile::tempdir().unwrap();
+        let auth2 = crate::auth::testing::auth_in(fresh.path());
+        let vault2 = Vault::new(auth2.db.clone(), Some(vt::test_key()));
+        let owner2 = auth2.user(crate::auth::OWNER_ID).unwrap().unwrap();
+        crate::alpaca::tests::with_env(&none, || assert!(owner_stream_keys(&vault2, &owner2).is_none()));
     }
 
     #[tokio::test]

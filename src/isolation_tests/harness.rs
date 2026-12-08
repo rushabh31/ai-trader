@@ -52,7 +52,15 @@ pub const FOREIGN: &str = "https://evil.example";
 /// `desk::build(auth, vault, factory)` then `desk::router(desk)` (design 6.6); the router
 /// starts the desk loops itself because tests run inside a tokio runtime.
 pub fn app(auth: &AuthState, vault: &Arc<Vault>, factory: BrokerFactory) -> Router {
-    crate::desk::router(crate::desk::build(auth.clone(), vault.clone(), factory).expect("desk::build"))
+    app_and_tenants(auth, vault, factory).0
+}
+
+/// `app`, plus the desk's own `Tenants`, so a test can drive a user's runtime (an autopilot
+/// cycle) on the same runtime the desk's event handlers update.
+pub fn app_and_tenants(auth: &AuthState, vault: &Arc<Vault>, factory: BrokerFactory) -> (Router, Arc<crate::tenants::Tenants>) {
+    let desk = crate::desk::build(auth.clone(), vault.clone(), factory).expect("desk::build");
+    let tenants = desk.tenants.clone();
+    (crate::desk::router(desk), tenants)
 }
 
 // --- running a test ------------------------------------------------------------------------
@@ -155,7 +163,11 @@ fn base_env(dir: &Path) -> Vec<(String, Option<String>)> {
         "MAX_PORTFOLIO_ALLOCATION",
         "ANALYSIS_TIMEFRAME",
         "DESK_AUTOPILOT_SYMBOLS",
+        "DESK_AUTOPILOT_INTERVAL_SECONDS",
+        "DESK_AUTOPILOT_PORTFOLIO",
         "NEWSBOT_EXECUTION",
+        "NEWSBOT_MIN_PROBABILITY",
+        "NEWSBOT_ORDER_USD",
     ] {
         v.push((k.into(), None));
         v.push((format!("{k}_FILE"), None));
@@ -216,6 +228,8 @@ pub struct World {
     pub auth: AuthState,
     pub vault: Arc<Vault>,
     pub app: Router,
+    /// The desk's runtimes (the same ones its routes and event handlers use).
+    pub tenants: Arc<crate::tenants::Tenants>,
     fakes: Arc<Mutex<HashMap<UserId, Arc<FakeBroker>>>>,
     probes: Arc<Mutex<HashMap<UserId, Arc<Probe>>>>,
     /// Every call a `Probe` refused because it would have left the process: (user, method).
@@ -275,12 +289,13 @@ impl World {
                 })
             }
         };
-        let app = app(&auth, &vault, factory);
+        let (app, tenants) = app_and_tenants(&auth, &vault, factory);
         World {
             dir: dir.to_path_buf(),
             auth,
             vault,
             app,
+            tenants,
             fakes,
             probes,
             blocked,

@@ -178,3 +178,65 @@ fn presets_fill_and_reset_clears_and_both_are_audited() {
     });
 }
 
+/// v5 4.7: a `sizing_method` saved through the route sizes the next autopilot cycle of the
+/// running runtime (no restart), for the owner on the server's env path and for a user on
+/// their own stored Alpaca keys. Demo market, fake brokers: nothing leaves the process.
+#[test]
+fn a_saved_sizing_method_sizes_the_next_autopilot_cycle() {
+    use crate::autotrader::{RunConfig, ORDER_EVENT};
+    use crate::params::SizingMethod;
+    use crate::vault::{tests as vt, Env, Provider};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    run(|w| async move {
+        let owner = w.owner();
+        let alice = w.add("alice", Role::Trader);
+        w.vault.save(alice.user.id, Provider::Alpaca, Env::Paper, &vt::alpaca_fields(), true).unwrap();
+        for u in [&owner, &alice] {
+            let id = u.user.id;
+            // Gates loosened so the second cycle's buy is not stopped by the first one.
+            let loose = json!({"min_confidence": 0.2, "cooldown_minutes": 0, "max_trades_per_day": 50,
+                               "max_position_pct": 100, "max_symbol_pct": 100, "sizing_method": "confidence"});
+            let r = w.put(TP, u, put_body(0, loose, Value::Null)).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+            let rt = w.tenants.get(&u.user).unwrap();
+            assert_eq!(rt.data.analysis_params().sizing_method, SizingMethod::Confidence);
+
+            // A symbol the demo market's technicals call a BUY right now.
+            let mut sym = None;
+            for s in ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "META", "SPY", "QQQ", "AMD", "JPM", "KO", "T", "O", "VZ"] {
+                let a = rt.data.analyze(s, 10_000.0, 0.0, "test").await.unwrap();
+                if a["recommendation"] == "BUY" && a["confidence"].as_f64().unwrap_or(0.0) >= 0.2 && a["quantity"].as_i64().unwrap_or(0) >= 1 {
+                    sym = Some(s.to_string());
+                    break;
+                }
+            }
+            let sym = sym.expect("no demo symbol gives a BUY");
+            let cfg = RunConfig { symbols: vec![sym.clone()], interval_seconds: 600, mode: "paper".into(), portfolio: "default".into() };
+            let last_order = || {
+                let e = w.journal(id).events(50).unwrap().into_iter().find(|e| e.kind == ORDER_EVENT).expect("an autopilot order");
+                (e.quantity.unwrap() as i64, e.price.unwrap(), e.id)
+            };
+
+            let out = rt.pilot.run_cycle(&cfg).await.unwrap();
+            assert_eq!(out[0]["action"], "buy", "user {id}: {out:?}");
+            let (q1, p1, first) = last_order();
+
+            // The route saves fixed_usd; the desk's event handler applies it in place.
+            let fixed = (p1 * (q1 + 3) as f64).ceil();
+            let r = w.put(TP, u, put_body(1, json!({"sizing_method": "fixed_usd", "fixed_usd": fixed}), Value::Null)).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+            let applied = super::harness::eventually(Duration::from_secs(5), || async { rt.data.analysis_params().sizing_method == SizingMethod::FixedUsd }).await;
+            assert!(applied, "user {id}: the saved sizing method never reached the running runtime");
+            assert!(Arc::ptr_eq(&rt, &w.tenants.get(&u.user).unwrap()), "the runtime was rebuilt, not updated");
+
+            let out = rt.pilot.run_cycle(&cfg).await.unwrap();
+            assert_eq!(out[0]["action"], "buy", "user {id}: {out:?}");
+            let (q2, p2, second) = last_order();
+            assert!(second > first);
+            assert_eq!(q2, (fixed / p2).floor() as i64, "user {id}: fixed_usd {fixed} at {p2}");
+            assert!(q2 > q1, "user {id}: the next cycle kept the old size ({q1} -> {q2})");
+        }
+    });
+}

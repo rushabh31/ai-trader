@@ -426,7 +426,7 @@
       const hint = node.querySelector(`[data-hint="${CSS.escape(k)}"]`);
       const def = R.data.defaults ? R.data.defaults[k] : undefined;
       const bits = [];
-      if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Server default ${words(k, def)}`);
+      if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Server default: ${words(k, def)}`);
       if (k in live && live[k] !== null && live[k] !== undefined) {
         const v = d[k];
         if (v === null || (Number.isFinite(+v) && +live[k] < +v)) bits.push(`live ceiling ${words(k, live[k])} applies to real-money orders`);

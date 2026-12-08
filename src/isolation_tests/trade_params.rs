@@ -17,7 +17,6 @@ fn put_body(version: i64, overrides: Value, preset: Value) -> Value {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn trading_rules_belong_to_their_user_only() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -70,7 +69,6 @@ fn trading_rules_belong_to_their_user_only() {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn a_stale_version_is_409_and_changes_nothing() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -87,7 +85,6 @@ fn a_stale_version_is_409_and_changes_nothing() {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn bad_rules_are_422_with_the_field_and_store_nothing() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -120,7 +117,6 @@ fn bad_rules_are_422_with_the_field_and_store_nothing() {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn news_bot_rules_are_the_owners_alone() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -141,7 +137,6 @@ fn news_bot_rules_are_the_owners_alone() {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn presets_fill_and_reset_clears_and_both_are_audited() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -171,7 +166,7 @@ fn presets_fill_and_reset_clears_and_both_are_audited() {
         assert_eq!(v["overrides"], json!({}));
         assert!(v["preset"].is_null(), "{v}");
         assert_eq!(v["params"]["min_confidence"], 0.5);
-        let resets = w.audit_rows(a.user.id).into_iter().filter(|(act, d)| act == crate::auth::audit::TRADE_PARAMS_CHANGED && d.contains("reset")).count();
+        let resets = w.audit_rows(a.user.id).into_iter().filter(|(act, d)| act == crate::auth::audit::TRADE_PARAMS_CHANGED && serde_json::from_str::<Value>(d).map(|v| v["reset"] == json!(true)).unwrap_or(false)).count();
         assert_eq!(resets, 1, "the reset is audited as {{\"reset\":true}}");
         assert!(!w.audit_rows(b.user.id).iter().any(|(act, _)| act == crate::auth::audit::TRADE_PARAMS_CHANGED), "B got A's audit rows");
 
@@ -182,3 +177,4 @@ fn presets_fill_and_reset_clears_and_both_are_audited() {
         assert_eq!(kinds(OWNER_ID), 0, "A's settings event landed in the owner's journal");
     });
 }
+

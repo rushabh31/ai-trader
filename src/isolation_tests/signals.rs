@@ -40,7 +40,6 @@ fn the_agents_view_keeps_its_fields_and_stays_per_user() {
 }
 
 #[test]
-#[ignore = "needs merge: C"]
 fn signals_trades_and_levels_come_from_your_own_data_only() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);

@@ -124,7 +124,6 @@ fn internal_base_urls_are_refused_at_the_route_and_nothing_is_stored() {
 /// The port rule of 2.7 (443 or 1024..65535) is new in `net::resolve_public` (A); the Phase 0
 /// text check does not have it yet. Refused by text, so no lookup happens.
 #[test]
-#[ignore = "needs merge: A"]
 fn base_urls_on_low_ports_are_refused_at_the_route() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -154,7 +153,6 @@ fn the_private_hosts_switch_never_helps_a_non_admin() {
 /// 2.3: a user's own vault row wins, the owner now writes too, and sharing only ever
 /// exposes server env keys, never the owner's vault rows.
 #[test]
-#[ignore = "needs merge: A"]
 fn sharing_exposes_server_env_keys_only_never_the_owners_own_keys() {
     const ENV_KEY: &str = "ts-server-env-model-key-6060";
     const OWNER_KEY: &str = "sk-ant-owner-own-key-8080";
@@ -190,7 +188,6 @@ fn sharing_exposes_server_env_keys_only_never_the_owners_own_keys() {
 
 /// 2.7 rate limits: `PUT` 10 per minute per user, and one user's limit is not another's.
 #[test]
-#[ignore = "needs merge: A"]
 fn connection_writes_are_rate_limited_per_user() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);

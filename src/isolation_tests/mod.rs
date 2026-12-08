@@ -21,8 +21,7 @@
 //! each new route, 422 field errors, audit), `providers` (model keys never leave the server,
 //! internal base URLs refused at the route, sharing never exposes the owner's own keys), and
 //! v5 additions in `live_gates` (user rules only tighten) and `websocket` (`settings_changed`
-//! reaches only its own user). Tests that need another stream's code carry
-//! `#[ignore = "needs merge: <letters>"]`; the integrator removes the attribute after merging.
+//! reaches only its own user).
 
 mod connections;
 mod harness;

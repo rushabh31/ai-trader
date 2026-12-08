@@ -156,7 +156,6 @@ fn v5_pages_send_signed_out_visitors_to_login_and_open_for_a_session() {
 /// Integration (C, Phase 0 contract note 1): `/desk` and `/account` are 303 redirects inside
 /// the page session guard, so a signed-out visitor still lands on `/login`.
 #[test]
-#[ignore = "needs merge: C"]
 fn the_old_desk_and_account_paths_redirect_to_home_and_settings() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);

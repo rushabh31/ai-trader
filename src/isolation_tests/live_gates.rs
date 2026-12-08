@@ -371,7 +371,6 @@ mod v5 {
     }
 
     #[test]
-    #[ignore = "needs merge: B"]
     fn a_tight_user_rule_shrinks_a_live_buy_below_the_ceiling() {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
@@ -385,7 +384,6 @@ mod v5 {
     }
 
     #[test]
-    #[ignore = "needs merge: B"]
     fn effective_live_is_the_tighter_of_the_rule_and_the_ceiling() {
         run(|w| async move {
             let a = w.add("alice", Role::Trader);

@@ -199,7 +199,6 @@ fn settings_changed_reaches_only_its_own_user() {
 
 /// The same through the routes: A's PUTs notify A's tabs only.
 #[test]
-#[ignore = "needs merge: A, B"]
 fn settings_changed_from_the_routes_reaches_only_its_own_user() {
     run(|w| async move {
         let addr = w.serve().await;

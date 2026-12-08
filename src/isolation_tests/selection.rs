@@ -28,7 +28,6 @@ fn chain(v: &Value) -> Vec<(String, String)> {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn a_selection_belongs_to_its_user_only() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -81,7 +80,6 @@ fn a_selection_belongs_to_its_user_only() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn bad_selections_are_422_with_the_field_and_store_nothing() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);
@@ -108,7 +106,6 @@ fn bad_selections_are_422_with_the_field_and_store_nothing() {
 }
 
 #[test]
-#[ignore = "needs merge: A"]
 fn a_selection_change_is_audited_for_its_user_without_secrets() {
     run(|w| async move {
         let a = w.add("alice", Role::Trader);

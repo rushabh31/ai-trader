@@ -11,7 +11,6 @@ use crate::auth::Role;
 const OB: &str = "/api/account/onboarding";
 
 #[test]
-#[ignore = "needs merge: B"]
 fn finishing_onboarding_marks_only_your_own_account() {
     // Probe brokers: `configured()` is the real per-user answer (a FakeBroker always says yes).
     run_opts(Opts::default().brokers(Brokers::Probe), |w| async move {
@@ -52,7 +51,6 @@ fn finishing_onboarding_marks_only_your_own_account() {
 }
 
 #[test]
-#[ignore = "needs merge: B"]
 fn the_broker_step_follows_your_own_connections_only() {
     // Probe brokers: `configured()` is the real per-user answer (a FakeBroker always says yes).
     run_opts(Opts::default().brokers(Brokers::Probe), |w| async move {

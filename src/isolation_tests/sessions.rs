@@ -190,7 +190,6 @@ fn login_page_is_public_and_admin_page_bounces_non_admins() {
 
 /// v5 (stream C, efa8104): signed-in `GET /desk` is a 303 to `/` inside the page session guard.
 #[test]
-#[ignore = "needs merge: C"]
 fn a_signed_in_desk_request_redirects_home() {
     run(|w| async move {
         let t = w.add("tom", Role::Trader);

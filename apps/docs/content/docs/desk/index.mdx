@@ -7,7 +7,9 @@ description: "The five places, Home, Chart, Agents, Orders and Settings, on a ph
 adt desk          # then open http://127.0.0.1:8000/
 ```
 
-{/* TODO(v5 integrator): replace this pre-v5 screenshot with Home and Chart (desktop) and a phone shot from scripts/shots.mjs. */}
+{/* TODO screenshot: home-d-light.png — Home on a desktop in demo mode */}
+{/* TODO screenshot: chart-d-light.png — Chart on a desktop: candles with agent signals, legend, ticket column */}
+{/* TODO screenshot: home-m-light.png — Home on a phone with the bottom tab bar */}
 
 ![The desk in demo mode](/screenshots/desk-light.png)
 
@@ -27,7 +29,8 @@ Old links still work: `/desk` opens Home and `/account` opens Settings.
 
 **On a phone** the five places are a tab bar at the bottom. The top bar holds the page title, the
 connection dot and one action. **On a tablet or desktop** they are links in the top bar, next to the
-command line (press `/` to focus it), the status badges, the theme toggle and your menu. On wide
+[command box](/docs/desk/commands) (press `/` to focus it, `?` for the list of commands), the status
+badges, the theme toggle and your menu. On wide
 screens the ticker tape runs under it.
 
 On a live, real-money account the **LIVE MONEY** state is always visible: on a phone the top bar gets
@@ -37,8 +40,8 @@ an amber edge and `LIVE` beside the title on every page.
 
 Top to bottom:
 
-1. A **setup card** until the [welcome steps](/docs/accounts/onboarding) are done, or when something
-   is disconnected.
+1. A **Finish setting up** card with **Continue setup** until the
+   [welcome steps](/docs/accounts/onboarding) are done, or when something is disconnected.
 2. **Account**: equity, today's P&L, buying power, and `Paper`, `LIVE` or `Demo`.
 3. **Agents**: the autopilot (and for the owner the news bot) with its state, mode, next check, and
    **Start** / **Stop**. Under it, the rules in force, for example `≥ 50% confidence · 5 trades a day
@@ -46,7 +49,7 @@ Top to bottom:
 4. **Latest signals**: the three newest buys and sells, placed or with the reason they were skipped.
    Tap one to open it on the chart.
 5. **Positions**: up to four, with unrealised P&L.
-6. **Watchlist**: tap a symbol to chart it; add one in place.
+6. **Watchlist**: tap a symbol to chart it; **+ Add** one in place.
 
 ## Chart
 
@@ -69,15 +72,15 @@ scrolling.
 ## Agents
 
 Booked P&L per agent over 1, 3, 5 or 10 days (a swipeable row of cards on a phone), the autopilot's
-controls with a summary of your rules and **Edit rules**, the booked P&L chart, and the live activity
-feed. Each buy or sell row carries the same `B` / `S` tag as the chart and opens it there. See
+controls with a summary of your rules and **Edit rules**, the **Booked profit by agent** chart, and the
+live activity feed (**Live activity**). Each buy or sell row carries the same `B` / `S` tag as the chart and opens it there. See
 [Agents & P&L](/docs/desk/agents-page) for how booked profit is counted.
 
 ## Orders
 
 **Positions**, **Open orders** and **History**, for the Alpaca account or a local portfolio. Each
-position shows its stop, target and which agent opened it. **Close** and **Cancel** are full-width
-buttons on a phone. "New portfolio" is here too.
+position shows its stop, target and which agent opened it. **Close position** and **Cancel** are
+full-width buttons on a phone. **New portfolio** is here too.
 
 ## Settings
 

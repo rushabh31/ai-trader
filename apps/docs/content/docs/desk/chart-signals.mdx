@@ -6,7 +6,9 @@ description: "What the B and S tags, outlines, lines and shaded zones on the cha
 Every buy and sell an agent made or suggested is drawn on the **Chart** page as a small tag on the
 candles. Each tag answers three questions, and none of them depends on colour alone.
 
-{/* TODO(v5 integrator): add a Chart screenshot with the signals overlay, legend and a selected signal (light and dark, desktop and phone) from scripts/shots.mjs. */}
+{/* TODO screenshot: chart-d-light.png — Chart on a desktop: B/S tags, entry-to-exit lines, stop and target zones, legend, a selected signal's detail */}
+{/* TODO screenshot: chart-d-dark.png — the same Chart view in the dark theme */}
+{/* TODO screenshot: chart-m-light.png — Chart on a phone with the signal detail sheet open */}
 
 ## Buy or sell
 
@@ -51,16 +53,16 @@ bring them back. HOLD decisions and skipped headlines are never drawn.
   lost. An open trade gets a dashed line to the last price.
 - A chip at the exit shows the result, `▲ +$12.40 · +1.0%` or `▼ −$8.10 · −0.7%`. An open trade
   shows the unrealised figure, outlined, with the word `open`.
-- The exit tag says why it closed when there is room: `· target`, `· stop`, `· close` (the
-  end-of-day close), `· signal` (the autopilot sold) or `· manual` (you sold).
+- The exit tag says why it closed when there is room, after the quantity: `12 · target`, `· stop`,
+  `· close` (the end-of-day close), `· signal` (the autopilot sold) or `· manual` (you sold).
 
 ## Stop and target
 
 For an open position, two dashed lines start at the entry bar and run to the right edge:
 `Target 122.60 +2.0%` and `Stop 118.20 −1.0%`, with the space between entry and each level lightly
 shaded green (reward) and red (risk). A thin grey line marks the average entry. Select a signal
-that was not placed and its proposed stop and target appear as dotted lines, so you can see what the
-trade would have been.
+that was not placed and its proposed stop and target appear as dotted lines labelled `Would stop` and
+`Would target`, so you can see what the trade would have been.
 
 ## Details
 
@@ -81,6 +83,6 @@ closes it. The **Activity** tab under the chart lists the same signals as text.
 
 ## Legend
 
-The row above the chart repeats the key (`▲ B Buy  ▼ S Sell  ■ placed  ▫ signal only`), then one
-chip per agent to show or hide it, then **Signals** (show or hide unplaced signals) and **Trades**
+The row above the chart repeats the key (**Buy**, **Sell**, **placed**, **signal only**, **failed**, each
+with its tag), then one chip per agent to show or hide it, then **Signals** (show or hide unplaced signals) and **Trades**
 (the entry-to-exit lines and zones). Your choice is remembered in this browser.

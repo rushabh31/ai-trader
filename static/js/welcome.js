@@ -325,7 +325,7 @@
       const symbols = Array.isArray(p.symbols) && p.symbols.length ? p.symbols : ['AUTO'];
       const interval = Number.isFinite(+p.interval_seconds) ? +p.interval_seconds : 300;
       try {
-        // Signals mode only: nothing is ordered, and confirm_live is never sent from here.
+        // Signals mode only: nothing is ordered, and no live confirmation is ever sent from here.
         await API.startAutopilot({ symbols, interval_seconds: interval, mode: 'signals', portfolio: 'default' });
         UI.toast('Autopilot started in signals mode', { kind: 'ok' });
         await finish('/');

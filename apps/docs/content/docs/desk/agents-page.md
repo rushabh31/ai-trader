@@ -9,8 +9,10 @@ doing. It updates over the desk's live stream. If the stream drops, it asks the 
 every 5 seconds instead.
 
 The page has no order buttons. It does have the autopilot's card (mode, symbols, interval,
-**Start** / **Stop** and a summary of your [trading rules](/docs/accounts/trading-rules)). The
+**Start autopilot** / **Stop autopilot** and a summary of your [trading rules](/docs/accounts/trading-rules)). The
 signals on the candles are explained in [Reading the chart](/docs/desk/chart-signals).
+
+<!-- TODO screenshot: agents-d-light.png — Agents on a desktop: agent cards, autopilot card, live activity, booked profit by agent -->
 
 ![The Agents & P&L page in demo mode](/screenshots/agents-light.png)
 
@@ -18,12 +20,12 @@ signals on the candles are explained in [Reading the chart](/docs/desk/chart-sig
 
 | Area | What it shows |
 |---|---|
-| **Booked window** | 1D, 3D, 5D or 10D. It changes only the booked figures, the closed trades and the profit line, not open positions or the activity feed. |
-| **Agent cards** | One each for All agents, Autopilot, News bot and You (a swipeable row on a phone). Each has an **Open** figure (tagged NOT BOOKED), a **Booked** figure for the window, the win rate, trades today against the cap, and the agent's last action. |
-| **Autopilot** | Mode, symbols, interval, **Start** / **Stop**, and a summary of your [trading rules](/docs/accounts/trading-rules) with **Edit rules**. |
-| **Booked profit over time** | One line per agent plus the total. Closed trades only: open positions are not in this line, because the program does not record open P&L over time. |
-| **Live activity** | Everything the agents did, all symbols, newest first. The autopilot's checks are grouped by cycle ("Autopilot · cycle 8 · 15 checked · 1 buy · 14 holds"). Orders, buy and sell decisions, skipped orders, errors, news bot judgements and closed trades get their own rows; holds are folded into one line per cycle. Each buy or sell row carries the same `B` / `S` tag as the chart and opens the [Chart](/docs/desk/chart-signals) on that signal. Filters: All, Autopilot, News bot, You, Orders only. |
-| **Closed trades** | Each matched trade in the window: close time, agent, symbol, quantity, entry, exit, booked P&L. |
+| **Booked window** | **1D**, **3D**, **5D** or **10D** next to the page title. It changes only the booked figures and the profit chart, not open positions or the activity feed. |
+| **Agent cards** | One each for All, Autopilot, News bot (owner) and You, a swipeable row on a phone. Each shows the booked P&L for the window, the agent's state (Off, Signals only, Paper, LIVE, Paused), its open P&L, its trades today against the cap (the All card shows the win rate) and its last action. |
+| **Autopilot** | **Mode**, **Symbols**, **Check every** and **Portfolio**, the **Start autopilot** / **Stop autopilot** button, and a summary of your [trading rules](/docs/accounts/trading-rules) that links to them (**Edit rules ›**, or **Trading rules ›** before you set any). |
+| **News bot** (owner) | The bot's state and limits, **Start bot** / **Stop bot** and **Pause trading**. |
+| **Live activity** | Everything the agents did, all symbols, newest first. The autopilot's checks are grouped by cycle ("Autopilot · cycle 8 · 15 checked · 1 buy · 14 holds"). Orders, buy and sell decisions, skipped orders, errors, news bot judgements and closed trades get their own rows; holds are folded into one line per cycle. Each buy or sell row carries the same `B` / `S` tag as the chart and opens the [Chart](/docs/desk/chart-signals) on that signal. Filters: **All**, **Autopilot**, **News bot**, **You**, **Orders**. |
+| **Booked profit by agent** | One line per agent plus the total, closed trades only. Open positions are not in this line, because the program does not record open P&L over time. |
 
 The candles with each agent's buys and sells are on the **Chart** page; see
 [Reading the chart](/docs/desk/chart-signals). Open positions with their stop and target are on
@@ -33,16 +35,16 @@ The candles with each agent's buys and sells are on the **Chart** page; see
 
 The page shows two different numbers and never adds them together.
 
-- **Open** (tagged NOT BOOKED) is profit or loss on positions still held, if they were sold at
+- **Open** is profit or loss on positions still held, if they were sold at
   today's price. It changes with every price tick and can disappear before anything is sold. In
-  the All agents cell it is Alpaca's unrealized P&L for the account. Local portfolio positions are
+  the All card it is Alpaca's unrealized P&L for the account. Local portfolio positions are
   shown on a separate line. An agent's own Open figure is computed from its rows: (price now minus
   entry) times quantity. The rows can differ from the broker's total by a cent.
 - **Booked** is realized profit from trades that have been sold. It changes only when a sell
   fills. See the next section for how it is counted.
 
-"Account today" in the All agents cell is Alpaca's change in equity since yesterday's close. It
-includes both kinds and anything else that moved the account, so it is shown as its own figure.
+Today's change in account equity (open and booked together, plus anything else that moved the
+account) is on **Home** under **Account**, not on this page.
 
 ## Where stops and targets come from
 
@@ -53,17 +55,15 @@ position into the buy orders that built it. Sells are matched first-in-first-out
 booked profit. For each buy it returns the agent (from the order's `client_order_id` prefix), the
 shares still held, the entry price, the take-profit and stop prices, and whether those legs are
 still working. Shares it cannot match to a buy order (bought outside the window or outside this
-program) are shown as one row, "Not linked to an agent order".
+program) stay unattributed, and a position built by more than one agent says "Several agents".
 
-On a position row (on **Orders**), the bar between **Stop** and **Target** shows where the price is now. The tick marks
-the entry and the ring marks the price now. An order with no stop or no target says so in words
-instead of drawing the bar.
+On a position row (on **Orders**) the levels read `Stop 118.20 → Target 122.60`, or one line per agent
+when several agents' buys built the position with different levels. A position with neither says
+"No stop or target".
 
-A desk built before this endpoint answers 404, and then the page stops asking. When the endpoint
-returns an error instead, the page does the same for that refresh. In both cases it builds the rows from
-`/api/desk/account`: filled buy orders for the symbol, newest first, until they add up to the
-position. The target comes from the working sell limit order of the same size. The stop's price is
-not in that data, so the stop shows "—" and the header says stop prices need a server update.
+When that endpoint fails or is missing (an older desk), Orders falls back to the positions in
+`/api/desk/account` for that refresh. That data has no stop or target prices, so the positions say
+"No stop or target".
 
 Positions that the autopilot records to a local portfolio (record mode) are not at the broker and
 are not listed here; see them on **Orders** with the portfolio selected.
@@ -132,9 +132,11 @@ How they are drawn and what each tag means: [Reading the chart](/docs/desk/chart
 Claude's Robinhood activity appears as decisions and guard events, not as booked profit, because
 Robinhood fills are not visible to this program.
 
-## The simulation (not real)
+## The simulation (API only)
 
-Simulate replays the autopilot's technical strategy over the charted bars:
+`GET /api/desk/simulate/:symbol` replays the autopilot's technical strategy over the charted bars
+(see [API](/docs/reference/api)). The v5 pages do not show it; any simulated trade that reaches the
+chart has a dotted grey outline and says `SIM`.
 
 - Enter on a technical BUY at the bar's close.
 - Exit at the 2-ATR stop or the 3-ATR target (the stop first when one bar touches both), on a
@@ -144,20 +146,19 @@ Simulate replays the autopilot's technical strategy over the charted bars:
 - Signals that could not be entered are reported as skipped entries, not hidden.
 
 It is a replay of an algorithm on historical bars, not a record of orders, and has no fees, slippage or
-partial fills. It is always labeled NOT REAL and drawn dashed. The response includes `compute_ms`; the
-Rust replay of 365 bars took about 2 ms in a local measurement.
+partial fills.
 
 ## Why you might see nothing
 
 | You see | Reason |
 |---|---|
-| "DEMO DATA" and no trades | Demo mode: bars are simulated and no orders exist. Open positions say "Demo mode has no broker positions." |
-| "Nothing is held right now." | No open position at Alpaca. Record-mode autopilot positions live in a local portfolio and show on Orders. |
-| Stop shows "—" | `GET /api/desk/positions` is missing (the desk binary is older than it) or returned an error, so the rows were built from `/api/desk/account`, which has no stop prices. An older desk needs an update and restart. |
-| "The live stream dropped." | The websocket closed. The page retries with backoff and reads the server every 5 seconds meanwhile. |
-| "Cannot reach the desk." | Several requests in a row failed. The page keeps the last data it had and keeps retrying. |
-| A flat profit line | No closed trades in the window. Open positions are not booked. |
-| "no broker", "Alpaca account not configured" or "Alpaca orders unavailable" in the booked-profit chart's subtitle | Demo mode, no Alpaca keys, or the Alpaca orders call failed. Local portfolio fills still count. |
+| A **DEMO DATA** badge and no trades | Demo mode: bars are simulated and no orders exist. |
+| "No open positions" on Orders | No open position at Alpaca. Record-mode autopilot positions live in a local portfolio: pick it on Orders. |
+| "No stop or target" on a position | The buy had no bracket legs, or the positions endpoint failed and the rows were built from `/api/desk/account`, which has no stop prices. |
+| The connection dot says **Reconnecting** | The live stream closed. The page retries with backoff and reads the server every 5 seconds meanwhile. |
+| "Can’t reach the desk; retrying." | Several requests in a row failed. The page keeps the last data it had and keeps retrying. |
+| "No closed trades yet" and a flat profit line | No closed trades in the window. Open positions are not booked. |
+| "no broker" in the booked-profit chart's subtitle | Demo mode, no Alpaca keys, or the Alpaca orders call failed. Local portfolio fills still count. |
 | Sells listed as unmatched | The matching buy is older than the window. |
 
 ## Limits
@@ -169,5 +170,4 @@ Rust replay of 365 bars took about 2 ms in a local measurement.
 - Prices on the live desk depend on your Alpaca data feed (`iex` is delayed relative to SIP).
 - Live prices on the page come only for symbols it asks the stream to watch: the held symbols, the
   charted one and the autopilot's list, up to 40.
-- `GET /api/desk/positions` reads up to 500 recent orders. A position built from older buys shows
-  those shares as "Not linked to an agent order".
+- `GET /api/desk/positions` reads up to 500 recent orders. Shares from older buys stay unattributed.

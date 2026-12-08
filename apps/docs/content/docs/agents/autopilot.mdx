@@ -22,7 +22,8 @@ ATR-based stop and target, and the amount at risk.
 
 Your [trading rules](/docs/accounts/trading-rules): minimum confidence, trades per day, per-symbol
 cooldown, minimum price, market open, the entry window, open positions, position size caps and the
-allow and block lists. Each defaults to the server setting (`AUTOPILOT_*`). In `paper` and `live` it
+allow and block lists. Each defaults to the server setting (`AUTOPILOT_*`). The share of the account
+one symbol may take (`MAX_PORTFOLIO_ALLOCATION`, 25% by default) caps every buy. In `paper` and `live` it
 closes its own positions the set number of minutes before the close.
 
 When a rule stops a buy or sell, the signal is still journaled with the reason and shows on the chart
@@ -31,8 +32,8 @@ as an outlined, signal-only tag. See [Reading the chart](/docs/desk/chart-signal
 ## Driving it
 
 Use **Start** / **Stop** on Home, or the autopilot card on the **Agents** page to choose symbols,
-interval and mode (the defaults come from your trading rules). On desktop the commands `AP ON` and
-`AP OFF` work too. `DESK_AUTOPILOT_SYMBOLS=auto` picks today's in-play stocks each cycle.
+interval and mode (the defaults come from your trading rules). On desktop the `AP` command opens that
+card. `DESK_AUTOPILOT_SYMBOLS=auto` picks today's in-play stocks each cycle.
 
 <Callout>
 In demo mode the autopilot cannot trade, because it needs Alpaca's market clock.

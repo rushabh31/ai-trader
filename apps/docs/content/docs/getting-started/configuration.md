@@ -47,7 +47,7 @@ Out of the box nothing places an order:
 | Variable | Default | Meaning |
 |---|---|---|
 | `MAX_POSITION_PERCENTAGE` | `0.10` | Largest position, as a fraction of equity. |
-| `MAX_PORTFOLIO_ALLOCATION` | `0.25` | Largest share of the account in one symbol. |
+| `MAX_PORTFOLIO_ALLOCATION` | `0.25` | Largest share of the account in one symbol. Caps every autopilot buy, whatever the sizing method; it is the server default of the per-symbol cap in Trading rules. |
 | `STOP_LOSS_PCT` | `3.0` | Suggested stop distance in percent (also the analysis fallback when ATR is unavailable). |
 
 ## News and Alpaca
@@ -59,8 +59,8 @@ Out of the box nothing places an order:
 | `ANTHROPIC_API_KEY` | none | Optional. Anthropic (Claude) as a headline judge for the owner (or everyone, with `ADT_SHARE_SERVER_KEYS`). |
 | `ADT_ANTHROPIC_MODEL` | `claude-haiku-5-5` | Claude model for the key above. |
 | `OPENAI_API_KEY` | none | Optional. Any OpenAI-compatible endpoint as a headline judge. |
-| `OPENAI_BASE_URL` | none | Base URL of that endpoint. Must be a public `https` host. |
-| `ADT_OPENAI_MODEL` | none | Model id for that endpoint (required to use it). |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Base URL of that endpoint (OpenRouter, Groq, Together, ...). Must be a public `https` host unless `ADT_ALLOW_PRIVATE_MODEL_HOSTS=true`. |
+| `ADT_OPENAI_MODEL` | none | Model id for that endpoint. Required, unless the model is picked in the judging order in Settings. |
 | `ALPACA_API_KEY`, `ALPACA_SECRET_KEY` | none | Alpaca keys. Paper keys for paper; separate live keys for real money. |
 | `ALPACA_DATA_BASE_URL` | `https://data.alpaca.markets` | Market data host. |
 | `ALPACA_TRADING_BASE_URL` | `https://paper-api.alpaca.markets` | Trading host. |
@@ -139,22 +139,24 @@ The bot is long only. Bearish signals are journaled as `sell` decisions so they 
 | `DESK_ACCOUNT_INTERVAL` | `10` | Seconds between Alpaca account polls. |
 | `DESK_START_NEWSBOT` | `true` | Start the news bot as a supervised child process (owner only). |
 | `DESK_AUTOPILOT_MODE` | `signals` | The owner's autopilot at startup: `off`, `signals`, `record` (local portfolio), `paper` (Alpaca paper orders) or `live` (real money; also needs `ALPACA_LIVE_TRADING=true`). |
-| `DESK_AUTOPILOT_SYMBOLS` | `auto` | `auto` = today's in-play stocks each cycle, or a list like `NVDA,TSLA,AMD`. |
-| `DESK_AUTOPILOT_INTERVAL_SECONDS` | `300` | Seconds between autopilot cycles. |
-| `DESK_AUTOPILOT_PORTFOLIO` | `default` | Local portfolio used in `record` mode. |
+| `DESK_AUTOPILOT_SYMBOLS` | `auto` | `auto` = today's in-play stocks each cycle, or a list like `NVDA,TSLA,AMD`. Also the default symbols in Trading rules → How it runs. |
+| `DESK_AUTOPILOT_INTERVAL_SECONDS` | `300` | Seconds between autopilot cycles, 60 to 3600. Also the default interval in Trading rules. |
+| `DESK_AUTOPILOT_PORTFOLIO` | `default` | Local portfolio used in `record` mode. Also the default portfolio in Trading rules. |
 
 ## Accounts and connections
 
 The keys above (Alpaca, `TYPESAFE_*`, `ANTHROPIC_*`, `OPENAI_*`, `NEWS_API_KEY`) are the *server
 environment* keys of the owner, the first account. Everyone, the owner included, can add their own
-in [Settings → Connections](/docs/accounts/connections); a saved key wins over these. Commands run
-outside the desk (`adt newsbot`, `adt scan`, cron, the order guard) only read these.
+in [Settings → Connections](/docs/accounts/connections). **A key saved in Settings wins over the same
+key here**; these stay as the fallback. The news bot (`adt newsbot run`) follows the owner's saved
+keys and judging order when it can read them. Other commands run outside the desk (`adt scan`, cron,
+the order guard) only read these.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `ADT_MASTER_KEY` | none | 32 random bytes, base64 (`adt auth keygen`). Encrypts users' saved keys. Unset on a local install, the desk creates `master.key` next to `auth.db` (see the next row). |
-| `ADT_MASTER_KEY_AUTOGEN` | `true` (`false` in the Docker image) | With no key set, create `master.key` (mode 0600) next to `auth.db` on first start. `adt db backup` does not copy it: keep your own copy. `false` and no key: nobody can save connections. |
-| `ADT_ALLOW_PRIVATE_MODEL_HOSTS` | `false` | `true` lets **admins** save a private-network or `http://` model base URL (Ollama on the LAN). Do not set on a shared server. |
+| `ADT_MASTER_KEY_AUTOGEN` | `true` (`false` in the Docker image) | With no key set, create `master.key` (mode 0600) next to `auth.db` on first start. `adt db backup` does not copy it: keep your own copy somewhere else. Docker never creates it and reads the `adt_master_key` secret file instead (`ADT_MASTER_KEY_FILE`). `false` and no key: nobody can save connections. |
+| `ADT_ALLOW_PRIVATE_MODEL_HOSTS` | `false` | Admin only. `true` lets **admins** (nobody else) save a private-network or `http://` model base URL (Ollama on the LAN). Do not set on a shared server. |
 | `ADT_MASTER_KEY_OLD` | none | The previous key, only while running `adt auth rotate-key` (desk stopped). |
 | `ADT_AUTH_DB` | `auth.db` next to the journal | Accounts, sessions, saved keys and the activity log. |
 | `DESK_PUBLIC_ORIGIN` | none | The HTTPS address people use when the desk is behind a proxy, e.g. `https://desk.example.com`. |

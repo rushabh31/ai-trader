@@ -3,8 +3,8 @@ title: "News bot"
 description: "From an Alpaca headline to a bracket order, under rules in code."
 ---
 
-`adt newsbot run` streams Alpaca news, asks Jev to judge each headline, applies the `NEWSBOT_*`
-rules, and, if everything passes and execution is on, sends a market-entry **bracket order** with a
+`adt newsbot run` streams Alpaca news, asks the judge (Jev by default) about each headline, applies
+the news bot rules, and, if everything passes and execution is on, sends a market-entry **bracket order** with a
 take-profit and a stop-loss. There is no approval step.
 
 ## What a headline must pass
@@ -18,18 +18,23 @@ take-profit and a stop-loss. There is no approval step.
 
 Bearish signals are journaled as `sell` decisions so they get scored, but never shorted.
 
-## The bot inside the desk
+## The owner's settings
 
-The owner's desk can run the bot too (`DESK_START_NEWSBOT=true`). That bot uses the owner's
-connections from **Settings → Connections**: their news sources and their judging order. Its
-thresholds are in **Settings → Trading rules → News bot** and apply from the next headline.
+The desk runs the bot as a supervised child process (`DESK_START_NEWSBOT=true`), and that process is
+`adt newsbot run`. Once the owner's account exists, the bot uses the owner's Alpaca keys and judging
+order from **Settings → Connections**, and its thresholds from **Settings → Trading rules → News
+bot**, which apply from the next headline. If it cannot read them (no `auth.db` yet, or no judge it
+can use), it runs on `.env` alone: the env keys, Jev, and the `NEWSBOT_*` thresholds.
 
 The buy thresholds were tuned on Jev, and chat models are less well calibrated for single-headline
 trades. So when the first judge is not Typesafe, the bot runs **signals only**: it journals what it
 would do and places nothing, and its status says "Signals only: thresholds are calibrated for Jev".
-The owner can allow any model with the switch in Connections, which shows that warning next to it.
+The owner can allow any model with **Let the news bot order with any model** in Connections, which
+shows that warning next to it.
 
-The standalone `adt newsbot` command is unchanged: it reads `.env` only and judges with Jev.
+The pre-close flatten follows the execution mode the bot started with. If the bot later drops to
+signals only (for example you change the first judge), the positions it already opened are still
+closed before the bell.
 
 ## Modes
 
@@ -54,7 +59,7 @@ days are covered.
 
 ## Pausing
 
-**Pause trading** on the desk (or `BOT PAUSE`) keeps the bot judging and journaling headlines while
-it places no orders.
+**Pause trading** on the **Agents** page (the `BOT` command opens it) keeps the bot judging and
+journaling headlines while it places no orders.
 
 All settings: [Configuration](/docs/getting-started/configuration).

@@ -7,11 +7,11 @@ Open **Settings → Trading rules**. These are your rules for the autopilot. The
 before every order, not left to a model. If you never open the page you trade exactly as before:
 every field starts at the server default.
 
-{/* TODO(v5 integrator): add a screenshot of Settings → Trading rules from scripts/shots.mjs. */}
+{/* TODO screenshot: settings-rules-d-light.png — Settings → Trading rules on a desktop: summary sentence, presets, When to trade group */}
 
 At the top, one sentence restates what you chose, for example: "The autopilot buys when confidence
 is at least 65%, up to 3 times a day, risking 0.25% of equity per trade, and closes everything 10
-minutes before the bell." Under every field you see the server default ("Server default 50%").
+minutes before the bell." Under every field you see the server default ("Server default: 50%").
 
 ## Presets
 
@@ -46,11 +46,12 @@ sentiment threshold. Regular hours only. Short selling is not supported.
 |---|---|
 | By confidence (default) | 2% to 10% of capital, more for higher confidence, less when the stock is volatile |
 | Fixed dollars | the dollar amount ÷ price |
-| Percent of equity | a fixed share of your equity |
-| Risk based | equity × risk % ÷ (price − stop), so a wider stop means fewer shares |
+| A fixed % of equity | a fixed share of your equity |
+| Risk-based | equity × risk % ÷ (price − stop), so a wider stop means fewer shares |
 
 Then two caps that apply to every method: the largest position in dollars, and the most of your
-account one symbol may take.
+account one symbol may take (server default `MAX_PORTFOLIO_ALLOCATION`, 25%). The second caps every
+autopilot buy, whatever the sizing method.
 
 **When to get out.** Stop and target from ATR multiples (default 2× and 3×), or as fixed percents
 (default 3% and 4.5%). Every autopilot buy is a bracket order with these levels. The form shows the
@@ -85,8 +86,8 @@ Viewers cannot change rules. Nobody can change anyone else's.
   window) only stop or shrink **buys**. Selling shares you hold, a bracket's stop or target, and the
   end-of-day close are never blocked or resized.
 - On a live account the server's ceilings apply **last**: your rule can make a live order smaller or
-  rarer, never bigger. If your largest position is $2,000 and the live ceiling is $500, the page
-  says "Your limit $2,000 · live ceiling $500 applies". See [Real money](/docs/safety/live-money).
+  rarer, never bigger. If your largest position is $2,000 and the live ceiling is $500, the hint under
+  the field says "live ceiling $500 applies to real-money orders". See [Real money](/docs/safety/live-money).
 - The order guard limits for Claude and Robinhood (`TRADER_*`) are separate and unchanged.
 
 ## Where the defaults come from

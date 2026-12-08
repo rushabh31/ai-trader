@@ -50,9 +50,9 @@ autopilot only reports, and Alpaca points at the paper account.
 
 ## See it
 
-<!-- TODO(v5 integrator): these are pre-v5 screenshots. Replace with Home, Chart (signals overlay)
-     and a phone shot from scripts/shots.mjs on an isolated demo desk, keeping the file names or
-     updating the paths below. -->
+<!-- TODO screenshot: home-d-light.png — Home on a desktop in demo mode (dark variant: home-d-dark.png) -->
+<!-- TODO screenshot: chart-d-light.png — Chart on a desktop with the signals overlay and legend (dark variant: chart-d-dark.png) -->
+<!-- TODO screenshot: home-m-light.png — Home on a phone with the bottom tab bar -->
 
 <div align="center">
 
@@ -93,6 +93,14 @@ machine. A short welcome flow then helps you connect a broker, pick a model and 
 every step can be skipped. Add other people with `adt user add <name> --role trader` or the Admin
 page; they connect their own keys in Settings → Connections. See the
 [quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/) for paper keys.
+
+On tablets and desktops, press `/` to type a symbol or a command (`NVDA AN`, `BUY 5 NVDA`, `RULES`)
+and `?` for the list. Old links still work: `/desk` opens Home and `/account` opens Settings.
+
+Keys saved in Settings are encrypted with a master key. With none set, the desk creates `master.key`
+(mode 0600) next to `auth.db`. `adt db backup` does not copy it, so keep a copy of your own. Docker
+uses the `adt_master_key` secret file instead. A key saved in Settings wins over the same key in
+`.env`.
 
 ## How it fits together
 

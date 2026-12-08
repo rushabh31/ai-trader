@@ -6,12 +6,13 @@ description: "Connect your broker, choose the AI model that judges headlines, pi
 Open **Settings → Connections**. It has three groups: **Trading accounts**, **AI models** and
 **News**. Each provider is one card.
 
-{/* TODO(v5 integrator): add a screenshot of Settings → Connections (light and dark) from scripts/shots.mjs. */}
+{/* TODO screenshot: settings-connections-d-light.png — Settings → Connections on a desktop: Trading accounts, AI models with Judging order, News */}
+{/* TODO screenshot: settings-connections-d-dark.png — the same Connections view in the dark theme */}
 
 | Group | Card | You paste | Used for |
 |---|---|---|---|
-| Trading accounts | Alpaca · Paper | key ID, secret | paper orders, account, positions, your quotes, Alpaca news |
-| Trading accounts | Alpaca · Live | key ID, secret | real-money orders, only after you switch to live (below) |
+| Trading accounts | Alpaca paper | key ID, secret | paper orders, account, positions, your quotes, Alpaca news |
+| Trading accounts | Alpaca live (real money) | key ID, secret | real-money orders, only after you switch to live (below) |
 | AI models | Typesafe (Jev) | API key; optional base URL and model | judging headlines |
 | AI models | Anthropic (Claude) | API key; optional model | judging headlines |
 | AI models | OpenAI-compatible | API key, model; optional base URL | judging headlines (OpenAI, OpenRouter, Groq, Together, ...) |
@@ -63,8 +64,8 @@ cached, so the same headline is not judged twice by the same model.
 
 <Callout title="The news bot and other models">
 The news bot's buy thresholds were tuned on Jev. When your first judge is not Typesafe, the bot
-only **signals** (journals what it would do, places nothing) unless the owner turns on the switch to
-allow any model. See [News bot](/docs/agents/news-bot).
+only **signals** (journals what it would do, places nothing) unless the owner turns on **Let the news
+bot order with any model**. See [News bot](/docs/agents/news-bot).
 </Callout>
 
 ### Local models
@@ -82,7 +83,7 @@ NewsAPI fills in when it has nothing. At least one must stay on.
 
 - No Alpaca: Home and Chart say "Connect Alpaca" in place of quotes. Orders and the autopilot are
   off. In demo mode (`DESK_DEMO_MODE=true`) everyone gets simulated quotes instead.
-- No model: headline judgments show "not connected". Technical signals still work.
+- No model: headline judgments are off. Technical signals still work.
 - No NewsAPI: only Alpaca news is used.
 
 The server can let people without their own model or NewsAPI key use its keys
@@ -91,11 +92,15 @@ shared, and a key you save always wins over a shared one.
 
 ## The owner and `.env`
 
-The owner can now save keys here too. A saved key wins; the keys in `.env` stay as the fallback and
-their card says **From the server environment**. Nothing in `.env` stops working. Two things to know:
+The owner can now save keys here too. **A key saved in Settings wins over `.env`**; the keys in
+`.env` stay as the fallback and their card says **From the server environment**. Nothing in `.env`
+stops working. Things to know:
 
-- Commands run outside the desk (`adt newsbot`, `adt scan`, cron jobs, the order guard) still read
-  `.env` only.
+- The news bot (`adt newsbot run`, which is also how the desk runs it) uses the owner's saved keys,
+  judging order and trading rules once the owner's account exists, and falls back to `.env` when it
+  cannot read them.
+- Other commands run outside the desk (`adt scan`, cron jobs, the order guard) still read `.env`
+  only.
 - If you move your **Alpaca** keys into Settings, the dividend strategy stops contributing to your
   analyses (it only knows the `.env` keys). The Alpaca card says so before you save. Remove the saved
   key to go back. Adding a model or news key here has no such cost.

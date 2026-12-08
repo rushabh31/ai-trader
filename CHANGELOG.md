@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ---
 
-## [Unreleased]
+## [0.3.0] - 2026-12-07
 
 ### Added (v5: Deskpilot)
 - Provider choice in Settings → Connections, grouped as Trading accounts, AI models and News:
@@ -37,19 +37,33 @@ All notable changes to this project will be documented in this file.
 ### Changed (v5: Deskpilot)
 - The product is now called **Deskpilot** ("AI agents trade your desk. Your limits decide."). The
   command stays `adt`, and every env var, cookie, file and database name is unchanged.
-- New layout, mobile first: five places (Home, Chart, Agents, Orders, Settings), a bottom tab bar on
+- Mobile-friendly redesign: five places (Home, Chart, Agents, Orders, Settings), a bottom tab bar on
   phones and a top bar on wider screens, one chart with the agents' signals instead of two, the order
   ticket as a sheet with a review step, 44 px touch targets and no text under 12 px. `/desk` redirects
   to Home and `/account` to Settings.
 - The owner can save keys in Settings too; a saved key wins and `.env` stays as the fallback
-  ("From the server environment"). Commands outside the desk still read `.env` only. Moving the
-  owner's Alpaca keys into Settings turns off the dividend strategy for their analyses.
+  ("From the server environment"). Other commands outside the desk (`adt scan`, cron, the order
+  guard) still read `.env` only. Moving the owner's Alpaca keys into Settings turns off the dividend
+  strategy for their analyses.
 - Sentiment in every analysis, the owner's included, now comes from the user's selected news sources
   and judging order.
-- The desk's news bot only signals (places nothing) when its first judge is not Typesafe, unless the
-  owner allows any model. The `adt newsbot` command is unchanged.
+- The news bot (`adt newsbot run`, which the desk supervises) uses the owner's saved keys, judging
+  order and trading rules once the owner's account exists; without them it runs on `.env` as before.
 - Custom model base URLs must be public https hosts, checked on every call; local endpoints need
   `ADT_ALLOW_PRIVATE_MODEL_HOSTS=true` and an admin.
+- The command box (tablet and desktop): `/` focuses it and `?` lists the commands: `SYMBOL`,
+  `SYMBOL AN`, `SYMBOL JG`, `BUY`/`SELL SYMBOL N`, `ADD`/`DEL SYMBOL`, `AP`, `BOT`, `ORDERS`, `RULES`,
+  `SETTINGS`, `PF name`, and the timeframes on the Chart page.
+
+### Behaviour changes (v5: Deskpilot)
+- `MAX_PORTFOLIO_ALLOCATION` (25% by default) now caps every autopilot BUY, whatever the sizing
+  method.
+- Once the owner picks a model in Settings, the news bot only signals (places nothing) when its first
+  judge is not Typesafe (Jev), unless the owner turns on "Let the news bot order with any model".
+- A key saved in Settings wins over the same key in `.env`; `.env` stays the fallback.
+- The news bot's pre-close flatten follows the execution mode it started with, so dropping to
+  signals only later never leaves its positions open overnight.
+- Old pages redirect: `/desk` goes to `/` (Home) and `/account` to `/settings`.
 
 ### Added
 - Accounts. The desk always asks for a username and password, also on 127.0.0.1. The first

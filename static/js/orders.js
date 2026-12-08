@@ -1,5 +1,5 @@
 /**
- * Orders (/orders): "What do I hold, what is working, what happened?" (docs/design/v5.md 5.3).
+ * Portfolio (/portfolio): "What do I hold, what is working, what happened?" (docs/design/v5.md 5.3).
  * Positions (with stop, target and the agent that opened them), open orders (Cancel) and history,
  * for the Alpaca account or a local portfolio. "Close position" opens the order ticket with a
  * sell prefilled; it never sends by itself. Owner: workstream D.
@@ -8,7 +8,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const { esc, fmt } = UI;
-  const shell = UI.mountShell({ page: 'orders' });
+  const shell = UI.mountShell({ page: 'portfolio' });
   const OPEN = new Set(['new', 'accepted', 'pending_new', 'partially_filled', 'held', 'accepted_for_bidding', 'pending_replace', 'pending_cancel']);
   const TABS = ['positions', 'open', 'history'];
   const VIEW_ONLY = 'View-only access: ask an admin for the trader role to trade.';
@@ -140,7 +140,7 @@
         </div>
         <p class="list-row-meta num orders-levels">${esc(levels(p))}</p>
         <div class="orders-actions">
-          <a class="btn" href="/chart/${encodeURIComponent(p.symbol)}">Chart<span class="sr-only"> ${esc(p.symbol)}</span></a>
+          <a class="btn" href="/trade/${encodeURIComponent(p.symbol)}">Chart<span class="sr-only"> ${esc(p.symbol)}</span></a>
           <button type="button" class="btn btn-sell" data-close="${esc(p.symbol)}" data-qty="${esc(Math.abs(+p.qty))}"${isViewer() ? ` disabled title="${esc(VIEW_ONLY)}"` : ''}>Close position<span class="sr-only"> ${esc(p.symbol)}</span></button>
         </div>
       </section>`;

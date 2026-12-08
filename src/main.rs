@@ -1,4 +1,4 @@
-//! adt: the Deskpilot command line (see `brand.rs`), as one fast Rust binary.
+//! adt: the DeskPilot command line (see `brand.rs`), as one fast Rust binary.
 //!
 //! Subcommands (they replace the old `python -m trader.<module>` commands):
 //!   adt status | scan | news | sizing | analysis | journal | portfolios

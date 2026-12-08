@@ -332,7 +332,7 @@
       const li = document.createElement('li');
       const a = document.createElement('a');
       a.className = 'list-row home-sig';
-      a.href = `/chart/${encodeURIComponent(s.symbol)}${s.id ? `?signal=${encodeURIComponent(s.id)}` : ''}`;
+      a.href = `/trade/${encodeURIComponent(s.symbol)}${s.id ? `?signal=${encodeURIComponent(s.id)}` : ''}`;
       const trade = (S.signals.trades || []).find((t) => t.exit && t.exit.signal_id === s.id) || (S.signals.trades || []).find((t) => t.open && t.entry && t.entry.signal_id === s.id);
       const pnl = trade ? fmt.num(trade.pnl) : null;
       a.appendChild(UI.signalTag(s));
@@ -384,11 +384,11 @@
       const q = S.quotes[p.symbol];
       const upl = fmt.num(p.unrealized_pl);
       const who = agentOfPosition(p);
-      return `<li><a class="list-row" href="/chart/${encodeURIComponent(p.symbol)}">`
+      return `<li><a class="list-row" href="/trade/${encodeURIComponent(p.symbol)}">`
         + `<div class="list-row-main"><b class="list-row-title">${esc(p.symbol)}</b> <span class="list-row-meta num">${esc(+p.qty)} @ ${esc(fmt.px(p.avg_entry_price))}${who ? ` · ${esc(who)}` : ''}</span>`
         + `${q ? `<div class="list-row-meta num">now ${esc(fmt.px(q.last))}</div>` : ''}</div>`
         + `<span class="list-row-side num ${dirClass(upl)}">${upl === null ? '—' : `${arrow(upl)}${esc(fmt.money(upl, true))}`}</span></a></li>`;
-    }).join('') + (all.length > 4 ? `<li><a class="list-row home-more" href="/orders">All ${all.length} positions ›</a></li>` : '');
+    }).join('') + (all.length > 4 ? `<li><a class="list-row home-more" href="/portfolio">All ${all.length} positions ›</a></li>` : '');
   }
 
   /* ═══ Watchlist ═══ */
@@ -400,7 +400,7 @@
     ul.innerHTML = list.map((s) => {
       const q = S.quotes[s];
       const ch = q ? fmt.num(q.change_pct) : null;
-      return `<li class="home-watch-item" data-sym="${esc(s)}"><a class="list-row" href="/chart/${encodeURIComponent(s)}">`
+      return `<li class="home-watch-item" data-sym="${esc(s)}"><a class="list-row" href="/trade/${encodeURIComponent(s)}">`
         + `<b class="list-row-title grow">${esc(s)}</b><span class="num home-last">${q ? esc(fmt.px(q.last)) : '—'}</span>`
         + `<span class="pill num home-chg ${ch > 0 ? 'pill-ok' : ch < 0 ? 'pill-bad' : ''}">${ch === null ? '—' : `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${esc(fmt.pct(ch))}`}</span></a>`
         + `${editing ? `<button type="button" class="btn btn-quiet btn-sm home-watch-rm" data-rm="${esc(s)}" aria-label="Remove ${esc(s)} from the watchlist">Remove</button>` : ''}</li>`;

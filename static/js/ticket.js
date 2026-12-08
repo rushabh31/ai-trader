@@ -11,7 +11,7 @@
  *       resolves with the /api/desk/orders answer once submitted, or null when closed
  *
  * Additions by D (not frozen): `route` ('alpaca' or a local portfolio name) preselects where the
- * order goes (Orders' "Close position" uses it). Needs brand.js, desk-api.js and ui.js.
+ * order goes (Portfolio's "Close position" uses it). Needs brand.js, desk-api.js and ui.js.
  * The server's own guards (role, live gate, live ceilings, order guard) still decide; this
  * sheet only collects the order and asks twice.
  */
@@ -256,7 +256,7 @@ const Ticket = (() => {
           sheet.close();
         } catch (err) {
           // A dropped connection leaves the outcome unknown: say so rather than "failed".
-          setError(err.network ? 'Lost the connection to the server, so this order may or may not have been sent. Check Orders before sending it again.'
+          setError(err.network ? 'Lost the connection to the server, so this order may or may not have been sent. Check Portfolio before sending it again.'
             : err.status === 403 && !err.code?.startsWith('password') ? (err.message || VIEW_ONLY) : (err.message || 'The order was refused.'));
           send.disabled = false; send.textContent = label;
         } finally {

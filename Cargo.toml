@@ -2,7 +2,7 @@
 name = "adt"
 version = "0.3.0"
 edition = "2021"
-description = "Deskpilot: AI trading desk with a news bot, an autopilot, an order guard, a journal and a live desk, in Rust"
+description = "DeskPilot: AI trading desk with a news bot, an autopilot, an order guard, a journal and a live desk, in Rust"
 license = "MIT"
 publish = false
 default-run = "adt"

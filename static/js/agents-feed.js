@@ -482,7 +482,7 @@
   }
   // Where a row opens: the chart on that signal (by id when the event carries one, else by time and side).
   function chartHref(sym, sig, ev, t) {
-    const base = `/chart/${encodeURIComponent(sym)}`;
+    const base = `/trade/${encodeURIComponent(sym)}`;
     const id = ev && (ev.signal_id || (ev.data && typeof ev.data === 'object' && ev.data.signal_id));
     if (id) return `${base}?signal=${encodeURIComponent(id)}`;
     if (sig) return `${base}?t=${Math.round(t / 1000)}&side=${sig.side}`;
@@ -497,7 +497,7 @@
       + `${why ? `<span class="why">${why}</span>` : ''}</span>`;
     const klass = `feed-row${error ? ' lv-error' : ''}${f.cls}`;
     return sym
-      ? `<a class="${klass}" href="${esc(href || `/chart/${encodeURIComponent(sym)}`)}" data-k="${esc(id)}" data-fk="s:${esc(id)}"${f.style}>${body}</a>`
+      ? `<a class="${klass}" href="${esc(href || `/trade/${encodeURIComponent(sym)}`)}" data-k="${esc(id)}" data-fk="s:${esc(id)}"${f.style}>${body}</a>`
       : `<div class="${klass}" data-k="${esc(id)}"${f.style}>${body}</div>`;
   }
   function eventRow(rec) {

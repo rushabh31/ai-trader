@@ -1,6 +1,6 @@
 //! Live trading desk: a browser window onto the agents, plus a manual ticket.
 //!
-//!     adt desk            # http://127.0.0.1:8000/   (chart: /chart/NVDA, agents: /agents)
+//!     adt desk            # http://127.0.0.1:8000/   (trade: /trade/NVDA, agents: /agents)
 //!
 //! Every page and API call needs a signed-in user (design sections 5 and 6.6). Each user has
 //! their own runtime (`tenants::UserRuntime`): journal file, portfolios, broker, data clients
@@ -1332,10 +1332,14 @@ pub fn router(desk: AppState) -> Router {
     // browser keeps a `#fragment` (`/account#password`) across the redirect.
     let pages = Router::<()>::new()
         .route("/", page("home.html"))
-        .route("/chart", page("chart.html"))
-        .route("/chart/:symbol", page("chart.html"))
+        .route("/trade", page("trade.html"))
+        .route("/trade/:symbol", page("trade.html"))
         .route("/agents", page("agents.html"))
-        .route("/orders", page("orders.html"))
+        .route("/portfolio", page("portfolio.html"))
+        // Renamed pages: the old paths answer 308 with the symbol and the query kept.
+        .route("/chart", get(renamed_page))
+        .route("/chart/:symbol", get(renamed_page))
+        .route("/orders", get(renamed_page))
         .route("/settings", page("settings.html"))
         .route("/welcome", page("welcome.html"))
         .route("/desk", get(|| async { Redirect::to("/") }))
@@ -1369,6 +1373,24 @@ pub fn router(desk: AppState) -> Router {
         .merge(onboarding_routes)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(auth.clone(), security_headers_with))
+}
+
+/// `/chart[/SYMBOL]` is now `/trade[/SYMBOL]` and `/orders` is `/portfolio`. The path stays
+/// percent-encoded as the browser sent it, and the query string is kept.
+async fn renamed_page(uri: axum::http::Uri) -> Redirect {
+    Redirect::permanent(&renamed_page_target(uri.path(), uri.query()))
+}
+
+fn renamed_page_target(path: &str, query: Option<&str>) -> String {
+    let mut to = match path.strip_prefix("/chart") {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("/trade{rest}"),
+        _ => "/portfolio".to_string(),
+    };
+    if let Some(q) = query.filter(|q| !q.is_empty()) {
+        to.push('?');
+        to.push_str(q);
+    }
+    to
 }
 
 async fn serve_page(path: &std::path::Path) -> Response {
@@ -2175,7 +2197,7 @@ pub async fn serve() -> i32 {
             return 2;
         }
     };
-    println!("{} on http://{host}:{port}/  (chart: /chart, agents & booked P&L: /agents)", crate::brand::APP_NAME);
+    println!("{} on http://{host}:{port}/  (trade: /trade, agents & booked P&L: /agents)", crate::brand::APP_NAME);
     let app = router(desk.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let on_stop = desk.clone();
     let shutdown = async move {
@@ -2223,7 +2245,7 @@ mod tests {
         // docs/design/v5.md 7.5: every page a route serves (desk.html and account.html retired
         // at integration; /desk and /account are redirects).
         let pages = [
-            "home.html", "chart.html", "agents.html", "orders.html", "settings.html", "welcome.html",
+            "home.html", "trade.html", "agents.html", "portfolio.html", "settings.html", "welcome.html",
             "login.html", "admin.html",
         ];
         // No page sits in static/ that no route serves.
@@ -2728,7 +2750,7 @@ mod tests {
             }
             r.body(Body::empty()).unwrap()
         };
-        let pages = ["/", "/chart", "/chart/NVDA", "/agents", "/orders", "/settings", "/welcome", "/desk", "/account"];
+        let pages = ["/", "/trade", "/trade/NVDA", "/agents", "/portfolio", "/settings", "/welcome", "/desk", "/account"];
         // Signed out: every page goes to the login page.
         for uri in pages {
             let (s, h, _) = t.full(get(uri, None)).await;
@@ -2958,9 +2980,23 @@ mod tests {
             let (s, h, _) = t.full(get(uri, Some(&a.cookie))).await;
             assert_eq!((s, h["location"].to_str().unwrap()), (StatusCode::SEE_OTHER, to), "{uri}");
         }
+        // The renamed pages: a permanent redirect that keeps the symbol and the query.
+        for (uri, to) in [
+            ("/chart", "/trade"),
+            ("/chart/NVDA", "/trade/NVDA"),
+            ("/chart/BRK.B?ticket=buy&qty=5", "/trade/BRK.B?ticket=buy&qty=5"),
+            ("/orders", "/portfolio"),
+            ("/orders?source=default", "/portfolio?source=default"),
+        ] {
+            let (s, h, _) = t.full(get(uri, Some(&a.cookie))).await;
+            assert_eq!((s, h["location"].to_str().unwrap()), (StatusCode::PERMANENT_REDIRECT, to), "{uri}");
+            let (s, h, _) = t.full(get(uri, None)).await;
+            assert_eq!(s, StatusCode::SEE_OTHER, "signed-out {uri}");
+            assert!(h["location"].to_str().unwrap().starts_with("/login"), "signed-out {uri}");
+        }
         let admin = t.user("root", Role::Admin);
         let stamp = format!("?v={}", env!("CARGO_PKG_VERSION"));
-        for uri in ["/", "/chart", "/chart/NVDA", "/agents", "/orders", "/settings", "/welcome", "/login", "/admin"] {
+        for uri in ["/", "/trade", "/trade/NVDA", "/agents", "/portfolio", "/settings", "/welcome", "/login", "/admin"] {
             let (s, _, body) = t.full(get(uri, Some(&admin.cookie))).await;
             assert_eq!(s, StatusCode::OK, "{uri}");
             assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");

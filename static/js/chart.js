@@ -3,8 +3,8 @@
  * overlay (section 3), timeframes and indicators, Buy and Sell (the ticket sheet from ticket.js),
  * and the Signal, Activity and News panels. Owner: workstream E.
  *
- * URL: /chart/:symbol, optionally ?signal=<signal id> (or ?t=<unix seconds>&side=buy|sell) to open
- * a signal's details, as Home and Agents link to. /chart opens the last symbol.
+ * URL: /trade/:symbol, optionally ?signal=<signal id> (or ?t=<unix seconds>&side=buy|sell) to open
+ * a signal's details, as Home and Agents link to. /trade opens the last symbol.
  */
 (() => {
   'use strict';
@@ -87,7 +87,7 @@
 
   let core = null;
   let overlay = null;
-  const shell = UI.mountShell({ page: 'chart' });
+  const shell = UI.mountShell({ page: 'trade' });
 
   /* ── boot ── */
   async function start() {
@@ -131,7 +131,7 @@
     bindSocket();
     loadMinConfidence();
 
-    const fromPath = decodeURIComponent((location.pathname.match(/^\/chart\/([^/?#]+)/) || [])[1] || '').toUpperCase();
+    const fromPath = decodeURIComponent((location.pathname.match(/^\/trade\/([^/?#]+)/) || [])[1] || '').toUpperCase();
     const last = store.get('adt_chart_symbol', store.get('adt_desk_symbol', null));
     const sym = SYMBOL_RE.test(fromPath) ? fromPath : SYMBOL_RE.test(last || '') ? last : null;
     if (sym) setSymbol(sym, { replace: true });
@@ -263,7 +263,7 @@
     S.symbol = sym;
     store.set('adt_chart_symbol', sym);
     store.set('adt_desk_symbol', sym);
-    const url = `/chart/${encodeURIComponent(sym)}${location.search && replace ? location.search : ''}`;
+    const url = `/trade/${encodeURIComponent(sym)}${location.search && replace ? location.search : ''}`;
     if (location.pathname + location.search !== url) history[replace ? 'replaceState' : 'pushState']({ sym }, '', url);
     $('cp-sym').textContent = sym;
     shell.setTitle(sym);
@@ -283,7 +283,7 @@
     if (!wide()) openSwitcher(false);
   }
   window.addEventListener('popstate', () => {
-    const p = decodeURIComponent((location.pathname.match(/^\/chart\/([^/?#]+)/) || [])[1] || '').toUpperCase();
+    const p = decodeURIComponent((location.pathname.match(/^\/trade\/([^/?#]+)/) || [])[1] || '').toUpperCase();
     if (SYMBOL_RE.test(p) && p !== S.symbol) setSymbol(p, { replace: true });
   });
   $('cp-switch').addEventListener('submit', (e) => {
@@ -382,7 +382,7 @@
       }
       sig = best && best.s;
     }
-    history.replaceState(history.state, '', `/chart/${encodeURIComponent(S.symbol)}`);
+    history.replaceState(history.state, '', `/trade/${encodeURIComponent(S.symbol)}`);
     if (!sig) { UI.toast('That signal is not on this chart any more.', { kind: 'warn' }); return; }
     overlay.select(sig.id);
     openDetail(sig);

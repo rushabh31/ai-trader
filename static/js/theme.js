@@ -1,9 +1,12 @@
 /**
- * Theme: light and dark, the logo and wordmark, chart colours and actor glyphs (Ennead design).
- * Loaded on every page after brand.js. Owner: workstream D.
+ * Theme: dark (the default) and light, the colour-blind palette, chart colours and actor glyphs.
+ * Loaded on every page after brand.js. theme-boot.js has already applied both before the first
+ * paint; this file changes and remembers them.
  *
  *   Theme.toggle()              switch light/dark, remember it, fire `themechange` on window
  *   Theme.set('light'|'dark')   the same with an explicit theme
+ *   Theme.palette()             'default' | 'colorblind' (blue/orange for gain and loss)
+ *   Theme.setPalette(name)      set it on <html data-cb>, remember it, fire `themechange`
  *   Theme.color(token, alpha?)  a CSS token resolved to rgba() for canvas charts
  *   Theme.chartOptions(extra), Theme.candleOptions()   lightweight-charts options
  *   Theme.glyph(agent, size?), Theme.neutralGlyph(size?)   actor glyph HTML
@@ -16,26 +19,30 @@
   const root = document.documentElement;
   // Static assets carry ?v=<version> (see the page); the logo follows so an upgrade shows the new one.
   const assetQuery = ((document.currentScript?.src || '').match(/[?&]v=[^&]+/) || [''])[0].replace(/^&/, '?');
-  const saved = () => {
-    try {
-      const v = localStorage.getItem('adt_theme') || localStorage.getItem('ennead-theme'); // the old key is read once
-      if (v && !localStorage.getItem('adt_theme')) localStorage.setItem('adt_theme', v);
-      return v;
-    } catch { return null; }
-  };
-  // The Ennead reference opens in light.
-  root.dataset.theme = saved() === 'dark' ? 'dark' : 'light';
+  const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: not remembered */ } };
+  // Dark is the default; light is a choice.
+  root.dataset.theme = read('adt_theme') === 'light' ? 'light' : 'dark';
+  if (read('adt_cb') === 'on') root.dataset.cb = 'on'; else delete root.dataset.cb;
   // The browser's own chrome follows the page theme, whatever the system says.
-  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#090B10' : '#F5F6F8'));
+  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#0A0C10' : '#F4F5F7'));
   syncChrome();
 
   function set(theme) {
-    root.dataset.theme = theme === 'dark' ? 'dark' : 'light';
-    try { localStorage.setItem('adt_theme', root.dataset.theme); } catch { /* private window: not remembered */ }
+    root.dataset.theme = theme === 'light' ? 'light' : 'dark';
+    write('adt_theme', root.dataset.theme);
     syncChrome();
     window.dispatchEvent(new Event('themechange'));
   }
   const toggle = () => set(root.dataset.theme === 'dark' ? 'light' : 'dark');
+  const palette = () => (root.dataset.cb === 'on' ? 'colorblind' : 'default');
+  // Charts read their colours on `themechange`, so the palette fires it too.
+  function setPalette(name) {
+    const on = name === 'colorblind';
+    if (on) root.dataset.cb = 'on'; else delete root.dataset.cb;
+    write('adt_cb', on ? 'on' : 'off');
+    window.dispatchEvent(new Event('themechange'));
+  }
 
   // Canvas charts need concrete colours, so resolve a token through a probe element.
   let probe;
@@ -43,14 +50,14 @@
     if (!probe) { probe = document.createElement('i'); probe.hidden = true; document.body.appendChild(probe); }
     probe.style.color = `var(--${token})`;
     const parts = getComputedStyle(probe).color.match(/[\d.]+/g);
-    if (!parts) return '#7F8998';
+    if (!parts) return '#8490A0';
     const [r, g, b, a = 1] = parts;
     return `rgba(${r}, ${g}, ${b}, ${alpha ?? a})`;
   }
 
   const chartOptions = (extra = {}) => ({
-    // Transparent: the card shows through.
-    layout: { background: { color: 'transparent' }, textColor: color('dim'), fontFamily: getComputedStyle(document.body).fontFamily, fontSize: 11, attributionLogo: false },
+    // Transparent: the card shows through. Axis figures are Geist Mono, like every figure.
+    layout: { background: { color: 'transparent' }, textColor: color('text-3'), fontFamily: getComputedStyle(root).getPropertyValue('--mono').trim() || getComputedStyle(document.body).fontFamily, fontSize: 12, attributionLogo: false },
     grid: { vertLines: { visible: false }, horzLines: { color: color('text', 0.06) } },
     crosshair: {
       mode: window.LightweightCharts.CrosshairMode.Normal,
@@ -62,8 +69,8 @@
   });
 
   const candleOptions = () => {
-    const up = color('green');
-    const down = color('red');
+    const up = color('up');
+    const down = color('down');
     return { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down };
   };
 
@@ -82,12 +89,12 @@
     return `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${GLYPH[a]}"/></svg></span>`;
   }
   // An actor we cannot name gets a neutral glyph.
-  const neutralGlyph = (size = '') => glyph('other', size).replace('<span ', '<span style="--c:var(--dim)" ');
+  const neutralGlyph = (size = '') => glyph('other', size).replace('class="ag', 'class="ag ag-neutral');
 
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-brand]').forEach((el) => {
       // The mark animates by itself (CSS inside the SVG) and carries no live state.
-      el.innerHTML = `<img class="logo" src="/static/img/logo.svg${assetQuery}" alt=""><b class="wordmark">${window.Brand ? Brand.name : ''}</b>`;
+      el.innerHTML = `<img class="app-logo" src="/static/img/logo.svg${assetQuery}" alt="" width="28" height="28"><b class="app-wordmark-text">${window.Brand ? Brand.name : ''}</b>`;
     });
     // Static glyphs in the markup (tabs, crew cells).
     document.querySelectorAll('[data-glyph]').forEach((el) => { el.outerHTML = glyph(el.dataset.glyph, el.dataset.size); });
@@ -165,5 +172,5 @@
     card.querySelector('[data-expand]').focus();
   });
 
-  window.Theme = { set, toggle, color, chartOptions, candleOptions, glyph, neutralGlyph, tidy, rich, esc, usd };
+  window.Theme = { set, toggle, palette, setPalette, color, chartOptions, candleOptions, glyph, neutralGlyph, tidy, rich, esc, usd };
 })();

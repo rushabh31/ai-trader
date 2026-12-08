@@ -549,7 +549,7 @@
     AgentsFeed.init({
       root: $('feed'), filterEl: $('feed-filter'), newBtn: $('feed-new'), subEl: $('feed-sub'),
       onFilter: (a) => { S.filter = a; renderCards(); },
-      onSymbol: (sym) => { location.href = `/chart/${encodeURIComponent(sym)}`; },
+      onSymbol: (sym) => { location.href = `/trade/${encodeURIComponent(sym)}`; },
     });
     if (!newsbotOn()) $('feed-filter').querySelector('[data-agent=newsbot]').hidden = true;
     renderAll();

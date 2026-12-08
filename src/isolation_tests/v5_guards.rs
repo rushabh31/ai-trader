@@ -42,7 +42,7 @@ fn with_body(call: Call, body: &Value) -> Call {
 }
 
 /// v5 pages (5.2). `/desk` and `/account` are the old paths that become redirects.
-pub const V5_PAGES: &[&str] = &["/", "/chart", "/chart/NVDA", "/agents", "/orders", "/settings", "/welcome", "/desk", "/account"];
+pub const V5_PAGES: &[&str] = &["/", "/trade", "/trade/NVDA", "/agents", "/portfolio", "/settings", "/welcome", "/desk", "/account"];
 
 #[test]
 fn every_v5_route_needs_a_session() {

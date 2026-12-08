@@ -1,99 +1,151 @@
 /**
- * UI: the v5 shell and shared components (docs/design/v5.md 5.2 and 5.4).
+ * UI: the app shell and the shared components ("Quiet Instrument" design; styles in
+ * css/tokens.css and css/app.css). Load order on every page: brand.js, theme.js, desk-api.js,
+ * ui.js, then the page script. No inline script or style anywhere (CSP).
  *
- * Owner: workstream D. The INTERFACE below is frozen by v5 Phase 0 (every page codes against
- * it); D replaces the bodies. Load order on every v5 page: brand.js, theme.js, desk-api.js,
- * ui.js, then the page script. No inline script or style anywhere (CSP, 5.9).
- *
- *   UI.PLACES                       [{id, label, href}] for home, chart, agents, orders, settings
+ *   UI.PLACES                       [{id, label, href, icon}]: home, trade, agents, portfolio, settings
  *   UI.mountShell({page, title?})   -> shell. Idempotent: a second call returns the same shell.
- *                                   Builds the skip link, the top bar (title, status badges, one
- *                                   page action slot) and the navigation (bottom tab bar under
- *                                   768 px, top links above), marks `page` with aria-current,
- *                                   and loads the signed-in user (redirects to /login if none).
- *                                   Pages with <body data-page="..."> are mounted automatically
- *                                   on DOMContentLoaded.
+ *                                   Builds the skip link, the top bar (logo and wordmark, navigation,
+ *                                   the one search and command box, theme button, user menu, one
+ *                                   page action slot), the full-width MODE BAR under it, and the
+ *                                   phone tab bar (under 768 px); marks `page` with aria-current and
+ *                                   loads the signed-in user (redirects to /login if none). Pages
+ *                                   with <body data-page="..."> are mounted on DOMContentLoaded.
+ *                                   `page` also accepts the old ids 'chart' and 'orders'.
  *     shell.main                    the <main id="main"> element
  *     shell.ready                   Promise<user>: the session user ({id, username, role, is_owner, ...})
- *     shell.setTitle(text)          top-bar title and document.title (Brand.title)
+ *     shell.user                    the session user once `ready` has resolved (else null)
+ *     shell.setTitle(text)          document.title (Brand.title)
  *     shell.setAction(node|null)    the one page action in the top bar
- *     shell.setLive(bool)           LIVE MONEY state: amber edge and a LIVE badge on every page
- *     shell.setDemo(bool)           DEMO DATA badge
- *   UI.sheet({title, body, actions?, onClose?}) -> {el, close()}
+ *     shell.mode                    'signals' | 'paper' | 'live' | 'demo' | null (not known yet)
+ *     shell.setLive(bool)           the account trades real money: amber bar and the app frame
+ *     shell.setDemo(bool)           demo data
+ *     shell.setAutopilot(status)    the autopilot's status ({running, config: {mode}}); the shell
+ *                                   reads it once and follows the `autopilot` socket message itself
+ *
+ *   The mode bar. One of three modes is shown on every page, from GET /api/desk/config
+ *   (account_mode, demo_mode, alpaca_configured) and GET /api/desk/autopilot:
+ *     live     the account is the live Alpaca account (and not demo)
+ *     signals  the autopilot runs in signals mode, or no broker is connected
+ *     paper    everything else: an Alpaca paper account, or the autopilot recording to a local
+ *              portfolio (demo data shows its own "Demo" bar)
+ *   <html data-mode> carries the mode for CSS (html[data-mode=live] draws the frame; body also
+ *   keeps the classes app-live and is-live), and `ui:mode` fires on document with
+ *   detail {mode} when it changes.
+ *
+ *   UI.icon(name, cls?)             inline SVG string (aria-hidden), class "icon" plus `cls`
+ *                                   ('icon-sm' 14 px, 'icon-md' 16, default 18, 'icon-lg' 22). Names:
+ *                                   home chart bot portfolio settings search autopilot news bell
+ *                                   shield lock play pause stop check x chevD chevR eye eyeOff paper
+ *                                   buy sell plus minus sun moon info alert clock plug key refresh
+ *                                   user filter layers globe more out   (old names still work:
+ *                                   trade agents orders admin close chevron)
+ *   UI.arrow(dir)                   the filled 8 px triangle: dir > 0 or 'up', dir < 0 or 'down', else ''
+ *   UI.delta(value, text?)          '<span class="delta up|down|flat">' with the arrow and the signed
+ *                                   text (default fmt.signed(value)); text is escaped
+ *   UI.modeBadge(mode)              '<span class="mode-badge mode-…">' for signals|paper|live|demo
+ *   UI.signalTag(signal) -> HTMLElement
+ *                                   the signal chip for one `signals[]` entry of
+ *                                   GET /api/desk/agents/:symbol: arrow inside, then a word and a
+ *                                   figure ("Buy 71%" for a signal, "Buy 11" for a placed order;
+ *                                   tinted = placed, grey = signal only, struck through = failed),
+ *                                   with a full aria-label.
+ *   UI.signalChip(side, text?, {placed?})   the same chip as an HTML string, for 'buy' | 'sell' | 'hold'
+ *   UI.empty({icon?, title, body?}) '<div class="empty-state">' HTML string (escaped)
+ *   UI.sheet({title, body, actions?, onClose?, danger?}) -> {el, body, foot, close}
  *                                   bottom sheet on a phone, centred dialog from 768 px; focus
  *                                   trapped, Esc and the backdrop close it, focus returns to the
  *                                   opener. `body` is a Node or an escaped-HTML string; `actions`
- *                                   is [{label, kind?: 'go'|'buy'|'sell'|'ghost', onClick}].
+ *                                   is [{label, kind?: 'go'|'buy'|'sell'|'ghost'|'stop'|'danger', disabled?, onClick}].
+ *   UI.confirm({title, text?, html?, ok?, cancel?, danger?}) -> Promise<boolean>   a confirm sheet;
+ *                                   danger: the red-outlined dialog whose OK is the one solid red button
  *   UI.toast(message, {kind?: 'ok'|'warn'|'bad', ms?})   polite live region ('bad' is assertive)
  *   UI.socket                       the page's one desk websocket (connects on first use)
  *     .on(type, fn) -> off()        fn(data, message) for messages whose `type` matches ('*' = all)
+ *     .on('socket', fn)             fn({state, again}) on open and close; again = a reconnect
  *     .send(obj)                    JSON to the server (queued until open)
+ *     .watch(key, symbols)          the quote symbols this part of the page needs (union, at most 40)
  *     .state                        'idle' | 'connecting' | 'open' | 'closed'
- *   UI.signalTag(signal) -> HTMLElement
- *                                   the B/S tag of section 3.3 for one `signals[]` entry of
- *                                   GET /api/desk/agents/:symbol (solid = placed, dashed =
- *                                   signal only, crossed = failed), with a full aria-label.
- *   UI.esc(text)                    HTML-escape
- *
- * Additions by D (not frozen, safe to use):
- *   shell.user                      the session user once `ready` has resolved (else null)
- *   UI.config() -> Promise          GET /api/desk/config, fetched once per page. The shell sets
- *                                   the Demo / LIVE / Paper badge from it.
+ *   UI.config() -> Promise          GET /api/desk/config, fetched once per page
  *   UI.isLive(config)               the account trades real money (live mode, not demo)
- *   UI.sheet(...) also accepts actions[].kind 'stop' | 'danger' and actions[].disabled, and
- *                                   returns {el, body, foot, close}.
- *   UI.confirm({title, text?, html?, ok?, cancel?, danger?}) -> Promise<boolean>   a confirm sheet
  *   UI.boot(run)                    runs the page's async start; until it succeeds, shows a retry
  *                                   notice at the top of <main> and tries again with backoff
- *   UI.socket.watch(key, symbols)   the quote symbols this part of the page needs; the socket
- *                                   sends the union (at most 40) and re-sends it after a reconnect
- *   UI.socket.on('socket', fn)      fn({state, again}) on open and close; again = a reconnect,
- *                                   so the page should read its state again
- *   UI.watchlist.{get, add, remove, onChange}   the user's watchlist (this browser), shared by
- *                                   Home, the tape and the Chart page
+ *   UI.watchlist.{get, add, remove, onChange}   the user's watchlist (this browser)
  *   UI.fmt.{num, px, money, signed, pct, etTime, etHm, when, ago, countdown}
  *   UI.store.{get, set}             JSON in localStorage, never throwing
- *   UI.icon(name)                   an inline SVG icon (aria-hidden)
+ *   UI.esc(text)                    HTML-escape
  *   UI.agentName(agent), UI.AGENTS  display names: autopilot, newsbot, desk, claude, simulation
  *   UI.browser(ua), UI.actionLabel(action), UI.outcomePill(outcome), UI.auditDetail(detail),
  *   UI.ACTION                       audit wording shared by Settings and Admin
- *   Command box (tablet and desktop): before the shell acts on a command it dispatches a
- *   cancelable `ui:command` event on document with detail {raw, parts}; a page that handles the
- *   command calls preventDefault(). Unhandled: SYMBOL opens /chart/SYMBOL, `SYMBOL AN` and
- *   `SYMBOL JG` open /chart/SYMBOL#analyze or #judge, BUY|SELL [qty] [symbol] opens the ticket
- *   (or /chart/SYMBOL?ticket=buy&qty=N where ticket.js is not loaded), ADD and DEL edit the
- *   watchlist, AP and BOT go to Agents, ORDERS, RULES and SETTINGS go there, HELP lists them.
+ *   Search and command box (tablet and desktop): before the shell acts on a command it dispatches
+ *   a cancelable `ui:command` event on document with detail {raw, parts}; a page that handles the
+ *   command calls preventDefault(). Unhandled: SYMBOL opens /trade/SYMBOL, `SYMBOL AN` and
+ *   `SYMBOL JG` open /trade/SYMBOL#analyze or #judge, BUY|SELL [qty] [symbol] opens the ticket
+ *   (or /trade/SYMBOL?ticket=buy&qty=N where ticket.js is not loaded), ADD and DEL edit the
+ *   watchlist, AP and BOT go to Agents, PORTFOLIO, RULES and SETTINGS go there, HELP lists them.
  */
 const UI = (() => {
   'use strict';
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // One family: 24 px grid, 1.75 px round strokes, no fills (styled by .icon in app.css).
   const ICON = {
-    home: 'M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z',
-    chart: 'M6 4v16 M12 6v12 M18 3v18 M4 9h4v6H4z M10 8h4v8h-4z M16 7h4v6h-4z',
-    agents: 'M4 19V5 M4 19h16 M7 15l4-5 3 3 5-7',
-    orders: 'M5 6h14 M5 12h14 M5 18h9',
-    settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1',
-    admin: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z M9 12l2 2 4-4',
-    out: 'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M10 16l4-4-4-4 M14 12H4',
-    moon: 'M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z',
-    sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M12 2v2 M12 20v2 M2 12h2 M20 12h2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
-    close: 'M6 6l12 12 M18 6L6 18',
-    plus: 'M12 5v14 M5 12h14',
+    home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+    chart: 'M7 4v3M7 15v5M5 7h4v8H5zM17 3v5M17 14v6M15 8h4v6h-4z',
+    bot: 'M12 3v3M6 6h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 12v2M15 12v2M2 12v3M22 12v3',
+    portfolio: 'M4 7h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18',
+    settings: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+    search: 'M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-3.5-3.5',
+    autopilot: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM15.5 8.5l-2 5-5 2 2-5z',
+    news: 'M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3',
+    bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0',
+    shield: 'M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9.5 11.5h5v4h-5zM10.5 11.5V10a1.5 1.5 0 0 1 3 0v1.5',
+    lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+    play: 'M7 4.5v15l12-7.5z',
+    pause: 'M8 5v14M16 5v14',
+    stop: 'M6 6h12v12H6z',
+    check: 'M5 12.5l4.5 4.5L19 7.5',
+    x: 'M6 6l12 12M18 6L6 18',
+    chevD: 'M6 9l6 6 6-6',
+    chevR: 'M9 6l6 6-6 6',
+    eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
+    eyeOff: 'M3 3l18 18M10.6 5.6A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6.6 6.7A16.4 16.4 0 0 0 2.5 12S6 18.5 12 18.5a9.3 9.3 0 0 0 5-1.5M9.9 9.9a2.5 2.5 0 0 0 3.6 3.6',
+    paper: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4',
+    buy: 'M12 19V5M6 11l6-6 6 6',
+    sell: 'M12 5v14M6 13l6 6 6-6',
+    plus: 'M12 5v14M5 12h14',
     minus: 'M5 12h14',
-    eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-    eyeOff: 'M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9 M6.6 6.6A17 17 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6 M9.9 9.9a3 3 0 0 0 4.2 4.2',
-    check: 'M5 12l5 5 9-10',
-    chevron: 'M9 6l6 6-6 6',
+    sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5',
+    moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',
+    info: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5v.5',
+    alert: 'M12 4l9.5 16h-19zM12 10v4.5M12 17.5v.5',
+    clock: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7v5l3 2',
+    plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+    key: 'M8 15a4 4 0 1 1 3.9-5H21v3h-2v2h-3v-2h-4.1A4 4 0 0 1 8 15z',
+    refresh: 'M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4',
+    user: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5',
+    filter: 'M4 5h16l-6 8v6l-4-2v-4z',
+    layers: 'M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4',
+    globe: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    out: 'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4',
   };
+  // Names from before the redesign.
+  const ICON_ALIAS = { trade: 'chart', agents: 'bot', orders: 'portfolio', admin: 'shield', close: 'x', chevron: 'chevR' };
   const PLACES = Object.freeze([
-    { id: 'home', label: 'Home', href: '/' },
-    { id: 'chart', label: 'Chart', href: '/chart' },
-    { id: 'agents', label: 'Agents', href: '/agents' },
-    { id: 'orders', label: 'Orders', href: '/orders' },
-    { id: 'settings', label: 'Settings', href: '/settings' },
+    { id: 'home', label: 'Home', href: '/', icon: 'home' },
+    { id: 'trade', label: 'Trade', href: '/trade', icon: 'chart' },
+    { id: 'agents', label: 'Agents', href: '/agents', icon: 'bot' },
+    { id: 'portfolio', label: 'Portfolio', href: '/portfolio', icon: 'portfolio' },
+    { id: 'settings', label: 'Settings', href: '/settings', icon: 'settings' },
   ]);
-  const icon = (id, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICON[id] || ICON.home}"/></svg>`;
+  const PAGE_ALIAS = { chart: 'trade', orders: 'portfolio' };
+  const icon = (id, cls = '') => `<svg class="icon${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICON[id] || ICON[ICON_ALIAS[id]] || ICON.info}"/></svg>`;
+  /** The filled triangle that goes with every gain, loss, buy and sell. */
+  const arrow = (dir, cls = 'arrow') => {
+    const d = dir === 'up' || dir > 0 ? 'M5 1l4.5 8h-9z' : dir === 'down' || dir < 0 ? 'M5 9l4.5-8h-9z' : '';
+    return d ? `<svg class="${cls}" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path d="${d}"/></svg>` : '';
+  };
   const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html !== undefined) n.innerHTML = html; return n; };
   const assetQuery = ((document.currentScript?.src || '').match(/[?&]v=[^&]+/) || [''])[0].replace(/^&/, '?');
 
@@ -186,8 +238,9 @@ const UI = (() => {
       toastBox.setAttribute('aria-live', 'polite');
       document.body.appendChild(toastBox);
     }
-    const t = el('div', `toast${kind ? ` toast-${kind}` : ''}`);
-    t.textContent = String(message ?? '');
+    const t = el('div', `toast${kind ? ` toast-${kind}` : ''}`,
+      `<span class="toast-icon">${icon(kind === 'ok' ? 'check' : kind === 'warn' || kind === 'bad' ? 'alert' : 'info')}</span><span class="toast-text"></span>`);
+    t.querySelector('.toast-text').textContent = String(message ?? '');
     if (kind === 'bad') { t.setAttribute('role', 'alert'); t.setAttribute('aria-live', 'assertive'); }
     toastBox.appendChild(t);
     setTimeout(() => t.remove(), ms);
@@ -197,16 +250,16 @@ const UI = (() => {
   /* ── sheet ── */
   const SHEET_KIND = { go: 'btn-go', buy: 'btn-buy', sell: 'btn-sell', ghost: 'btn-quiet', stop: 'btn-stop', danger: 'btn-danger' };
   const sheets = [];
-  function sheet({ title = '', body = '', actions = [], onClose } = {}) {
+  function sheet({ title = '', body = '', actions = [], onClose, danger = false } = {}) {
     const opener = document.activeElement;
     const scrim = el('div', 'sheet-scrim');
-    const box = el('div', 'sheet');
-    box.setAttribute('role', 'dialog');
+    const box = el('div', danger ? 'sheet sheet-danger' : 'sheet');
+    box.setAttribute('role', danger ? 'alertdialog' : 'dialog');
     box.setAttribute('aria-modal', 'true');
     const id = `sheet-${Math.random().toString(36).slice(2, 8)}`;
     box.setAttribute('aria-labelledby', id);
     box.innerHTML = `<div class="sheet-grab" aria-hidden="true"></div><div class="sheet-h"><h2 class="sheet-title" id="${id}">${esc(title)}</h2>`
-      + `<button type="button" class="sheet-close" aria-label="Close">${icon('close')}</button></div><div class="sheet-body"></div><div class="sheet-foot"></div>`;
+      + `<button type="button" class="sheet-close" aria-label="Close">${icon('x')}</button></div><div class="sheet-body"></div><div class="sheet-foot"></div>`;
     const bodyEl = box.querySelector('.sheet-body');
     if (body instanceof Node) bodyEl.appendChild(body); else bodyEl.innerHTML = body;
     const foot = box.querySelector('.sheet-foot');
@@ -264,7 +317,7 @@ const UI = (() => {
       const body = el('div', 'stack-sm');
       if (html) body.innerHTML = html; else body.appendChild(el('p', '', esc(text)));
       sheet({
-        title, body,
+        title, body, danger,
         actions: [
           { label: cancel, kind: 'ghost', onClick: (s) => s.close() },
           { label: ok, kind: danger ? 'danger' : 'go', onClick: (s) => { answer = true; s.close(); } },
@@ -375,14 +428,14 @@ const UI = (() => {
     const sim = sig.agent === 'simulation';
     const cls = ['sig', `sig-${side}`, placed ? 'sig-placed' : failed ? 'sig-failed' : 'sig-signal', sim ? 'sig-sim' : ''].filter(Boolean).join(' ');
     const t = el('span', cls);
-    const letter = side === 'sell' ? 'S' : 'B';
+    const word = sim ? (side === 'sell' ? 'Sim sell' : 'Sim buy') : side === 'sell' ? 'Sell' : 'Buy';
     const q = num(sig.qty);
     const c = num(sig.confidence);
     const qty = placed && q ? `${q}` : '';
     const conf = !placed && c !== null ? `${Math.round(c * 100)}%` : '';
     const count = sig.count > 1 ? ` ×${sig.count}` : '';
     const who = AGENTS[sig.agent] ? sig.agent : 'other';
-    t.innerHTML = `<i class="sig-who sig-who-${who}" aria-hidden="true"></i><b class="sig-letter">${sim ? 'SIM ' : ''}${letter}</b>`
+    t.innerHTML = `<i class="sig-who sig-who-${who}" aria-hidden="true"></i>${arrow(side === 'sell' ? 'down' : 'up', 'sig-arrow')}<b class="sig-letter">${word}</b>`
       + `<span class="sig-text">${esc(`${qty || conf}${count}`.trim())}</span>`;
     const what = placed ? `placed${sig.status ? `, ${String(sig.status).replace(/_/g, ' ')}` : ''}` : failed ? `not placed, ${sig.status === 'canceled' ? 'canceled' : 'failed'}` : 'signal only, not placed';
     const price = num(sig.fill_price) ?? num(sig.price);
@@ -392,6 +445,34 @@ const UI = (() => {
       q ? `${q} shares${price !== null ? ` at ${fmt.px(price)}` : ''}` : '', what,
       c !== null ? `confidence ${Math.round(c * 100)} percent` : ''].filter(Boolean).join(', '));
     return t;
+  }
+
+  /** The signal chip as an HTML string: side 'buy' | 'sell' | 'hold', text e.g. '71%'. */
+  function signalChip(side, text = '', { placed = false } = {}) {
+    const s = side === 'buy' || side === 'sell' ? side : 'hold';
+    const word = s === 'buy' ? 'Buy' : s === 'sell' ? 'Sell' : 'Hold';
+    const cls = s === 'hold' ? 'sig sig-hold' : `sig sig-${s} ${placed ? 'sig-placed' : 'sig-signal'}`;
+    return `<span class="${cls}">${s === 'hold' ? '' : arrow(s === 'sell' ? 'down' : 'up', 'sig-arrow')}<b class="sig-letter">${word}</b>`
+      + `<span class="sig-text">${esc(text)}</span></span>`;
+  }
+  /** A gain or a loss: arrow, sign and figure together, never colour alone. */
+  function delta(value, text) {
+    const v = num(value);
+    const dir = v === null || v === 0 ? 'flat' : v > 0 ? 'up' : 'down';
+    return `<span class="delta ${dir}">${arrow(dir)}${esc(text === undefined ? fmt.signed(v) : text)}</span>`;
+  }
+  function empty({ icon: ico = 'info', title = '', body = '' } = {}) {
+    return `<div class="empty-state">${icon(ico)}<div><p class="empty-title">${esc(title)}</p>${body ? `<p class="empty-body">${esc(body)}</p>` : ''}</div></div>`;
+  }
+  const MODES = Object.freeze({
+    signals: { label: 'Signals only', icon: 'eye' },
+    paper: { label: 'Paper', icon: 'paper' },
+    live: { label: 'Live', icon: 'shield' },
+    demo: { label: 'Demo', icon: 'layers' },
+  });
+  function modeBadge(mode) {
+    const key = MODES[mode] ? mode : 'signals';
+    return `<span class="mode-badge mode-${key}">${icon(MODES[key].icon)}${esc(MODES[key].label)}</span>`;
   }
 
   /* ── audit wording (shared by Settings and Admin) ── */
@@ -473,9 +554,12 @@ const UI = (() => {
   }
 
   /* ── shell ── */
+  const LOGO = '<svg class="app-logo" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="app-logo-bg" width="28" height="28" rx="8"/>'
+    + '<path class="app-logo-line" d="M7 18.5l5-5 3.2 3.2L21 10"/><circle class="app-logo-dot" cx="21" cy="10" r="2"/></svg>';
   let shell = null;
   function mountShell({ page = document.body.dataset.page || '', title } = {}) {
     if (shell) return shell;
+    page = PAGE_ALIAS[page] || page;
     const body = document.body;
     body.classList.add('app');
     let main = document.getElementById('main');
@@ -487,63 +571,111 @@ const UI = (() => {
     skip.href = '#main';
     const top = el('header', 'app-top');
     const current = PLACES.find((p) => p.id === page);
-    const navLink = (p) => `<a class="app-nav-link" href="${p.href}"${p.id === page ? ' aria-current="page"' : ''}>${esc(p.label)}</a>`;
-    top.innerHTML = `<a class="app-wordmark" href="/" aria-label="${esc(Brand.homeLabel)}"><img class="app-logo" src="/static/img/logo.svg${assetQuery}" alt="" width="28" height="28"><span class="app-wordmark-text">${esc(Brand.name)}</span></a>`
+    const here = (p) => (p.id === page ? ' aria-current="page"' : '');
+    top.innerHTML = `<a class="app-wordmark" href="/" aria-label="${esc(Brand.homeLabel)}">${LOGO}<span class="app-wordmark-text">${esc(Brand.name)}</span></a>`
       + `<p class="app-top-title"></p>`
-      + `<nav class="app-nav" aria-label="Main navigation">${PLACES.map(navLink).join('')}</nav>`
-      + `<form class="app-cmd" role="search" autocomplete="off"><label class="sr-only" for="app-cmd-input">Symbol or command</label>`
-      + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Symbol or command" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
-      + `<span class="app-status">`
-      + `<span class="app-badge app-badge-paper" hidden>Paper</span>`
-      + `<span class="app-badge app-badge-demo" hidden>Demo<span class="d-only">&nbsp;data</span></span>`
-      + `<span class="app-badge app-badge-live" hidden>LIVE<span class="d-only">&nbsp;MONEY</span></span>`
-      + `<span class="app-conn" data-state="idle" role="status" title="Live stream"><i class="app-conn-dot" aria-hidden="true"></i><span class="app-conn-label">Offline</span></span>`
-      + `</span>`
+      + `<nav class="app-nav" aria-label="Main">${PLACES.map((p) => `<a class="app-nav-link" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('')}</nav>`
+      + `<span class="app-top-space"></span>`
+      + `<form class="app-cmd" role="search" autocomplete="off">${icon('search')}<label class="sr-only" for="app-cmd-input">Search symbols and commands</label>`
+      + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Search symbols and commands" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
       + `<span class="app-top-action"></span>`
-      + `<button type="button" class="app-icon-btn app-theme" aria-label="Switch to the dark theme">${icon('moon')}</button>`
+      + `<button type="button" class="app-icon-btn app-theme" aria-label="Switch to the light theme">${icon('sun')}</button>`
       + `<div class="app-user" hidden></div>`;
+    const bar = el('div', 'mode-bar');
+    bar.setAttribute('role', 'status');
+    bar.setAttribute('aria-label', 'Trading mode');
+    const conn = el('span', 'app-conn', '<i class="app-conn-dot" aria-hidden="true"></i><span class="app-conn-label">Offline</span>');
+    conn.dataset.state = 'idle';
     const tabs = el('nav', 'app-tabs');
-    tabs.setAttribute('aria-label', 'Main navigation');
-    tabs.innerHTML = PLACES.map((p) => `<a class="app-tab" href="${p.href}"${p.id === page ? ' aria-current="page"' : ''}>${icon(p.id)}<span>${esc(p.label)}</span></a>`).join('');
-    const tape = el('div', 'app-tape');
-    tape.setAttribute('aria-label', 'Watchlist prices');
-    tape.setAttribute('role', 'region');
-    tape.innerHTML = '<div class="app-tape-track"></div>';
+    tabs.setAttribute('aria-label', 'Main');
+    tabs.innerHTML = PLACES.map((p) => `<a class="app-tab" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('');
     body.insertBefore(top, body.firstChild);
     body.insertBefore(skip, top);
-    top.after(tape);
+    top.after(bar);
     body.appendChild(tabs);
 
     const titleEl = top.querySelector('.app-top-title');
     const actionEl = top.querySelector('.app-top-action');
     const setTitle = (t) => { titleEl.textContent = t || ''; Brand.setTitle(t); };
     setTitle(title || (current ? current.label : ''));
+
+    /* The trading mode: live and demo come from the config, signals or paper from the autopilot. */
     let live = false;
     let demo = false;
     let known = false;
+    let cfg = null;
+    let pilot = null;
+    let mode = null;
+    const modeNow = () => {
+      if (!known) return null;
+      if (live) return 'live';
+      if (demo) return 'demo';
+      const m = pilot && pilot.running && pilot.config ? pilot.config.mode : null;
+      if (m === 'signals') return 'signals';
+      if (m === 'paper' || m === 'record') return 'paper';
+      return cfg && cfg.alpaca_configured ? 'paper' : 'signals';
+    };
+    const MODE_TEXT = {
+      live: () => ['LIVE · REAL MONEY', 'Every order uses your live Alpaca account.', 'Switch to paper', '/settings#live'],
+      demo: () => ['Demo data.', 'Prices are simulated and nothing reaches a broker.', '', ''],
+      paper: () => (pilot && pilot.running && pilot.config && pilot.config.mode === 'record'
+        ? ['Pretend money.', 'The autopilot trades a local portfolio; nothing reaches a broker.', 'Change mode', '/agents']
+        : ['Pretend money.', 'Orders go to your Alpaca paper account.', 'Change mode', '/agents']),
+      signals: () => (pilot && pilot.running
+        ? ['Nothing is ordered.', 'The autopilot only shows what it would buy or sell.', 'Change mode', '/agents']
+        : ['No broker connected.', 'Agents show signals; your own orders stay in a local practice portfolio.', 'Connect a broker', '/settings#connections']),
+    };
     const paintMode = () => {
-      top.querySelector('.app-badge-live').hidden = !live;
-      top.querySelector('.app-badge-demo').hidden = live || !demo;
-      top.querySelector('.app-badge-paper').hidden = !known || live || demo;
+      const next = modeNow();
+      const [lead, more, linkText, href] = next ? MODE_TEXT[next]() : ['Checking the trading mode…', '', '', ''];
+      const html = (next === 'live' ? icon('shield') : next ? modeBadge(next) : '')
+        + `<span class="mode-bar-text"><b>${esc(lead)}</b>${more ? `<span class="mode-bar-more"> ${esc(more)}</span>` : ''}</span>`;
+      if (bar.dataset.html !== html + href) {
+        bar.dataset.html = html + href;
+        bar.innerHTML = html;
+        bar.appendChild(conn);
+        // No way out of the setup steps, and no link to the page you are on.
+        if (linkText && page !== 'welcome' && href !== location.pathname) {
+          const a = el('a', 'mode-bar-link');
+          a.href = href;
+          a.textContent = linkText;
+          bar.appendChild(a);
+        }
+      }
+      bar.dataset.mode = next || 'unknown';
+      body.classList.toggle('app-live', next === 'live');
+      body.classList.toggle('is-live', next === 'live');
+      if (next) document.documentElement.dataset.mode = next; else delete document.documentElement.dataset.mode;
+      if (next !== mode) {
+        mode = next;
+        document.dispatchEvent(new CustomEvent('ui:mode', { detail: { mode } }));
+      }
     };
     shell = {
       main,
       page,
       user: null,
+      get mode() { return mode; },
       setTitle,
       setAction(node) { actionEl.replaceChildren(...(node ? [node] : [])); },
-      setLive(on) { live = !!on; known = true; body.classList.toggle('app-live', live); body.classList.toggle('is-live', live); paintMode(); },
+      setLive(on) { live = !!on; known = true; paintMode(); },
       setDemo(on) { demo = !!on; known = true; paintMode(); },
+      setAutopilot(status) { if (status && typeof status === 'object' && 'running' in status) { pilot = status; paintMode(); } },
       ready: API.currentUser(),
     };
+    paintMode();
     shell.ready.then((u) => { shell.user = u; if (u) userMenu(top.querySelector('.app-user'), u); }).catch(() => { /* currentUser already redirected, or the page shows its own error */ });
-    config().then((c) => { shell.setDemo(!!c.demo_mode); shell.setLive(isLive(c)); }).catch(() => { /* badges stay hidden */ });
+    config().then((c) => { cfg = c; demo = !!c.demo_mode; live = isLive(c); known = true; paintMode(); }).catch(() => { /* the bar keeps saying it is checking */ });
 
     themeButton(top.querySelector('.app-theme'));
-    connPill(top.querySelector('.app-conn'));
+    connPill(conn);
     commandBox(top.querySelector('.app-cmd'));
-    tickerTape(tape);
-    shell.ready.then((u) => { if (u) socket.on('hello', () => {}); }).catch(() => {});
+    shell.ready.then((u) => {
+      if (!u) return;
+      socket.on('hello', () => {});
+      socket.on('autopilot', (a) => shell.setAutopilot(a));
+      API.getAutopilot().then((a) => shell.setAutopilot(a)).catch(() => { /* signals or paper then follows the account alone */ });
+    }).catch(() => {});
     return shell;
   }
 
@@ -561,7 +693,7 @@ const UI = (() => {
   function toggleTheme() {
     if (window.Theme && Theme.toggle) { Theme.toggle(); return; }
     const root = document.documentElement;
-    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
     try { localStorage.setItem('adt_theme', root.dataset.theme); } catch { /* not remembered */ }
     window.dispatchEvent(new Event('themechange'));
   }
@@ -571,8 +703,7 @@ const UI = (() => {
     const paint = (state) => {
       pill.dataset.state = state;
       pill.querySelector('.app-conn-label').textContent = CONN_LABEL[state] || 'Offline';
-      pill.title = state === 'open' ? 'Live stream connected' : `Live stream: ${(CONN_LABEL[state] || 'offline').toLowerCase()}`;
-      pill.setAttribute('aria-label', pill.title);
+      pill.title = state === 'open' ? 'Price and activity stream connected' : `Price and activity stream: ${(CONN_LABEL[state] || 'offline').toLowerCase()}`;
       document.body.classList.toggle('is-offline', state === 'closed');
     };
     paint(socket.state);
@@ -598,21 +729,20 @@ const UI = (() => {
       + `<div class="app-menu" role="menu" aria-label="Account" hidden>`
       + `<div class="app-menu-head"><b>${esc(user.username)}</b><span class="pill">${esc(ROLE[user.role] || user.role)}${user.is_owner ? ' · owner' : ''}</span></div>`
       + item('/settings', 'settings', 'Settings')
-      + (user.role === 'admin' ? item('/admin', 'admin', 'Admin') : '')
-      + `<button type="button" role="menuitem" class="app-menu-item" data-menu="theme">${icon('moon')}<span>Dark theme</span></button>`
+      + (user.role === 'admin' ? item('/admin', 'shield', 'Admin') : '')
+      + `<button type="button" role="menuitemcheckbox" aria-checked="false" class="app-menu-item" data-menu="cb">${icon('eye')}<span>Colour-blind palette</span></button>`
       + `<button type="button" role="menuitem" class="app-menu-item" data-menu="signout">${icon('out')}<span>Sign out</span></button></div>`;
     root.hidden = false;
     const btn = root.querySelector('.app-user-btn');
     const menu = root.querySelector('.app-menu');
-    const themeItem = menu.querySelector('[data-menu=theme]');
-    const paintTheme = () => {
-      const dark = document.documentElement.dataset.theme === 'dark';
-      themeItem.innerHTML = `${icon(dark ? 'sun' : 'moon')}<span>${dark ? 'Light theme' : 'Dark theme'}</span>`;
-    };
-    paintTheme();
-    window.addEventListener('themechange', paintTheme);
+    // Gain and loss in blue and orange instead of green and red (remembered in this browser).
+    const cbItem = menu.querySelector('[data-menu=cb]');
+    const cbOn = () => document.documentElement.dataset.cb === 'on';
+    const paintCb = () => cbItem.setAttribute('aria-checked', String(cbOn()));
+    paintCb();
+    window.addEventListener('themechange', paintCb);
     let open = false;
-    const items = () => [...menu.querySelectorAll('[role=menuitem]')];
+    const items = () => [...menu.querySelectorAll('[role^=menuitem]')];
     const setOpen = (on, focus = true) => {
       open = on;
       btn.setAttribute('aria-expanded', String(on));
@@ -620,7 +750,13 @@ const UI = (() => {
       if (on && focus) items()[0]?.focus();
     };
     btn.addEventListener('click', () => setOpen(!open));
-    themeItem.addEventListener('click', toggleTheme);
+    cbItem.addEventListener('click', () => {
+      const on = !cbOn();
+      if (window.Theme && Theme.setPalette) { Theme.setPalette(on ? 'colorblind' : 'default'); return; }
+      if (on) document.documentElement.dataset.cb = 'on'; else delete document.documentElement.dataset.cb;
+      try { localStorage.setItem('adt_cb', on ? 'on' : 'off'); } catch { /* not remembered */ }
+      window.dispatchEvent(new Event('themechange'));
+    });
     menu.querySelector('[data-menu=signout]').addEventListener('click', async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -642,17 +778,17 @@ const UI = (() => {
     document.addEventListener('click', (e) => { if (open && !root.contains(e.target)) setOpen(false, false); });
   }
 
-  /* ── command box (tablet and desktop; the phone has no keyboard for it) ── */
+  /* ── search and command box (tablet and desktop; the phone has no keyboard for it) ── */
   const HELP = [
-    ['NVDA', 'open the chart for a symbol'],
-    ['NVDA AN', 'open the chart and analyze it (JG: ask the judge)'],
+    ['NVDA', 'open Trade for a symbol'],
+    ['NVDA AN', 'open Trade and analyze the symbol (JG: ask the judge)'],
     ['BUY 5 NVDA', 'open the order ticket (SELL works the same; it never sends by itself)'],
     ['ADD NVDA', 'add a symbol to the watchlist (DEL removes it)'],
     ['1M 5M 15M 1H 1D', 'change the chart timeframe'],
     ['AP', 'the autopilot, on Agents (BOT: the news bot)'],
-    ['ORDERS', 'positions and orders'],
+    ['PORTFOLIO', 'positions, open orders and history'],
     ['RULES', 'your trading rules (SETTINGS: all settings)'],
-    ['/', 'jump to the command box from anywhere; ? shows this list'],
+    ['/', 'jump to the search box from anywhere; ? shows this list'],
   ];
   function openHelp() {
     const body = el('dl', 'help-list', HELP.map(([k, v]) => `<div class="help-row"><dt><kbd>${esc(k)}</kbd></dt><dd>${esc(v)}</dd></div>`).join(''));
@@ -666,10 +802,12 @@ const UI = (() => {
     const [a, b, c] = parts;
     const go = (href) => location.assign(href);
     if (a === 'HELP' || a === '?') return openHelp();
-    if (['1M', '5M', '15M', '1H', '1D'].includes(a)) return toast('Open a chart first, then change its timeframe.', { kind: 'warn' });
+    if (['1M', '5M', '15M', '1H', '1D'].includes(a)) return toast('Open Trade first, then change the chart timeframe.', { kind: 'warn' });
     if (a === 'AP' || a === 'AUTO' || a === 'AUTOPILOT' || a === 'BOT') return go('/agents');
-    if (a === 'ORDERS' || a === 'POS' || a === 'POSITIONS') return go('/orders');
-    if (a === 'PF' && b) return go(`/orders?source=${encodeURIComponent(parts.slice(1).join(' ').toLowerCase())}`);
+    if (a === 'PF' && b) return go(`/portfolio?source=${encodeURIComponent(parts.slice(1).join(' ').toLowerCase())}`);
+    if (a === 'PORTFOLIO' || a === 'PF' || a === 'ORDERS' || a === 'POS' || a === 'POSITIONS') return go('/portfolio');
+    if (a === 'TRADE' || a === 'CHART') return go('/trade');
+    if (a === 'AGENTS') return go('/agents');
     if (a === 'RULES') return go('/settings#rules');
     if (a === 'SETTINGS' || a === 'SET') return go('/settings');
     if (a === 'HOME') return go('/');
@@ -684,11 +822,11 @@ const UI = (() => {
       const sym = [b, c].find((x) => x && SYMBOL.test(x)) || '';
       const side = a.toLowerCase();
       if (window.Ticket) { Ticket.open({ symbol: sym, side, qty }); return; }
-      return go(`/chart${sym ? `/${encodeURIComponent(sym)}` : ''}?ticket=${side}${qty ? `&qty=${qty}` : ''}`);
+      return go(`/trade${sym ? `/${encodeURIComponent(sym)}` : ''}?ticket=${side}${qty ? `&qty=${qty}` : ''}`);
     }
     if (!SYMBOL.test(a)) return toast(`Not a symbol or a command: ${a}. Type HELP for the list.`, { kind: 'warn' });
     const act = ['AN', 'ANALYZE'].includes(b) ? '#analyze' : ['JG', 'JUDGE'].includes(b) ? '#judge' : '';
-    return go(`/chart/${encodeURIComponent(a)}${act}`);
+    return go(`/trade/${encodeURIComponent(a)}${act}`);
   }
   function commandBox(form) {
     const input = form.querySelector('input');
@@ -702,43 +840,11 @@ const UI = (() => {
     });
   }
 
-  /* ── ticker tape (1024 px and up): the watchlist's last prices ── */
-  function tickerTape(tape) {
-    const track = tape.querySelector('.app-tape-track');
-    const quotes = {};
-    const wide = window.matchMedia('(min-width: 1024px)');
-    const paint = () => {
-      const list = watchlist.get();
-      const html = list.filter((s) => quotes[s]).map((s) => {
-        const q = quotes[s];
-        const ch = num(q.change_pct);
-        const d = ch === null || ch === 0 ? '' : ch > 0 ? 'up' : 'down';
-        return `<a class="app-tape-item" href="/chart/${encodeURIComponent(s)}"><b>${esc(s)}</b> <span class="num">${fmt.px(q.last)}</span> `
-          + `<span class="num ${d}">${d === 'up' ? '▲' : d === 'down' ? '▼' : ''} ${fmt.pct(ch)}</span></a>`;
-      }).join('');
-      if (track.dataset.html !== html) {
-        // Two copies scroll as one seamless loop; the second is hidden from assistive tech and Tab.
-        track.innerHTML = html ? `<div class="app-tape-run">${html}</div><div class="app-tape-run" aria-hidden="true">${html.replace(/<a /g, '<a tabindex="-1" ')}</div>` : '';
-        track.dataset.html = html;
-      }
-      tape.hidden = !html || !wide.matches;
-    };
-    tape.hidden = true;
-    const sync = () => socket.watch('tape', wide.matches ? watchlist.get() : []);
-    shell.ready.then((u) => {
-      if (!u) return;
-      socket.on('quotes', (data) => { Object.assign(quotes, data || {}); if (wide.matches) paint(); });
-      sync();
-    }).catch(() => {});
-    watchlist.onChange(() => { sync(); paint(); });
-    wide.addEventListener('change', () => { sync(); paint(); });
-  }
-
   document.addEventListener('DOMContentLoaded', () => { if (document.body.dataset.page) mountShell({ page: document.body.dataset.page }); });
 
   return {
-    PLACES, mountShell, sheet, toast, socket, signalTag, esc,
-    config, isLive, confirm: confirmSheet, boot, watchlist, fmt, store, icon,
+    PLACES, MODES, mountShell, sheet, toast, socket, signalTag, signalChip, esc,
+    config, isLive, confirm: confirmSheet, boot, watchlist, fmt, store, icon, arrow, delta, empty, modeBadge,
     AGENTS, agentName, browser, ACTION, actionLabel, outcomePill, auditDetail,
   };
 })();

@@ -188,7 +188,11 @@
     const bits = [];
     if (conf !== null) bits.push(`≥ ${Math.round(conf * 100)}% confidence`);
     if (trades !== undefined && trades !== null) bits.push(`${trades} trade${trades === 1 ? '' : 's'} a day`);
-    if (p && fmt.num(p.min_position_pct) !== null && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.min_position_pct}–${+p.max_position_pct}% per trade`);
+    const sizing = p?.sizing_method || 'confidence';
+    if (p && sizing === 'risk_based' && fmt.num(p.risk_per_trade_pct) !== null) bits.push(`${+p.risk_per_trade_pct}% risk per trade`);
+    else if (p && sizing === 'fixed_usd' && fmt.num(p.fixed_usd) !== null) bits.push(`${fmt.money(p.fixed_usd)} per trade`);
+    else if (p && sizing === 'pct_equity' && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.max_position_pct}% per trade`);
+    else if (p && sizing === 'confidence' && fmt.num(p.min_position_pct) !== null && fmt.num(p.max_position_pct) !== null) bits.push(`${+p.min_position_pct}–${+p.max_position_pct}% per trade`);
     link.textContent = bits.length ? `Rules: ${bits.join(' · ')} ›` : 'Trading rules ›';
     link.setAttribute('aria-label', bits.length ? `Trading rules in force: ${bits.join(', ')}. Edit trading rules` : 'Edit trading rules');
   }

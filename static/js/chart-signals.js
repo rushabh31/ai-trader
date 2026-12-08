@@ -553,6 +553,34 @@ const ChartSignals = (() => {
         occupied.push({ l: r - w, r, t: lb.y - 12, b: lb.y + 12 });
       }
 
+      // P&L chip at the exit end, with ▲ / ▼ so the sign is not colour only.
+      const openNow = [];
+      function placeChip(text, win, open, xx, xy, tradeId) {
+        const chip = document.createElement('div');
+        chip.className = `cs-pnl ${win ? 'cs-win' : 'cs-loss'}${open ? ' cs-open' : ''}`;
+        if (tradeId) chip.dataset.trade = tradeId;
+        chip.textContent = text;
+        const w = text.length * 7.4 + 18;
+        // An open trade's chip sits left of the newest bar, clear of the level labels.
+        let cx = open ? xx - w / 2 - 6 : xx;
+        // Flip at the edges: open to the right of a point near the left edge, to the left near the right.
+        if (cx - w / 2 < 2) cx = Math.min(plotW - w / 2 - 2, Math.max(0, xx) + 6 + w / 2);
+        else if (cx + w / 2 > plotW - 2) cx = Math.max(w / 2 + 2, Math.min(plotW, xx) - 6 - w / 2);
+        let cy = open ? xy - 22 : xy + 22;
+        const hits = (x, y) => occupied.some((o) => x + w / 2 > o.l && x - w / 2 < o.r && y + 12 > o.t && y - 12 < o.b);
+        const tries = [0, 26, -26, 52, -52, 78, -78];
+        let placed = false;
+        for (const dy of tries) {
+          const y = Math.max(12, Math.min(plotH - 12, cy + (open ? -dy : dy)));
+          if (!hits(cx, y)) { cy = y; placed = true; break; }
+        }
+        if (!placed) { cx = Math.max(w / 2 + 2, cx - w - 8); cy = Math.max(12, Math.min(plotH - 12, cy)); }
+        chip.style.left = `${Math.round(cx - w / 2)}px`;
+        chip.style.top = `${Math.round(cy)}px`;
+        chip._at = { cx, ax: xx };
+        occupied.push({ l: cx - w / 2, r: cx + w / 2, t: cy - 12, b: cy + 12 });
+        chipFrag.appendChild(chip);
+      }
       // Trades: connectors and P&L chips for the 30 most recent in view (3.4, 3.5.7).
       let drawn = 0;
       if (filter.trades && bars.length) {
@@ -576,32 +604,18 @@ const ChartSignals = (() => {
           lines.appendChild(el('line', { class: `cs-conn ${win ? 'cs-win' : 'cs-loss'}${tr.open ? ' cs-open' : ''}`, x1: ex, y1: ey, x2: xx, y2: xy, 'data-trade': tr.id }));
           drawn += 1;
           if (!inView(xx) || !isNum(tr.pnl)) continue;
-          // P&L chip at the exit end, with ▲ / ▼ so the sign is not colour only.
-          const chip = document.createElement('div');
-          chip.className = `cs-pnl ${win ? 'cs-win' : 'cs-loss'}${tr.open ? ' cs-open' : ''}`;
-          chip.dataset.trade = tr.id;
+          // Open trades share the newest bar, so their results are summed into one chip below.
+          if (tr.open) { openNow.push({ tr, xx, xy }); continue; }
           const pct = isNum(tr.pnl_pct) ? ` · ${pctS(tr.pnl_pct)}` : '';
-          chip.textContent = `${tr.open ? 'open ' : ''}${win ? '▲' : '▼'} ${usd(tr.pnl)}${tr.open ? '' : pct}`;
-          const w = chip.textContent.length * 7.4 + 18;
-          // An open trade's chip sits left of the newest bar, clear of the level labels.
-          let cx = tr.open ? xx - w / 2 - 6 : xx;
-          // Flip at the edges: open to the right of a point near the left edge, to the left near the right.
-          if (cx - w / 2 < 2) cx = Math.min(plotW - w / 2 - 2, Math.max(0, xx) + 6 + w / 2);
-          else if (cx + w / 2 > plotW - 2) cx = Math.max(w / 2 + 2, Math.min(plotW, xx) - 6 - w / 2);
-          let cy = tr.open ? xy - 22 : xy + 22;
-          const hits = (x, y) => occupied.some((o) => x + w / 2 > o.l && x - w / 2 < o.r && y + 12 > o.t && y - 12 < o.b);
-          const tries = [0, 26, -26, 52, -52, 78, -78];
-          let placed = false;
-          for (const dy of tries) {
-            const y = Math.max(12, Math.min(plotH - 12, cy + (tr.open ? -dy : dy)));
-            if (!hits(cx, y)) { cy = y; placed = true; break; }
-          }
-          if (!placed) { cx = Math.max(w / 2 + 2, cx - w - 8); cy = Math.max(12, Math.min(plotH - 12, cy)); }
-          chip.style.left = `${Math.round(cx - w / 2)}px`;
-          chip.style.top = `${Math.round(cy)}px`;
-          chip._at = { cx, ax: xx };
-          occupied.push({ l: cx - w / 2, r: cx + w / 2, t: cy - 12, b: cy + 12 });
-          chipFrag.appendChild(chip);
+          placeChip(`${win ? '▲' : '▼'} ${usd(tr.pnl)}${pct}`, win, false, xx, xy, tr.id);
+        }
+        if (openNow.length === 1) {
+          const { tr, xx, xy } = openNow[0];
+          placeChip(`open ${tr.pnl >= 0 ? '▲' : '▼'} ${usd(tr.pnl)}`, tr.pnl >= 0, true, xx, xy, tr.id);
+        } else if (openNow.length > 1) {
+          const sum = openNow.reduce((n, o) => n + o.tr.pnl, 0);
+          const top = openNow.reduce((m, o) => Math.min(m, o.xy), Infinity);
+          placeChip(`${openNow.length} open ${sum >= 0 ? '▲' : '▼'} ${usd(sum)}`, sum >= 0, true, openNow[0].xx, top, '');
         }
       }
 

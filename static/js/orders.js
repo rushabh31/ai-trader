@@ -20,7 +20,7 @@
   const PAGE = 25;
   const S = {
     user: null, config: null, source: 'alpaca', tab: 'positions', account: null, lots: null, portfolio: null, portfolios: [],
-    quotes: {}, booked: null, flash: null, shown: PAGE, loaded: false,
+    quotes: {}, booked: null, flash: null, shown: PAGE, loaded: false, lotsOpen: new Set(),
   };
 
   const isViewer = () => S.user?.role === 'viewer';
@@ -112,6 +112,12 @@
     history.replaceState(null, '', `${location.pathname}${location.search}#${S.tab}`);
   });
   $('src').addEventListener('change', (e) => setSource(e.target.value));
+  // The toggle event does not bubble; capture it so an opened "N lots" survives the next repaint.
+  $('pos-body').addEventListener('toggle', (e) => {
+    const sym = e.target.dataset && e.target.dataset.lots;
+    if (!sym) return;
+    if (e.target.open) S.lotsOpen.add(sym); else S.lotsOpen.delete(sym);
+  }, true);
 
   /* ═══ Data ═══ */
   async function refresh() {
@@ -182,11 +188,12 @@
     if (!lots.every((l) => l.stop === lots[0].stop && l.take_profit === lots[0].take_profit)) return null;
     return { stop: fmt.num(lots[0].stop), target: fmt.num(lots[0].take_profit) };
   }
+  /** Stop, range and target. With several lots it shows the stop and target nearest the price. */
   function levelsCell(p, f) {
     const lots = (p.lots || []).filter((l) => l.stop || l.take_profit);
     if (!lots.length) return '<span class="pf-quiet">None set</span>';
-    const lv = sharedLevels(p);
-    if (!lv) return `<span class="pf-levels-text">${esc(lots.map((l) => `${qtyText(l.qty)}: ${fmt.px(l.stop)} → ${fmt.px(l.take_profit)}`).join(' · '))}</span>`;
+    const all = UI.lotLevels(lots);
+    const lv = sharedLevels(p) || { stop: all.stop, target: all.target };
     if (lv.stop === null || lv.target === null || !(lv.target > lv.stop)) {
       return `<span class="pf-levels">${lv.stop !== null ? `Stop ${esc(fmt.px(lv.stop))}` : ''}${lv.target !== null ? `Target ${esc(fmt.px(lv.target))}` : ''}</span>`;
     }
@@ -196,13 +203,62 @@
       + `<span class="pf-range" aria-hidden="true">${f.entry !== null ? `<i class="pf-range-entry" data-at="${at(f.entry)}"></i>` : ''}${f.last !== null ? `<i class="pf-range-now ${dir}" data-at="${at(f.last)}"></i>` : ''}</span>`
       + `<span><span class="sr-only">target </span>${esc(fmt.px(lv.target))}</span></span>`;
   }
+  /** "3 lots": every lot's own stop and target, kept open across repaints. */
+  function lotsCell(p) {
+    const all = UI.lotLevels((p.lots || []).filter((l) => l.stop || l.take_profit));
+    if (all.count < 2 || all.same) return '';
+    const items = all.rows.map((l) => `<li>${esc(`${l.qty === null ? '' : `${shares(l.qty)}: `}stop ${l.stop === null ? 'none' : fmt.px(l.stop)}, target ${l.target === null ? 'none' : fmt.px(l.target)}`)}</li>`).join('');
+    return `<details class="pf-lots" data-lots="${esc(p.symbol)}"${S.lotsOpen.has(p.symbol) ? ' open' : ''}><summary data-key="lots-${esc(p.symbol)}" title="The stop and target nearest the price are shown. Open for each lot.">${all.count} lots<span class="sr-only">: the nearest stop and target are shown. Show each lot</span></summary><ul class="pf-lots-list">${items}</ul></details>`;
+  }
   /** CSP forbids style attributes in markup, so the range marks are placed through the CSSOM. */
   function placeMarks(root) { root.querySelectorAll('[data-at]').forEach((n) => { n.style.left = `${n.dataset.at}%`; }); }
 
   const openOrders = () => (onBroker() ? (S.account?.orders || []).filter((o) => OPEN.has(String(o.status))) : []);
-  /** The stop price of a stop order: the account snapshot has no stop price, the position lots do. */
+  const lotsOf = (symbol) => (S.lots || []).find((p) => p.symbol === symbol)?.lots || [];
+  /** The lots an exit order can belong to: for a stop, the lots of the target placed with it. */
+  function lotsForLeg(o) {
+    const lots = lotsOf(o.symbol), qty = fmt.num(o.qty), type = String(o.type || '').toLowerCase();
+    if (o.side !== 'sell' || !lots.length) return [];
+    const sameQty = lots.filter((l) => fmt.num(l.qty) === qty);
+    if (type === 'limit') return sameQty.filter((l) => fmt.num(l.take_profit) === fmt.num(o.limit_price));
+    if (!type.startsWith('stop')) return [];
+    const sp = fmt.num(o.stop_price);
+    if (sp !== null) { const byStop = sameQty.filter((l) => fmt.num(l.stop) === sp); if (byStop.length) return byStop; }
+    // A bracket's stop and target are sent together: same symbol, size and time.
+    const twins = openOrders().filter((x) => x !== o && x.symbol === o.symbol && x.side === 'sell' && String(x.type).toLowerCase() === 'limit'
+      && fmt.num(x.qty) === qty && x.submitted_at && x.submitted_at === o.submitted_at);
+    if (twins.length === 1) {
+      const viaTwin = sameQty.filter((l) => l.stop && fmt.num(l.take_profit) === fmt.num(twins[0].limit_price));
+      if (viaTwin.length) return viaTwin;
+    }
+    return sameQty.filter((l) => l.stop);
+  }
+  /** Who an order is from. An exit leg carries no agent of its own, so it takes its lot's when the lots agree. */
+  function orderAgent(o) {
+    const own = ORIGIN[o.origin];
+    if (own) return { agent: own, leg: false };
+    const agents = [...new Set(lotsForLeg(o).map((l) => l.agent).filter(Boolean))];
+    if (agents.length === 1 && Object.prototype.hasOwnProperty.call(UI.AGENTS, agents[0])) return { agent: agents[0], leg: true };
+    return { agent: o.origin ? 'other' : '', leg: false };
+  }
+  /** "Autopilot, automatic exit"; an exit whose buy can't be found says so instead of a bare "Other". */
+  function orderBy(o) {
+    const a = orderAgent(o);
+    const type = String(o.type || '').toLowerCase();
+    const exit = o.side === 'sell' && (type === 'limit' || type.startsWith('stop') || type === 'trailing_stop');
+    if (a.leg) return `<span class="pf-by-wrap">${by(a.agent)}<span class="pf-by-note">automatic exit</span></span>`;
+    if (a.agent === 'other') {
+      const note = exit ? 'exit order, agent not known' : 'not placed by a DeskPilot agent';
+      return `<span class="pf-by-wrap">${by('other')}<span class="pf-by-note">${note}</span></span>`;
+    }
+    return by(a.agent);
+  }
+  /** The stop price of a stop order: the broker's own when it gives one, else the position lot's. */
   function stopPrice(o) {
-    const lots = ((S.lots || []).find((p) => p.symbol === o.symbol)?.lots || []).filter((l) => l.stop);
+    if (fmt.num(o.stop_price) !== null) return fmt.num(o.stop_price);
+    const leg = lotsForLeg(o);
+    if (leg.length && leg.every((l) => l.stop === leg[0].stop)) return fmt.num(leg[0].stop);
+    const lots = lotsOf(o.symbol).filter((l) => l.stop);
     const same = lots.filter((l) => fmt.num(l.qty) === fmt.num(o.qty));
     const pick = same.length ? same : lots;
     return pick.length && pick.every((l) => l.stop === pick[0].stop) ? fmt.num(pick[0].stop) : null;
@@ -256,7 +312,7 @@
       `<span data-f="last">${esc(fmt.px(f.last))}</span>`,
       `<span data-f="value">${esc(fmt.money(f.value))}</span>`,
       `<span data-f="upl">${money(f.upl, f.pct)}</span>`,
-      `<span data-f="levels">${levelsCell(p, f)}</span>`,
+      `<span class="pf-lv"><span data-f="levels">${levelsCell(p, f)}</span>${lotsCell(p)}</span>`,
       by(who(p)),
       `<span class="pf-acts"><a class="btn btn-sm" href="/trade/${encodeURIComponent(p.symbol)}" data-key="chart-${sym}">${UI.icon('chart', 'icon-md')}Chart<span class="sr-only"> ${sym}</span></a>`
         + `<button type="button" class="btn btn-stop btn-sm" data-close="${sym}" data-key="close-${sym}"${locked()}>Close…<span class="sr-only"> ${sym} position</span></button></span>`,
@@ -319,9 +375,9 @@
         sideChip(o.side),
         `<span class="pf-type">${esc(k.word)} <small>${esc(k.hint)}</small></span>`,
         esc(filled > 0 ? `${qtyText(filled)} of ${qtyText(o.qty)} filled` : qtyText(o.qty)),
-        k.price === null ? dash : esc(fmt.px(k.price)),
+        k.price === null ? (k.stop ? '<span class="pf-quiet" title="The broker\u2019s order list does not give this stop\u2019s price. It is drawn on the chart.">Not listed</span>' : dash) : esc(fmt.px(k.price)),
         esc(whenEt(o.submitted_at)),
-        by(ORIGIN[o.origin] || (o.origin ? 'other' : '')),
+        orderBy(o),
         `<span class="pf-acts"><button type="button" class="btn btn-stop btn-sm" data-cancel="${id}" data-key="cancel-${id}"${locked()}>Cancel…<span class="sr-only"> ${esc(orderName(o))} for ${esc(o.symbol)}</span></button></span>`,
       ];
     })));
@@ -343,7 +399,7 @@
           esc(whenEt(o.submitted_at)), `<b class="pf-sym">${esc(o.symbol)}</b>`, sideChip(o.side),
           esc(filled > 0 && qty !== null && filled < qty ? `${qtyText(filled)} of ${qtyText(qty)}` : qtyText(filled > 0 ? filled : qty)),
           o.filled_avg_price ? esc(fmt.px(o.filled_avg_price)) : dash,
-          statusPill(o.status), by(ORIGIN[o.origin] || (o.origin ? 'other' : '')),
+          statusPill(o.status), orderBy(o),
         ];
       });
       note = 'The 25 most recent orders at the broker.';

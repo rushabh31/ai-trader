@@ -188,9 +188,15 @@
       ticket = Ticket.mount($('tp-ticket'), { symbol: S.symbol, onSent: () => reloadSoon(1500) });
     }
   }
-  // The trading mode, on the ticket as in the mode bar.
+  // Where this ticket's orders go. "Signals only" is the autopilot's mode and never applies to an
+  // order you send yourself, so the ticket names its account (paper, live or demo) instead.
   function paintMode() {
-    $('tp-ticket-mode').innerHTML = shell.mode ? UI.modeBadge(shell.mode) : '';
+    const c = S.config;
+    const m = !c ? (shell.mode === 'signals' ? null : shell.mode)
+      : c.demo_mode ? 'demo' : UI.isLive(c) ? 'live' : c.alpaca_configured ? 'paper' : null;
+    const el = $('tp-ticket-mode');
+    el.innerHTML = m ? UI.modeBadge(m) : '';
+    el.title = m === 'demo' ? 'Demo mode: nothing reaches a broker' : m ? `Your Alpaca account trades ${m === 'live' ? 'real money' : 'pretend money'}` : '';
   }
 
   /* ── chart ── */

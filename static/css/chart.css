@@ -27,7 +27,7 @@
 
 /* the marker: side = point, position, letter and colour; fill = did it trade */
 .cs-tag{--c:var(--up);--i:var(--up-ink);position:relative;display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px 0 4px;border-radius:7px;
-  background:var(--c);color:var(--i);font:600 var(--t-xs)/1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;transition:transform .12s,box-shadow .12s}
+  background:var(--c);color:var(--i);font:600 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:transform .12s,box-shadow .12s}
 .cs-sell{--c:var(--down);--i:var(--down-ink)}
 .cs-tag::after{content:"";position:absolute;left:50%;margin-left:-5px;border:5px solid transparent}
 .cs-buy::after{top:-10px;border-bottom-color:var(--c)}
@@ -67,15 +67,15 @@
 .cs-level.entry{stroke:var(--text-3)}
 .cs-ghost{stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}
 .cs-ghost.target{stroke:var(--up)}.cs-ghost.stop{stroke:var(--down)}
-.cs-label{position:absolute;right:2px;transform:translateY(-50%);padding:3px 6px;border-radius:var(--r-chip);background:var(--raised);font:600 var(--t-xs)/1.2 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}
+.cs-label{position:absolute;right:2px;transform:translateY(-50%);padding:3px 6px;border-radius:var(--r-chip);background:var(--raised);font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}
 .cs-label-target{color:var(--up)}.cs-label-stop{color:var(--down)}
 .cs-label-ghost{border:1px dotted currentColor}
 
 /* profit or loss at the exit end: an arrow and a sign, never colour alone. Script sets its left edge. */
-.cs-pnl{position:absolute;transform:translateY(-50%);padding:3px 8px;border-radius:999px;background:var(--raised);border:1px solid var(--up);color:var(--up);
-  font:600 var(--t-xs)/1.2 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s}
-.cs-pnl.cs-loss{border-color:var(--down);color:var(--down)}
-.cs-pnl.cs-open{border-style:dashed}
+.cs-pnl{position:absolute;transform:translateY(-50%);padding:3px 8px;border-radius:var(--r-chip);background:var(--raised);border:1px solid transparent;color:var(--up);
+  font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s}
+.cs-pnl.cs-loss{color:var(--down)}
+.cs-pnl.cs-open{border:1px dashed var(--border-strong)}
 
 /* hover card */
 .cs-pop{position:absolute;z-index:5;display:grid;gap:2px;max-width:260px;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--border-strong);
@@ -95,10 +95,12 @@
 .cs-more{flex-basis:100%;margin:0;font-size:var(--t-xs);color:var(--text-3)}
 .cs-link{min-height:var(--tap);padding:0 var(--s1);border:0;background:none;color:var(--accent);font:600 var(--t-xs) var(--font);cursor:pointer}
 .tgl-label{font-size:var(--t-xs);font-weight:500;color:var(--text-3);margin-inline-end:var(--s1)}
-.tgl{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:var(--tap);padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:transparent;
+.tgl{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:var(--tap);padding:0 10px;border-radius:8px;border:1px solid transparent;background:transparent;
   color:var(--text-3);font:600 var(--t-sm)/1 var(--font);white-space:nowrap;cursor:pointer}
-.tgl:hover{color:var(--text)}
-.tgl[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+/* On is a calm raised chip with a check; off is plain, dimmer text. No accent outline: the chart leads. */
+.tgl:hover{background:var(--raised);color:var(--text)}
+.tgl[aria-pressed=true]{background:var(--raised);color:var(--text)}
+.tgl[aria-pressed=true] .tgl-check{color:var(--accent)}
 .tgl-check{display:none;width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tgl[aria-pressed=true] .tgl-check{display:block}
 
@@ -132,7 +134,7 @@
 .tp-symbtn[aria-expanded=true] .tp-chev{transform:rotate(180deg)}
 .tp-symhint{font-size:var(--t-sm);color:var(--text-3)}
 .tp-quote{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s4);margin:0;min-width:0}
-.tp-last{font:600 var(--t-xl)/1.1 var(--mono);letter-spacing:-.02em;color:var(--text)}
+.tp-last{font:600 var(--t-xl)/1.1 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--text)}
 .tp-chg .delta{font-size:var(--t-md)}
 .tp-chg .arrow{width:10px;height:10px}
 .tp-ba{font-size:var(--t-sm);color:var(--text-3)}

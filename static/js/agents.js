@@ -142,7 +142,7 @@
     }
     const n = S.newsbot;
     if (!n) return ['…', ''];
-    if (n.process && n.process.managed && !n.process.running) return ['Off', ''];
+    if (!n.process || !n.process.running) return ['Off', ''];
     if (n.paused) return ['Paused', 'pill-warn'];
     return { paper: ['Paper', 'pill-paper'], live: ['Live', 'pill-live'] }[n.execution] || ['Signals only', ''];
   }
@@ -486,25 +486,25 @@
     if (card.hidden || !S.newsbot) return;
     const b = S.newsbot;
     const p = b.process || {};
-    const [pill, pcls] = tagOf('newsbot');
-    $('nb-pill').textContent = pill;
+    // The pill is the bot's state, as on the Autopilot card; the mode is the first fact under it.
+    const [pill, pcls] = p.running ? (b.paused ? ['Trading paused', 'pill-warn'] : ['Running', 'pill-ok'])
+      : p.restart_at ? ['Restarting', 'pill-warn'] : p.error ? ['Stopped', 'pill-bad'] : ['Off', ''];
+    $('nb-pill').innerHTML = `${p.running && !b.paused ? '<span class="dot dot-on" aria-hidden="true"></span>' : ''}${esc(pill)}`;
     $('nb-pill').className = `pill ${pcls}`;
     const st = b.settings || {};
     const universe = Array.isArray(b.universe) ? b.universe.join(', ') : String(b.universe || 'All');
-    const proc = !p.managed ? 'Not run from this page' : p.running ? `Running${p.restarts ? ` · restarted ${plural(p.restarts, 'time', 'times')}` : ''}`
-      : p.error ? `Stopped · ${p.error}` : p.restart_at ? `Restarting in ${countdown(p.restart_at)}` : 'Stopped';
+    const proc = p.running ? `Running${p.restarts ? `, restarted ${plural(p.restarts, 'time', 'times')} so far` : ''}.`
+      : p.error ? `Stopped: ${p.error}.` : p.restart_at ? `Restarting in ${countdown(p.restart_at)}.` : 'Not running.';
     const mode = { paper: 'Paper: Alpaca paper orders', live: 'Live: real money' }[b.execution] || 'Signals only';
     const rows = [
       [p.running ? 'Mode' : 'Mode when started', `${mode}${b.paused ? ' · trading paused' : ''}`],
       ['Stocks', universe.toLowerCase() === 'all' ? 'All' : universe],
-      ['Entries today', `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'}`],
-      ['Signals today', String(b.signals_today ?? 0)],
+      ['Today', `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} entries · ${plural(b.signals_today ?? 0, 'signal', 'signals')}`],
       ['Per trade', `${num(st.order_usd) !== null ? usd(num(st.order_usd)) : '—'} · target ${st.take_profit_pct ?? '—'}% · stop ${st.stop_loss_pct ?? '—'}%`],
       ['Last activity', b.last_activity ? `${when(toMs(b.last_activity))} ET` : 'None yet'],
-      ['Status', proc],
     ];
     $('nb-kv').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
-    $('nb-note').textContent = b.paused ? 'Trading is paused: the bot keeps reading and judging headlines but places no orders.' : 'Once started, the bot is restarted automatically if it stops.';
+    $('nb-note').textContent = `${proc} ${b.paused ? 'Trading is paused: the bot keeps reading and judging headlines but places no orders.' : p.running ? 'It is restarted automatically if it stops.' : 'Once started, it is restarted automatically if it stops.'}`;
     $('nb-run').innerHTML = p.running ? `${UI.icon('stop', 'icon-md')}Stop news bot…` : `${UI.icon('play', 'icon-md')}Start news bot`;
     $('nb-run').className = `btn ${p.running ? 'btn-stop' : 'btn-go'}`;
     $('nb-pause').innerHTML = b.paused ? `${UI.icon('play', 'icon-md')}Resume trading` : `${UI.icon('pause', 'icon-md')}Pause trading`;
@@ -553,7 +553,8 @@
     for (const p of Array.isArray(list) ? list : []) {
       const t = num(p.time); const v = num(p.value);
       if (t === null || v === null) continue;
-      const ct = t + etOffset(t);
+      // Whole minutes: two trades closed in one minute are one point, so the axis never repeats a label.
+      const ct = Math.floor((t + etOffset(t)) / 60) * 60;
       if (out.length && out[out.length - 1].time >= ct) out[out.length - 1] = { time: out[out.length - 1].time, value: v };
       else out.push({ time: ct, value: v });
     }

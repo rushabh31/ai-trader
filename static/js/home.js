@@ -16,7 +16,7 @@
   const S = {
     user: null, config: null, account: null, portfolio: null, positions: null, lots: null,
     autopilot: null, newsbot: null, params: null, events: [], quotes: {}, pnl: null, busy: new Set(),
-    trace: null, sparks: {}, quietOpen: false,
+    trace: null, sparks: {}, quietOpen: false, runOpen: new Set(),
   };
 
   const isViewer = () => S.user?.role === 'viewer';
@@ -473,9 +473,37 @@
     else if (r.kind === 'failed') side = '<span class="pill pill-bad">Failed</span>';
     else if (r.kind === 'signal') side = '<span class="pill">Signal only</span>';
     const text = `<span class="home-act-title">${esc(r.title)}</span><span class="home-act-meta">${esc(r.meta)}</span>`;
-    return `<li class="home-act-row"><span class="home-act-time num">${esc(fmt.etTime(r.t))}</span><span class="home-act-chip">${chip}</span>`
+    return `<li class="home-act-row"><span class="home-act-time">${esc(fmt.etTime(r.t))}</span><span class="home-act-chip">${chip}</span>`
       + (href ? `<a class="home-act-main" href="${href}">${text}</a>` : `<div class="home-act-main">${text}</div>`)
       + (side ? `<span class="home-act-side">${side}</span>` : '') + '</li>';
+  }
+  /** Consecutive repeats of one signal (same stock, side and agent, nothing ordered) become one group. */
+  function groupRuns(rows) {
+    const key = (r) => (r.kind === 'signal' && r.symbol && r.side ? `${r.who}|${r.symbol}|${r.side}` : '');
+    const out = [];
+    for (const r of rows) {
+      const last = out[out.length - 1];
+      if (last && key(r) && key(last[0]) === key(r)) last.push(r);
+      else out.push([r]);
+    }
+    return out;
+  }
+  function runRow(run) {
+    const newest = run[0], oldest = run[run.length - 1];
+    const k = `${newest.symbol}|${newest.side}|${oldest.t}`;
+    const open = S.runOpen.has(k);
+    const confs = run.map((r) => r.conf).filter((c) => c !== null && c !== undefined);
+    const lo = confs.length ? Math.min(...confs) : null, hi = confs.length ? Math.max(...confs) : null;
+    const conf = lo === null ? '' : lo === hi ? confText(hi) : `${confText(lo)} to ${confText(hi)}`;
+    const href = `/trade/${encodeURIComponent(newest.symbol)}${newest.id ? `?signal=${encodeURIComponent(newest.id)}` : ''}`;
+    const meta = [`Since ${fmt.etTime(oldest.t)}`, conf ? `${conf} confidence` : '', newest.who, 'nothing ordered'].filter(Boolean).join(' · ');
+    const detail = run.map((r) => `<li>${esc([fmt.etTime(r.t), r.title.replace(/^(Buy|Sell) signal · /, ''), confText(r.conf ?? null)].filter(Boolean).join(' · '))}</li>`).join('');
+    return `<li class="home-act-run"><div class="home-act-row"><span class="home-act-time">${esc(fmt.etTime(newest.t))}</span>`
+      + `<span class="home-act-chip">${UI.signalChip(newest.side, confText(newest.conf ?? null), { placed: false })}</span>`
+      + `<a class="home-act-main" href="${href}"><span class="home-act-title">${esc(`${newest.symbol} ${newest.side} signal`)} <span class="home-act-times">\u00d7${run.length}</span></span>`
+      + `<span class="home-act-meta">${esc(meta)}</span></a>`
+      + `<button type="button" class="btn btn-quiet btn-sm" data-run="${esc(k)}" aria-expanded="${open}">${open ? 'Hide' : 'Show all'}<span class="sr-only"> ${run.length} ${esc(newest.symbol)} signals</span></button></div>`
+      + `<ul class="home-quiet-list"${open ? '' : ' hidden'}>${detail}</ul></li>`;
   }
   function quietRow(quiet, hasRows) {
     const n = quiet.length;
@@ -491,7 +519,7 @@
     const shown = quiet.slice(0, 8);
     const detail = shown.map((q) => `<li>${esc([fmt.etTime(q.t), q.symbol, `${q.rec || 'check'}${q.conf !== null ? ` ${confText(q.conf)}` : ''}`, q.reason].filter(Boolean).join(' · '))}</li>`).join('')
       + (n > shown.length ? `<li class="home-quiet-more">and ${plural(n - shown.length, 'earlier check')}</li>` : '');
-    return `<li class="home-act-quiet"><div class="home-act-row"><span class="home-act-time num">${esc(fmt.etTime(quiet[0].t))}</span>`
+    return `<li class="home-act-quiet"><div class="home-act-row"><span class="home-act-time">${esc(fmt.etTime(quiet[0].t))}</span>`
       + `<span class="home-act-chip"><span class="home-act-note">${UI.icon('clock', 'icon-sm')}Quiet</span></span>`
       + `<div class="home-act-main"><span class="home-act-title home-quiet-title">${esc(plural(n, 'check'))}${hasRows ? '' : ' today'}, no action</span>`
       + `<span class="home-act-meta">${esc(bits.join(' · '))}</span></div>`
@@ -507,12 +535,21 @@
       return;
     }
     const MAX = 6;
-    ul.innerHTML = rows.slice(0, MAX).map(activityRow).join('')
-      + (rows.length > MAX ? `<li class="home-act-row"><a class="home-more" href="/agents">${esc(plural(rows.length - MAX, 'more event'))} in all activity</a></li>` : '')
+    const groups = groupRuns(rows);
+    ul.innerHTML = groups.slice(0, MAX).map((g) => (g.length > 1 ? runRow(g) : activityRow(g[0]))).join('')
+      + (groups.length > MAX ? `<li class="home-act-row"><a class="home-more" href="/agents">${esc(plural(groups.length - MAX, 'more event'))} in all activity</a></li>` : '')
       + (quiet.length ? quietRow(quiet, rows.length > 0) : '');
   }
   const paintActivitySoon = later(paintActivity, 400);
   $('act-list').addEventListener('click', (e) => {
+    const run = e.target.closest('[data-run]');
+    if (run) {
+      const k = run.dataset.run;
+      if (S.runOpen.has(k)) S.runOpen.delete(k); else S.runOpen.add(k);
+      paintActivity();
+      [...$('act-list').querySelectorAll('[data-run]')].find((b) => b.dataset.run === k)?.focus();
+      return;
+    }
     if (!e.target.closest('#quiet-toggle')) return;
     S.quietOpen = !S.quietOpen;
     paintActivity();
@@ -558,8 +595,10 @@
   function stopTarget(p) {
     const lots = (p.lots || []).filter((l) => fmt.num(l.stop) !== null || fmt.num(l.take_profit) !== null);
     if (!lots.length) return '<span class="home-muted">—</span>';
-    const pairs = [...new Set(lots.map((l) => `${fmt.px(l.stop)} → ${fmt.px(l.take_profit)}`))];
-    return pairs.length === 1 ? esc(pairs[0]) : 'Several';
+    const lv = UI.lotLevels(lots);
+    const pair = `${lv.stop === null ? '—' : fmt.px(lv.stop)} → ${lv.target === null ? '—' : fmt.px(lv.target)}`;
+    if (lv.same) return esc(pair);
+    return `<span title="${esc(`Nearest stop and target shown. ${lv.detail}`)}">${esc(pair)} <a class="home-lots" href="/portfolio#positions">${lv.count} lots<span class="sr-only">: the nearest stop and target are shown. See each lot in Portfolio</span></a></span>`;
   }
   function paintPositions() {
     const body = $('pos-body');

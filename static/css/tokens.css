@@ -1,5 +1,5 @@
 /* DeskPilot design tokens: "Quiet Instrument".
-   Graphite surfaces, hairline borders, one cobalt accent, monospaced tabular figures.
+   Graphite surfaces, hairline borders, one cobalt accent, tabular figures.
    Colour is reserved for meaning: gain and loss, and the trading mode.
 
    Dark is the :root default. html[data-theme=light] is the light theme and html[data-cb=on]
@@ -14,7 +14,9 @@
               --down --down-soft --down-ink              loss / sell
               --paper --paper-soft --paper-ink           Paper mode (violet)
               --live --live-soft --live-ink --live-text  Live mode (amber); --live-text is amber text on a surface
-   Type       --font (Geist) --mono (Geist Mono, every figure)
+   Type       --font (Geist: text and figures, with tabular numerals)
+              --num (the face of every figure, tables and chart labels included: Geist with
+              tabular numerals)  --mono (Geist Mono: code, commands and keys only)
               --t-xs 12 caption  --t-sm 13 data  --t-md 14 body  --t-card 15 card title
               --t-lg 20 section  --t-xl 24 page title  --t-fig 34 headline figure
    Space      --s1 4 --s2 8 --s3 12 --s4 16 --s5 20 --s6 24 --s7 32 --s8 40
@@ -36,10 +38,11 @@
   --paper:#B79CFF;--paper-soft:#221C3D;--paper-ink:#120B2B;
   --live:#F6B93B;--live-soft:#3A2C0C;--live-ink:#1C1300;--live-text:#F6B93B;
   --scrim:rgba(0,0,0,.6);
-  --pop-shadow:0 8px 24px rgba(0,0,0,.25);
+  --pop-shadow:0 4px 14px rgba(0,0,0,.3);
 
   --font:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
   --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --num:var(--font);
   --t-xs:12px;--t-sm:13px;--t-md:14px;--t-card:15px;--t-lg:20px;--t-xl:24px;--t-fig:34px;
 
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s7:32px;--s8:40px;
@@ -67,7 +70,7 @@ html[data-theme=light]{
   --paper:#6239CC;--paper-soft:#ECE6FB;--paper-ink:#FFFFFF;
   --live:#F2B233;--live-soft:#FFF1CF;--live-text:#855600;
   --scrim:rgba(13,17,23,.45);
-  --pop-shadow:0 8px 24px rgba(13,17,23,.12);
+  --pop-shadow:0 4px 14px rgba(13,17,23,.12);
   --agent-news:#1570C9;--agent-technical:#0E8A8C;--agent-you:#5B45E0;--agent-coordinator:#475467;
   --agent-gateway:#5B6B7F;--agent-reviewer:#5E7F12;
 }

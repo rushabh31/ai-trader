@@ -39,7 +39,6 @@
     'newsapi/default': 'Backup headlines for when Alpaca news has none.',
   };
   const NAME = { 'alpaca/paper': 'Alpaca paper', 'alpaca/live': 'Alpaca live', model: TYPESAFE, anthropic: 'Claude, by Anthropic', openai: 'Another provider', newsapi: 'NewsAPI' };
-  const ICON = { trading: 'paper', model: 'bot', news: 'news' };
   const ORD = ['1st', '2nd', '3rd'];
   const S = { root: null, cx: null, sel: undefined, failed: new Map(), notes: new Map(), open: null, expanded: new Set(), testOut: null };
 
@@ -185,8 +184,6 @@
     return `${money}${s.kind === 'trading' ? 'key' : 'Your key'} <span class="num">····${esc(c.key_hint || '')}</span> · ${esc(checked)}`;
   }
 
-  const iconOf = (s) => (KEY(s.provider, s.env) === 'alpaca/live' ? 'shield' : s.provider === 'openai' ? 'plug' : ICON[s.kind] || 'plug');
-
   function card(s) {
     const k = KEY(s.provider, s.env);
     const c = conn(s.provider, s.env);
@@ -210,7 +207,6 @@
     }
     art.innerHTML = `
       <div class="cx-row">
-        <span class="cx-ico" aria-hidden="true">${UI.icon(iconOf(s))}</span>
         <div class="cx-card-main">
           <h4 class="cx-name">${esc(name)} ${pills(s, c)}</h4>
           <p class="cx-sub">${subline(s, c)}</p>
@@ -295,7 +291,6 @@
     const sel = S.sel && Array.isArray(S.sel.news_sources) ? S.sel : null;
     const on = sel ? sel.news_sources.includes('alpaca_news') : true;
     art.innerHTML = `<div class="cx-row">
-        <span class="cx-ico" aria-hidden="true">${UI.icon('news')}</span>
         <div class="cx-card-main"><h4 class="cx-name">Alpaca news ${on ? '<span class="pill pill-ok">On</span>' : '<span class="pill">Off</span>'}</h4>
           <p class="cx-sub">${hasAlpaca ? 'Uses your Alpaca keys. Checked first.' : 'Uses your Alpaca keys. Connect Alpaca paper to get it.'}</p></div>
         <div class="cx-card-act">${sel ? newsSwitch('alpaca_news', 'Use Alpaca news headlines') : ''}</div>

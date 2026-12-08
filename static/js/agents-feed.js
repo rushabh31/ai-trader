@@ -100,6 +100,7 @@
     cb: { onView: null, onAgent: null },
     view: 'key',
     agent: 'all',
+    openRuns: new Set(),   // keys of repeated-signal rows the reader opened
     list: [],              // stored events, newest first: {ev, t, actor}
     byId: new Map(),       // id -> record
     sigs: [],              // strategy_signal reasons {id, t, symbol, name, text}, newest first
@@ -333,7 +334,7 @@
         if (p && p.placed) return null;                                     // its order row tells it
         if (!p) {                                                           // another actor, or too new to tell
           if (actor === 'autopilot') return { ...base, kind: 'quiet', conf: c, side, chip, href, line: esc(join([`${cap(side)} signal`, at])) };
-          return { ...base, kind: 'signal', chip, href, title: head, sub: join([esc(who(actor)), whyHtml]), right: note('Signal only') };
+          return { ...base, kind: 'signal', side, conf: c, chip, href, title: head, sub: join([esc(who(actor)), whyHtml]), right: note('Signal only') };
         }
         if (p.failed) return { ...base, kind: 'error', order: true, chip: errChip(), href, title: `${symLink(sym, href)} ${side} order failed`, sub: join([esc(who(actor)), whyHtml]), right: FAILED };
         const min = minConf();
@@ -345,7 +346,7 @@
         const quiet = QUIET_RULES.has(p.rule) || below || nothingHeld || /^confidence /.test(p.reason) || p.reason === 'market closed'
           || (!p.reason && !signalsMode);
         if (quiet) return { ...base, kind: 'quiet', conf: c, side, chip, href, line: esc(join([`Not placed${reason ? `: ${reason}` : ''}`, at])) };
-        if (signalsMode) return { ...base, kind: 'signal', chip, href, title: head, sub: join([esc(who(actor)), 'signals only: nothing was ordered', whyHtml]), right: note('Signal only') };
+        if (signalsMode) return { ...base, kind: 'signal', side, conf: c, chip, href, title: head, sub: join([esc(who(actor)), 'signals only: nothing was ordered', whyHtml]), right: note('Signal only') };
         return { ...base, kind: 'held', chip: heldChip(), href, title: `${head} was not ordered`,
           sub: esc(reason ? `${cap(reason)}.` : 'One of your rules held it back.'), right: note('Your rule') };
       }
@@ -396,7 +397,7 @@
         const title = `${symLink(sym, href) || 'News'} ${side || 'news'} signal${pr !== null ? ` at ${pct0(pr)}` : ''}`;
         if (blocked && /market closed/i.test(blocked)) return { ...base, kind: 'quiet', conf: pr, side, chip, href, line: esc(join([`Not placed: ${blocked}`, head])) };
         if (blocked) return { ...base, kind: 'held', chip: heldChip(), href, title: `${title} was not ordered`, sub: join([esc(`${cap(blocked)}.`), esc(head)]), right: note('Your rule') };
-        return { ...base, kind: 'signal', chip, href, title, sub: join(['News bot', esc(head)]), right: note('Signal only') };
+        return { ...base, kind: 'signal', side, conf: pr, chip, href, title, sub: join(['News bot', esc(head)]), right: note('Signal only') };
       }
       case 'news_skip': {
         const r = d.record || {};
@@ -455,8 +456,8 @@
     return ' new';
   }
   const timeHtml = (t) => `<time class="fd-t" datetime="${new Date(t).toISOString()}">${isToday(t) ? '' : `<span class="fd-d">${esc(fmtMd.format(new Date(t)))}</span> `}${hm(t)}</time>`;
-  function rowHtml(m) {
-    return `<li class="fd-row fd-${m.kind}${freshCls(m.id)}" data-k="${esc(m.id)}">${timeHtml(m.t)}<span class="fd-chip">${m.chip}</span>`
+  function rowHtml(m, cls = '') {
+    return `<li class="fd-row fd-${m.kind}${cls}${freshCls(m.id)}" data-k="${esc(m.id)}">${timeHtml(m.t)}<span class="fd-chip">${m.chip}</span>`
       + `<div class="fd-main"><div class="fd-title">${m.title}</div>${m.sub ? `<div class="fd-sub">${m.sub}</div>` : ''}</div>`
       + `${m.right ? `<span class="fd-right">${m.right}</span>` : ''}</li>`;
   }
@@ -488,6 +489,26 @@
       + `<span class="fd-right"><button type="button" class="btn btn-sm" data-view="all" data-fk="${esc(k)}">Show checks</button></span></li>`;
   }
 
+  /* A run of the same signal (same stock, side and agent, nothing ordered) reads as one row that
+     can open. The checks between its repeats fold into the one Quiet line after it. */
+  const runKey = (m) => (m.kind === 'signal' && m.sym && m.side ? `${m.actor || ''}|${m.sym}|${m.side}` : '');
+  function runHtml(run) {
+    const newest = run[0];
+    const oldest = run[run.length - 1];
+    const k = `r:${oldest.id}`;
+    const open = S.openRuns.has(k);
+    const confs = run.map((m) => m.conf).filter((c) => c !== null && c !== undefined);
+    const lo = confs.length ? Math.min(...confs) : null;
+    const hi = confs.length ? Math.max(...confs) : null;
+    const conf = lo === null ? '' : lo === hi ? pct0(hi) : `${pct0(lo)} to ${pct0(hi)}`;
+    const since = `${isToday(oldest.t) ? '' : `${fmtMd.format(new Date(oldest.t))} `}${hm(oldest.t)}`;
+    const head = `<li class="fd-row fd-signal fd-run${freshCls(newest.id)}" data-k="${esc(k)}">${timeHtml(newest.t)}<span class="fd-chip">${newest.chip}</span>`
+      + `<div class="fd-main"><div class="fd-title">${symLink(newest.sym, newest.href)} ${esc(newest.side)} signal <span class="fd-times">\u00d7${run.length}</span></div>`
+      + `<div class="fd-sub">${esc(join([`Since ${since}`, conf ? `${conf} confidence` : '', who(newest.actor), 'nothing ordered']))}</div></div>`
+      + `<span class="fd-right"><button type="button" class="btn btn-quiet btn-sm" data-run="${esc(k)}" data-fk="${esc(k)}" aria-expanded="${open}">${open ? 'Hide' : 'Show all'}<span class="sr-only"> ${run.length} ${esc(newest.sym)} ${esc(newest.side)} signals</span></button></span></li>`;
+    return open ? head + run.map((m) => rowHtml(m, ' fd-in-run')).join('') : head;
+  }
+
   const passAgent = (m) => S.agent === 'all' || m.actor === S.agent;
   const inOrders = (m) => m.kind === 'order' || m.kind === 'closed' || (m.kind === 'error' && m.order === true);
   const inView = (m) => S.view === 'all' || (S.view === 'orders' ? inOrders(m) : m.kind !== 'quiet');
@@ -502,12 +523,21 @@
     const all = models();
     const rows = [];
     if (S.view === 'key') {
-      let run = [];
-      const flush = () => { if (run.length) { rows.push(quietHtml(run)); run = []; } };
+      let quiet = [];
+      let sig = [];
+      const flush = () => {
+        const s = sig.length ? (sig.length > 1 ? runHtml(sig) : rowHtml(sig[0])) : '';
+        const q = quiet.length ? quietHtml(quiet) : '';
+        if (s && q && quiet[0].t > sig[0].t) rows.push(q, s); else { if (s) rows.push(s); if (q) rows.push(q); }
+        quiet = []; sig = [];
+      };
       for (const m of all) {
-        if (m.kind === 'quiet') { run.push(m); continue; }
+        if (m.kind === 'quiet') { quiet.push(m); continue; }
+        const k = runKey(m);
+        if (k && sig.length && runKey(sig[0]) === k) { sig.push(m); continue; }
+        if (k && !sig.length) { sig.push(m); continue; }
         flush();
-        rows.push(rowHtml(m));
+        if (k) sig.push(m); else rows.push(rowHtml(m));
       }
       flush();
     } else if (S.view === 'orders') {
@@ -646,6 +676,12 @@
       root.addEventListener('click', (e) => {
         const view = e.target.closest('[data-view]');
         if (view && root.contains(view)) { applyView(view.dataset.view, true); return; }
+        const run = e.target.closest('[data-run]');
+        if (run && root.contains(run)) {
+          const k = run.dataset.run;
+          if (S.openRuns.has(k)) S.openRuns.delete(k); else S.openRuns.add(k);
+          S.focusKey = k; schedule(); return;
+        }
         const more = e.target.closest('[data-more]');
         if (more && root.contains(more)) { S.limit += PAGE; S.focusKey = 'more'; schedule(); }
       });

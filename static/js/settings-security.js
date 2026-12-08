@@ -389,7 +389,6 @@
     }
     sec.root.querySelector('[data-s="others"]').disabled = !rows.some((r) => !r.current);
     list.innerHTML = rows.length ? rows.map((r) => `<li class="list-row st-session">
-        <span class="cx-ico" aria-hidden="true">${UI.icon('globe')}</span>
         <div class="list-row-main"><span class="list-row-title" title="${esc(r.user_agent || '')}">${esc(fmt.browser(r.user_agent))}</span>${r.current ? ' <span class="pill pill-ok">This device</span>' : ''}
           <div class="list-row-meta">Signed in ${esc(fmt.when(r.created_at))} · last active ${esc(fmt.ago(r.last_seen_at))} · ${esc(r.ip || 'unknown address')}</div></div>
         ${r.current ? '' : `<button type="button" class="btn" data-revoke="${esc(r.id)}" aria-label="Sign out ${esc(fmt.browser(r.user_agent))}">Sign out</button>`}

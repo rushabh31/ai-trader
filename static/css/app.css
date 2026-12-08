@@ -34,7 +34,7 @@
    Dot          .dot  .dot-on  .dot-warn  .dot-bad
    Icon         .icon (18 px)  .icon-sm (14)  .icon-md (16)  .icon-lg (22)   (UI.icon)
    Glyph        .ag (+ .xs .lg .sim) with .a-autopilot .a-newsbot .a-desk .a-claude .a-other (Theme.glyph)
-   Utility      .num (Geist Mono, tabular)  .muted  .dim  .small  .strong  .sr-only  .m-only  .d-only
+   Utility      .num (Geist with tabular numerals: every figure)  .muted  .dim  .small  .strong  .sr-only  .m-only  .d-only
    Auth page    .auth  .auth-main  .auth-card  .auth-brand  .auth-theme ...
 */
 
@@ -51,12 +51,14 @@ button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allo
 a{color:var(--accent)}
 a:hover{color:var(--text)}
 :focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset);border-radius:var(--r-chip)}
+/* Headings and regions that script moves focus to (tabindex=-1) are never reached with Tab: no ring. */
+:is(h1,h2,h3,main,section,article,[data-focus-target])[tabindex="-1"]:focus,:is(h1,h2,h3,main,section,article,[data-focus-target])[tabindex="-1"]:focus-visible{outline:none}
 ::selection{background:var(--accent-soft);color:var(--text)}
 code{font:500 .92em var(--mono);padding:1px 5px;border-radius:5px;background:var(--raised);color:var(--text-2);overflow-wrap:anywhere}
 .app code,.auth code{font-size:max(var(--t-xs),.92em)}
 kbd{font:500 11px/1.4 var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var(--border-strong);color:var(--text-3);background:transparent;white-space:nowrap}
 
-.num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
 .muted{color:var(--text-2)}
 .dim{color:var(--text-3)}
 .small{font-size:var(--t-xs)}
@@ -125,17 +127,17 @@ kbd{font:500 11px/1.4 var(--mono);padding:1px 6px;border-radius:5px;border:1px s
 .mode-bar[data-mode=live] .mode-bar-link{color:var(--live-ink);font-weight:700;text-decoration:underline}
 .app-conn{display:inline-flex;align-items:center;gap:6px;flex:none;color:inherit}
 .app-conn-dot{width:8px;height:8px;border-radius:50%;background:var(--text-3);flex:none}
-.app-conn[data-state=open] .app-conn-dot{background:var(--up);animation:dp-pulse 2.4s infinite}
+.app-conn[data-state=open] .app-conn-dot{background:var(--up)}
 .app-conn[data-state=closed] .app-conn-dot,.app-conn[data-state=connecting] .app-conn-dot{background:var(--live)}
 .mode-bar[data-mode=live] .app-conn-dot{background:var(--live-ink)}
 .mode-bar[data-mode=live] .app-conn[data-state=closed] .app-conn-dot,.mode-bar[data-mode=live] .app-conn[data-state=connecting] .app-conn-dot{background:transparent;box-shadow:inset 0 0 0 2px var(--live-ink)}
-@keyframes dp-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 html[data-mode=live] body::after{content:"";position:fixed;inset:0;z-index:90;pointer-events:none;box-shadow:inset 0 0 0 3px var(--live)}
 
-.mode-badge{display:inline-flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 10px;border-radius:7px;font-size:var(--t-xs);font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;border:1px solid var(--border-strong);color:var(--text)}
+.mode-badge{display:inline-flex;align-items:center;gap:6px;flex:none;height:26px;padding:0 10px;border-radius:7px;font-size:var(--t-xs);font-weight:600;white-space:nowrap;border:1px solid var(--border-strong);color:var(--text)}
 .mode-badge .icon{width:14px;height:14px}
 .mode-paper{background:var(--paper);border-color:var(--paper);color:var(--paper-ink)}
-.mode-live{background:var(--live);border-color:var(--live);color:var(--live-ink)}
+/* Sentence case everywhere except Live: real money is the one state that shouts. */
+.mode-live{background:var(--live);border-color:var(--live);color:var(--live-ink);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .mode-demo{border-style:dashed}
 .mode-bar[data-mode=live] .mode-badge{background:var(--live-ink);border-color:var(--live-ink);color:var(--live)}
 
@@ -177,14 +179,14 @@ a.list-row:hover .list-row-title{text-decoration:underline}
 .list-row-main{flex:1;min-width:0}
 .list-row-title{font-weight:600;color:var(--text)}
 .list-row-meta{font-size:var(--t-xs);color:var(--text-3);overflow-wrap:anywhere}
-.list-row-side{text-align:right;font-family:var(--mono);font-size:var(--t-sm);font-variant-numeric:tabular-nums;white-space:nowrap}
+.list-row-side{text-align:right;font-family:var(--num);font-size:var(--t-sm);font-variant-numeric:tabular-nums;white-space:nowrap}
 .stat{display:flex;flex-direction:column;gap:var(--s1);min-width:0}
 .stat-label{font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
-.stat-value{font:600 var(--t-xl)/1.15 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
-.stat-value.fig,.fig{font:600 var(--t-fig)/1.1 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat-value{font:600 var(--t-xl)/1.15 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
+.stat-value.fig,.fig{font:600 var(--t-fig)/1.1 var(--num);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
 .stat-value.up{color:var(--up)}.stat-value.down{color:var(--down)}
-.stat-delta{font:600 var(--t-sm)/1.3 var(--mono);font-variant-numeric:tabular-nums}
-.delta{display:inline-flex;align-items:center;gap:var(--s1);font:600 var(--t-sm)/1.3 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}
+.stat-delta{font:600 var(--t-sm)/1.3 var(--num);font-variant-numeric:tabular-nums}
+.delta{display:inline-flex;align-items:center;gap:var(--s1);font:600 var(--t-sm)/1.3 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}
 .delta.up{color:var(--up)}.delta.down{color:var(--down)}
 
 /* --- pill (status), dot ------------------------------------------------------------------ */
@@ -241,7 +243,7 @@ textarea.field-input{padding:10px var(--s3);line-height:1.45}
 .field-input:hover{border-color:var(--text-3)}
 .field-input:focus{border-color:var(--accent)}
 .field-input[aria-invalid=true]{border-color:var(--down)}
-.field-input.num,.field-input[inputmode=decimal],.field-input[inputmode=numeric],.field-input[type=number]{font-family:var(--mono)}
+.field-input.num,.field-input[inputmode=decimal],.field-input[inputmode=numeric],.field-input[type=number]{font-family:var(--num);font-variant-numeric:tabular-nums}
 .field-hint{font-size:var(--t-xs);color:var(--text-3)}
 .field-error{display:flex;align-items:center;gap:var(--s1);font-size:var(--t-xs);color:var(--down);font-weight:500}
 .field-error:empty{display:none}
@@ -249,7 +251,7 @@ textarea.field-input{padding:10px var(--s3);line-height:1.45}
 .stepper{display:flex;align-items:stretch;gap:var(--s2)}
 .stepper-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--tap);min-height:var(--tap);border-radius:var(--r-ctl);border:1px solid var(--border-strong);background:var(--raised);color:var(--text)}
 .stepper-btn:hover{filter:brightness(1.08)}
-.stepper-input{flex:1;min-width:0;width:6em;text-align:center;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.stepper-input{flex:1;min-width:0;width:6em;text-align:center;font-family:var(--num);font-weight:600;font-variant-numeric:tabular-nums}
 .switch{display:inline-flex;align-items:center;gap:var(--s3);min-height:var(--tap);cursor:pointer}
 .switch-input{position:absolute;opacity:0;width:1px;height:1px}
 .switch-track{position:relative;flex:none;width:48px;height:26px;border-radius:13px;background:var(--track);box-shadow:inset 0 0 0 1px var(--border-strong);transition:background .15s}
@@ -271,7 +273,8 @@ textarea.field-input{padding:10px var(--s3);line-height:1.45}
 .table tbody tr:last-child td{border-bottom:0}
 .table tbody tr:hover td{background:color-mix(in srgb,var(--raised) 60%,transparent)}
 .table .r{text-align:right}
-.table td.r,.table td.num{font-family:var(--mono)}
+/* Columns of figures line up through tabular numerals, right-aligned; no monospace face needed. */
+.table td.r,.table td.num,.table td .num,.table td .delta{font-family:var(--num);font-variant-numeric:tabular-nums}
 .table td.strong{color:var(--text)}
 
 /* --- sheet (dialog), confirmation -------------------------------------------------------- */
@@ -326,7 +329,7 @@ body.sheet-open{overflow:hidden}
 
 /* --- signal chip (UI.signalTag): the arrow sits inside, beside a word ---------------------- */
 .sig{display:inline-flex;align-items:center;gap:5px;flex:none;height:24px;padding:0 var(--s2);border-radius:var(--r-chip);background:var(--raised);color:var(--text-2);
-  font:600 var(--t-xs)/1 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+  font:600 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap}
 .sig-buy{color:var(--up)}
 .sig-sell{color:var(--down)}
 .sig-buy.sig-placed{background:var(--up-soft)}
@@ -378,6 +381,8 @@ body.sheet-open{overflow:hidden}
 .ticket-facts dt{color:var(--text-2)}
 .ticket-facts dd{margin:0;text-align:right;font-weight:600;color:var(--text)}
 .ticket .sheet-foot{margin-top:var(--s1)}
+/* The ticket already sits in a card (or a sheet): its notes are plain text, not a box in a box. */
+.ticket .notice:not(.notice-warn):not(.notice-bad):not(.notice-ok){padding:0;border:0;background:none;color:var(--text-2);font-size:var(--t-xs);line-height:1.5}
 
 /* --- tablet and up: top navigation replaces the tab bar ----------------------------------- */
 @media (min-width:768px){

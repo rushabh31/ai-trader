@@ -622,6 +622,7 @@ pub async fn account_snapshot(rt: &UserRuntime, demo_broker: bool) -> Value {
             "id": o.get("id"), "client_order_id": o.get("client_order_id"), "symbol": o.get("symbol"),
             "side": o.get("side"), "qty": opt_num(fk(o, "qty")), "filled_qty": opt_num(fk(o, "filled_qty")),
             "filled_avg_price": opt_num(fk(o, "filled_avg_price")), "limit_price": opt_num(fk(o, "limit_price")),
+            "stop_price": opt_num(fk(o, "stop_price")),
             "type": o.get("type"), "order_class": o.get("order_class"), "status": o.get("status"),
             "submitted_at": o.get("submitted_at"),
             "origin": origin(&sk(o, "client_order_id").unwrap_or_default()),

@@ -7,7 +7,7 @@
 .ag-head .seg-btn{min-height:var(--tap)}
 #ag-stale{margin:0 0 var(--s4)}
 .ag-sub{font-size:var(--t-xs);color:var(--text-3)}
-.ag-mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ag-mono{font-family:var(--num);font-variant-numeric:tabular-nums}
 
 /* --- agent cards: the same four numbers on every card (fix #6) ------------------------ */
 .ag-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
@@ -16,14 +16,14 @@
 .ag-card-h .card-title{margin:0;flex:1;min-width:0;overflow-wrap:anywhere}
 .ag-card-h .pill{flex:none;display:inline-flex;align-items:center;gap:5px}
 .ag-l{font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
-.ag-v{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin:2px 0 var(--s3);font:600 26px/1.2 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
+.ag-v{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin:2px 0 var(--s3);font:600 26px/1.2 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--text)}
 .ag-v.up{color:var(--up)}
 .ag-v.down{color:var(--down)}
 .ag-v .arrow{width:14px;height:14px;flex:none}
 .ag-nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px var(--s3);margin:0;padding-top:var(--s3);border-top:1px solid var(--border)}
 .ag-nums div{min-width:0}
 .ag-nums dt{font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
-.ag-nums dd{margin:2px 0 0;font:600 var(--t-md)/1.35 var(--mono);font-variant-numeric:tabular-nums;color:var(--text);overflow-wrap:anywhere}
+.ag-nums dd{margin:2px 0 0;font:600 var(--t-md)/1.35 var(--num);font-variant-numeric:tabular-nums;color:var(--text);overflow-wrap:anywhere}
 .ag-nums .skeleton{height:38px}
 .ag-skel-v{display:block;width:60%;height:31px}
 .ag-money{display:inline-flex;align-items:center;gap:var(--s1);white-space:nowrap}
@@ -65,7 +65,7 @@
 
 .ag-syms{display:flex;flex-wrap:wrap;gap:var(--s1);margin:var(--s2) 0 0;padding:0;list-style:none}
 .ag-syms[hidden]{display:none}
-.ag-syms li{padding:3px 7px;border-radius:var(--r-chip);background:var(--raised);color:var(--text-2);font:500 var(--t-xs)/1.4 var(--mono)}
+.ag-syms li{padding:3px 7px;border-radius:var(--r-chip);background:var(--raised);color:var(--text-2);font:600 var(--t-xs)/1.4 var(--font)}
 .ag-next{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:var(--t-xs);color:var(--text-3)}
 .ag-next[hidden]{display:none}
 .ag-next b{font-weight:600;color:var(--text)}
@@ -106,7 +106,7 @@
 .fd-list{list-style:none;margin:0;padding:0}
 .fd-row{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-areas:"t chip right" "main main main";align-items:center;gap:6px 10px;
   padding:var(--s3) 0;border-top:1px solid var(--border);font-size:var(--t-md);line-height:1.45}
-.fd-t{grid-area:t;font:400 var(--t-xs)/1.3 var(--mono);font-variant-numeric:tabular-nums;color:var(--text-3);white-space:nowrap}
+.fd-t{grid-area:t;font:400 var(--t-xs)/1.3 var(--num);font-variant-numeric:tabular-nums;color:var(--text-3);white-space:nowrap}
 .fd-d{color:var(--text-3)}
 .fd-chip{grid-area:chip;display:inline-flex;align-items:center;min-width:0}
 .fd-main{grid-area:main;min-width:0;overflow-wrap:anywhere}
@@ -132,17 +132,20 @@
 /* --- news bot ------------------------------------------------------------------------- */
 .ag-nb,.ag-pnl{margin-top:var(--s4)}
 .ag-nb[hidden]{display:none}
-.ag-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:var(--s3) var(--s6);margin:0 0 var(--s4)}
+/* Facts read as one line of label: value pairs, not a row of equal columns. */
+.ag-kv{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s6);margin:0 0 var(--s3)}
 .ag-kv div{min-width:0}
+.ag-kv div{display:flex;align-items:baseline;gap:var(--s2)}
+.ag-kv div[hidden]{display:none}
 .ag-kv dt{font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
-.ag-kv dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+.ag-kv dd{margin:0;font-size:var(--t-sm);font-weight:600;overflow-wrap:anywhere}
 .ag-nb .ag-status{margin-bottom:var(--s3);color:var(--text-3)}
 .ag-nb .ag-btns .btn{flex:0 1 220px}
 
 /* --- booked profit over time ---------------------------------------------------------- */
 .ag-legend{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4);margin-bottom:var(--s3);font-size:var(--t-xs);color:var(--text-2)}
 .ag-key{display:inline-flex;align-items:center;gap:var(--s2)}
-.ag-key .ag-money{font:600 var(--t-xs)/1.3 var(--mono);font-variant-numeric:tabular-nums}
+.ag-key .ag-money{font:600 var(--t-xs)/1.3 var(--num);font-variant-numeric:tabular-nums}
 .ag-sw{width:14px;height:3px;border-radius:2px;background:var(--text)}
 .ag-sw-autopilot{background:var(--agent-technical)}
 .ag-sw-newsbot{background:var(--agent-news)}
@@ -174,3 +177,8 @@
   .fd-row.new{animation:none}
   .ag-bar-fill{transition:none}
 }
+
+/* A repeated signal folded into one row; "Show all" lists its repeats under it. */
+.fd-times{font-weight:500;color:var(--text-3)}
+.fd-in-run{border-top-style:dashed;padding:var(--s2) 0}
+.fd-in-run .fd-title{font-weight:500;font-size:var(--t-sm)}

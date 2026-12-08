@@ -840,12 +840,35 @@ const UI = (() => {
     });
   }
 
+  /**
+   * One reading of the stops and targets of a position's lots, for Home and Portfolio:
+   * { count, same, stop, target, detail }. `stop` and `target` are the ones nearest the price
+   * (highest stop and lowest target for a long position), `same` is true when every lot shares
+   * one pair, and `detail` lists each lot in words.
+   */
+  function lotLevels(lots) {
+    const rows = (lots || []).map((l) => ({ qty: fmt.num(l.qty), stop: fmt.num(l.stop), target: fmt.num(l.take_profit) })).filter((l) => l.stop !== null || l.target !== null);
+    const stops = rows.map((l) => l.stop).filter((v) => v !== null);
+    const targets = rows.map((l) => l.target).filter((v) => v !== null);
+    const short = stops.length && targets.length && Math.min(...stops) > Math.max(...targets);
+    const pick = (list, high) => (list.length ? (high ? Math.max(...list) : Math.min(...list)) : null);
+    const qty = (n) => (n === null ? '' : `${n.toLocaleString('en-US', { maximumFractionDigits: 6 })} ${n === 1 ? 'share' : 'shares'}: `);
+    return {
+      count: rows.length,
+      same: rows.every((l) => l.stop === rows[0].stop && l.target === rows[0].target),
+      stop: pick(stops, !short),
+      target: pick(targets, short),
+      rows,
+      detail: rows.map((l) => `${qty(l.qty)}stop ${l.stop === null ? 'none' : fmt.px(l.stop)}, target ${l.target === null ? 'none' : fmt.px(l.target)}`).join('; '),
+    };
+  }
+
   document.addEventListener('DOMContentLoaded', () => { if (document.body.dataset.page) mountShell({ page: document.body.dataset.page }); });
 
   return {
     PLACES, MODES, mountShell, sheet, toast, socket, signalTag, signalChip, esc,
     config, isLive, confirm: confirmSheet, boot, watchlist, fmt, store, icon, arrow, delta, empty, modeBadge,
-    AGENTS, agentName, browser, ACTION, actionLabel, outcomePill, auditDetail,
+    AGENTS, agentName, browser, ACTION, actionLabel, outcomePill, auditDetail, lotLevels,
   };
 })();
 window.UI = UI;

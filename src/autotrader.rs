@@ -448,7 +448,15 @@ impl AutoTrader {
     }
 
     async fn held_symbols(&self, config: &RunConfig) -> Vec<String> {
-        let r: Result<Vec<String>> = async {
+        self.try_held_symbols(config).await.unwrap_or_else(|e| {
+            tracing::warn!("Could not list autopilot holdings: {e}");
+            vec![]
+        })
+    }
+
+    /// The autopilot's holdings, or the error (the open-position cap must fail closed).
+    async fn try_held_symbols(&self, config: &RunConfig) -> Result<Vec<String>> {
+        async {
             if config.mode == "record" && self.portfolios.names()?.contains(&config.portfolio) {
                 return Ok(self.portfolios.get(&config.portfolio)?.holdings.into_iter().map(|h| h.symbol).collect());
             }
@@ -457,11 +465,7 @@ impl AutoTrader {
             }
             Ok(vec![])
         }
-        .await;
-        r.unwrap_or_else(|e| {
-            tracing::warn!("Could not list autopilot holdings: {e}");
-            vec![]
-        })
+        .await
     }
 
     pub async fn cycle_symbols(&self, config: &RunConfig) -> Vec<String> {
@@ -633,7 +637,7 @@ impl AutoTrader {
                 return Ok(Some(Block::new(SkipRule::AllowedSymbols, format!("{symbol} is not on your allowed list"))));
             }
             if let Some(cap) = gates.max_open_positions {
-                let held = self.held_symbols(config).await;
+                let held = self.try_held_symbols(config).await?;
                 if !held.iter().any(|s| s == symbol) && held.len() as i64 >= cap {
                     return Ok(Some(Block::new(
                         SkipRule::MaxOpenPositions,
@@ -1186,5 +1190,21 @@ mod tests {
         // The decision comes before its order event.
         let pos = |t: &str| ev.iter().position(|e| e["type"] == t).unwrap();
         assert!(pos("decision") < pos("order_submitted"));
+    }
+
+    #[tokio::test]
+    async fn record_fills_and_failed_orders_are_journaled_as_c_reads_them() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), buy(5));
+        p.run_cycle(&cfg("record", &["AAPL"])).await.unwrap();
+        let row = signal_rows(&p).remove(0);
+        assert_eq!((row["placed"].as_bool(), row["order_id"].is_null(), row["mode"].as_str()), (Some(true), true, Some("record")));
+        // A portfolio that does not exist: the fill fails, a failed signal (no rule, a reason).
+        let (_d2, p) = pilot_with(broker.clone(), buy(5));
+        let out = p.act(buy(5)("MSFT", 0.0), &RunConfig { portfolio: "nope".into(), ..cfg("record", &["MSFT"]) }).await;
+        assert_eq!(out["action"], "failed", "{out:?}");
+        let row = signal_rows(&p).remove(0);
+        assert_eq!((row["placed"].as_bool(), row["skip_rule"].is_null()), (Some(false), true));
+        assert!(row["skip_reason"].as_str().unwrap().starts_with("order failed"));
     }
 }

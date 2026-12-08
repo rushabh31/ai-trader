@@ -1167,6 +1167,10 @@ mod tests {
         assert_eq!((p.mode, p.timeframe.as_str(), p.min_confidence), (RunMode::Signals, "15Min", 0.5));
         assert_eq!(p.symbols, vec!["AUTO"]);
         assert_eq!(p.nb_order_usd, 500.0);
+        // The harness and smoke scripts set DESK_AUTOPILOT_MODE=off: signals, never an error.
+        for m in ["off", "OFF", "yolo", ""] {
+            assert_eq!(TradeParams::server_defaults_from(&env(&[("DESK_AUTOPILOT_MODE", m)])).mode, RunMode::Signals, "{m}");
+        }
     }
 
     /// Every numeric bound: below and above are 422 naming the field; at min and max pass.

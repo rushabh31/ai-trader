@@ -155,6 +155,12 @@ pub fn load_settings() -> Result<Settings> {
 /// The status line of a news bot whose execution was forced off by decision 5.
 pub const SIGNALS_ONLY_JEV: &str = "Signals only: thresholds are calibrated for Jev";
 
+/// Decision 5 as a pure seam over the chain's primary judge: `base` forced to signals
+/// only when `primary` is not Typesafe and the owner has not opted in.
+pub fn effective_settings(base: &Settings, primary: &crate::judge::JudgeRef, allow_any_model: bool) -> Settings {
+    apply_calibration_rule(base.clone(), primary.provider == crate::vault::Provider::Model, allow_any_model)
+}
+
 /// Decision 5 (docs/design/v5.md 2.6): the thresholds are tuned on Jev's probabilities, so
 /// when the active judge is not Typesafe and the owner has not allowed other models, the
 /// bot journals signals and places nothing. Only ever tightens: execution becomes `off`.
@@ -351,6 +357,9 @@ pub struct NewsBot {
     judge: Judger,
     /// The news-stream keys; None = the env keys (today's behaviour).
     stream_keys: Option<alpaca::AlpacaKeys>,
+    /// The execution the bot started with. The pre-close flatten follows it, so a later
+    /// switch to signals-only (`force_signals_only`) never leaves open positions overnight.
+    exit_execution: String,
     broker: Arc<dyn Broker>,
     now: Clock,
     pub universe: Option<Universe>,
@@ -393,6 +402,7 @@ impl NewsBot {
     ) -> Self {
         let universe = settings.auto_symbols.then(|| Universe::new(loader));
         NewsBot {
+            exit_execution: settings.execution.clone(),
             settings: RwLock::new(settings),
             journal,
             judge,
@@ -565,7 +575,8 @@ impl NewsBot {
     /// stop. Failures are retried on the next check.
     pub async fn maybe_flatten(&self) -> Result<Option<Value>> {
         let settings = self.settings();
-        if settings.execution == "off" {
+        let execution = self.exit_execution.as_str();
+        if execution == "off" {
             return Ok(None);
         }
         let clock = match self.market_clock().await {
@@ -587,7 +598,7 @@ impl NewsBot {
         }
         let closed = {
             let _g = self.order_lock.lock().await;
-            let closed = if settings.execution == "live" {
+            let closed = if execution == "live" {
                 self.broker.flatten_owned(ORDER_PREFIX).await?
             } else {
                 self.broker.close_all_positions().await?
@@ -1458,6 +1469,15 @@ mod tests {
         assert_eq!((s.execution.as_str(), s.signals_only.as_deref()), ("paper", None));
         let live = Settings { execution: "live".into(), ..Default::default() };
         assert_eq!(apply_calibration_rule(live, false, false).execution, "off");
+        use crate::judge::JudgeRef;
+        use crate::vault::Provider;
+        let claude = JudgeRef::new(Provider::Anthropic, "claude-haiku-5-5");
+        let jev = JudgeRef::new(Provider::Model, "jev-latest");
+        assert_eq!(effective_settings(&paper, &claude, false).execution, "off");
+        assert_eq!(effective_settings(&paper, &JudgeRef::new(Provider::Openai, "gpt-x"), false).execution, "off");
+        let same = effective_settings(&paper, &jev, false);
+        assert_eq!((same.execution.as_str(), same.signals_only.is_none()), ("paper", true));
+        assert_eq!(effective_settings(&paper, &claude, true).execution, "paper");
     }
 
     #[tokio::test]
@@ -1502,6 +1522,13 @@ mod tests {
         bot.force_signals_only(SIGNALS_ONLY_JEV);
         let r = bot.handle("ACME", &article(10), now(), &json!(11)).await.unwrap();
         assert!(r["blocked"].as_str().unwrap().starts_with(SIGNALS_ONLY_JEV), "{r}");
+        // ... but positions it already opened are still closed before the bell.
+        let near = Arc::new(FakeBroker::open(100.0, now() + Duration::minutes(5)));
+        let c = chain(vec![(Provider::Anthropic, Some(judgment(0.95, 0.0)))]);
+        let (_d3, bot) = chain_bot(Settings { execution: "paper".into(), ..Default::default() }, near.clone(), c);
+        bot.force_signals_only(SIGNALS_ONLY_JEV);
+        assert!(bot.maybe_flatten().await.unwrap().is_some());
+        assert_eq!(*near.close_all_calls.lock(), 1);
     }
 
     #[test]

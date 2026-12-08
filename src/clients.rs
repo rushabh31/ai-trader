@@ -327,6 +327,15 @@ pub struct UserData {
 }
 
 impl UserData {
+    /// v5 4.7: the analysis rules `analyze` reads from now on (the next call, not one in
+    /// flight). Called by `UserRuntime::apply_params` (B) on a trading-rules change.
+    ///
+    /// Frozen signature (v5 Phase 0). Phase 0 contract stub: does nothing yet; workstream A
+    /// adds the `params: RwLock<AnalysisParams>` it sets and reads in `analyze`.
+    pub fn set_analysis_params(&self, params: crate::params::AnalysisParams) {
+        let _ = params;
+    }
+
     /// The user's clients. A vault error (for example a row that fails to decrypt) leaves
     /// that client unconnected and is logged without its contents.
     pub fn for_user(vault: &Vault, user: &UserRecord, demo: bool, share_server_keys: bool) -> Self {

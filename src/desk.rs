@@ -1997,7 +1997,10 @@ pub async fn serve() -> i32 {
             return 2;
         }
     };
-    let master = match MasterKey::from_env() {
+    // v5 decision 4: `master.key` beside auth.db when no key is configured (workstream A
+    // implements the file; the Phase 0 stub reads the env only, as before).
+    let key_dir = auth.db.path.parent().unwrap_or_else(|| config::project_root()).to_path_buf();
+    let master = match MasterKey::from_env_or_file(&key_dir) {
         Ok(k) => k,
         Err(e) => {
             eprintln!("master key: {e:#}");
@@ -2582,6 +2585,8 @@ mod tests {
 
     // --- v5 Phase 0: pages and contract routes ---------------------------------------------
 
+    /// Owner-neutral (the handlers and page markup belong to other streams): every v5 page and
+    /// route is registered behind the session layers.
     #[tokio::test]
     async fn v5_pages_and_contract_routes_are_registered() {
         let t = TestDesk::new();
@@ -2599,26 +2604,18 @@ mod tests {
             assert_eq!(s, StatusCode::SEE_OTHER, "{uri}");
             assert!(h["location"].to_str().unwrap().starts_with("/login"), "{uri}");
         }
-        // Signed in: the placeholder pages load the shell; the old pages still work.
+        // Signed in: a stamped page (or, for the legacy paths, a redirect once they retire).
         let a = t.user("alice", Role::Trader);
-        for (uri, marker) in [
-            ("/", "data-page=\"home\""),
-            ("/chart", "data-page=\"chart\""),
-            ("/chart/NVDA", "data-page=\"chart\""),
-            ("/orders", "data-page=\"orders\""),
-            ("/settings", "data-page=\"settings\""),
-            ("/welcome", "data-page=\"welcome\""),
-            ("/desk", "id=\"desk\""),
-            ("/account", "account.js"),
-            ("/agents", "agents.js"),
-        ] {
+        for uri in pages {
             let (s, _, body) = t.full(get(uri, Some(&a.cookie))).await;
-            assert_eq!(s, StatusCode::OK, "{uri}");
-            assert!(body.contains(marker), "{uri} lacks {marker}");
-            assert!(body.contains("/static/js/brand.js?v="), "{uri} must load brand.js");
-            assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");
+            let legacy = matches!(uri, "/desk" | "/account");
+            assert!(s == StatusCode::OK || (legacy && s == StatusCode::SEE_OTHER), "{uri}: {s}");
+            if s == StatusCode::OK {
+                assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");
+                assert!(body.contains("/static/js/brand.js?v="), "{uri} must load brand.js (5.8)");
+            }
         }
-        // The contract routes: 401 signed out, 501 signed in, 403 for a viewer's writes.
+        // The contract routes exist behind the session layer: 401 signed out, never 404/405 signed in.
         let api = [
             ("GET", "/api/account/selection"),
             ("PUT", "/api/account/selection"),
@@ -2629,7 +2626,6 @@ mod tests {
             ("GET", "/api/account/onboarding"),
             ("POST", "/api/account/onboarding/complete"),
         ];
-        let v = t.user("vicky", Role::Viewer);
         for (method, uri) in api {
             let req = |u: Option<&TestUser>| {
                 let mut r = axum::http::Request::builder().method(method).uri(uri).header("content-type", "application/json");
@@ -2641,12 +2637,7 @@ mod tests {
             let (s, _, _) = t.full(req(None)).await;
             assert_eq!(s, StatusCode::UNAUTHORIZED, "{method} {uri} signed out");
             let (s, _, body) = t.full(req(Some(&a))).await;
-            assert_eq!(s, StatusCode::NOT_IMPLEMENTED, "{method} {uri}: {body}");
-            let err: Value = serde_json::from_str(&body).unwrap();
-            assert_eq!(err["code"], "not_implemented");
-            let (s, _, _) = t.full(req(Some(&v))).await;
-            let viewer_may = method == "GET" || uri.ends_with("/onboarding/complete");
-            assert_eq!(s, if viewer_may { StatusCode::NOT_IMPLEMENTED } else { StatusCode::FORBIDDEN }, "viewer {method} {uri}");
+            assert!(![StatusCode::UNAUTHORIZED, StatusCode::NOT_FOUND, StatusCode::METHOD_NOT_ALLOWED].contains(&s), "{method} {uri}: {s} {body}");
         }
         // The desk config carries the brand.
         let (s, c) = t.call(Some(&a.user), Method::GET, "/api/desk/config", None).await;

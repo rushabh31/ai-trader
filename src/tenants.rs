@@ -130,10 +130,12 @@ impl UserRuntime {
     /// v5 4.7: apply the user's new trading rules in place (no eviction; a running autopilot
     /// keeps running). Called by the desk on `AuthEvent::TradeParamsChanged`.
     ///
-    /// Frozen signature (v5 Phase 0). Phase 0 contract: forwards to `AutoTrader::set_params`;
-    /// workstream B adds the analysis params (`UserData`) and, for the owner, the news bot.
+    /// Frozen signature (v5 Phase 0). Phase 0 contract: forwards to `AutoTrader::set_params`
+    /// and `UserData::set_analysis_params` (both stubs); workstream B adds, for the owner, the
+    /// news bot's settings.
     pub fn apply_params(&self, params: &crate::params::TradeParams) {
         self.pilot.set_params(params);
+        self.data.set_analysis_params(params.analysis());
     }
 }
 

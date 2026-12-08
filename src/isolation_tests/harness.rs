@@ -130,6 +130,32 @@ fn base_env(dir: &Path) -> Vec<(String, Option<String>)> {
         "DESK_TRUSTED_PROXY",
         "DESK_HOST",
         "DESK_PORT",
+        // v5 (docs/design/v5.md 2.3, 2.9, 4.2): model keys and hosts, and every variable a
+        // server default of the trading rules reads, so nothing in the shell reaches a test.
+        "ANTHROPIC_API_KEY",
+        "ADT_ANTHROPIC_MODEL",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "ADT_OPENAI_MODEL",
+        "TYPESAFE_BASE_URL",
+        "TYPESAFE_MODEL",
+        "ADT_ALLOW_PRIVATE_MODEL_HOSTS",
+        "ADT_MASTER_KEY_AUTOGEN",
+        "AUTOPILOT_MIN_CONFIDENCE",
+        "AUTOPILOT_MAX_TRADES_PER_DAY",
+        "AUTOPILOT_COOLDOWN_MINUTES",
+        "AUTOPILOT_MIN_PRICE",
+        "AUTOPILOT_ENTRY_CUTOFF_MINUTES",
+        "AUTOPILOT_FLATTEN_MINUTES",
+        "AUTOPILOT_MAX_SYMBOLS",
+        "SENTIMENT_THRESHOLD",
+        "STOP_LOSS_PCT",
+        "MIN_POSITION_PERCENTAGE",
+        "MAX_POSITION_PERCENTAGE",
+        "MAX_PORTFOLIO_ALLOCATION",
+        "ANALYSIS_TIMEFRAME",
+        "DESK_AUTOPILOT_SYMBOLS",
+        "NEWSBOT_EXECUTION",
     ] {
         v.push((k.into(), None));
         v.push((format!("{k}_FILE"), None));
@@ -481,6 +507,39 @@ impl World {
         let r = self.send(Call::get("/api/auth/session").cookie(&u.cookie)).await;
         assert_eq!(r.status, StatusCode::OK, "GET /api/auth/session is public: {}", r.text);
         r.json()["authenticated"] == true
+    }
+
+    /// Every file under the test's temp dir (databases, their WAL files, journals, logs)
+    /// whose raw bytes contain `needle`. A secret stored or logged in clear shows up here.
+    pub fn files_containing(&self, needle: &str) -> Vec<PathBuf> {
+        fn walk(dir: &Path, needle: &[u8], out: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, needle, out);
+                } else if let Ok(bytes) = std::fs::read(&p) {
+                    if bytes.windows(needle.len()).any(|w| w == needle) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+        let mut out = vec![];
+        if !needle.is_empty() {
+            walk(&self.dir, needle.as_bytes(), &mut out);
+        }
+        out
+    }
+
+    /// `(action, detail)` of every `audit_log` row about or by this user, oldest first.
+    pub fn audit_rows(&self, id: UserId) -> Vec<(String, String)> {
+        let conn = self.auth.db.connect().expect("connect");
+        let mut st = conn
+            .prepare("SELECT action, COALESCE(detail, '') FROM audit_log WHERE user_id = ?1 OR actor_id = ?1 ORDER BY id")
+            .expect("audit query");
+        let rows = st.query_map(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).expect("audit rows");
+        rows.map(|r| r.expect("audit row")).collect()
     }
 
     /// Serve the app on 127.0.0.1:0 with connect info (websocket tests). Returns the address.

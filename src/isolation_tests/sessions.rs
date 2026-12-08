@@ -182,7 +182,21 @@ fn login_page_is_public_and_admin_page_bounces_non_admins() {
         assert_eq!(r.status, StatusCode::SEE_OTHER);
         assert_eq!(r.location(), "/desk");
         assert_eq!(w.send(Call::get("/admin").cookie(&w.owner().cookie)).await.status, StatusCode::OK);
-        assert_eq!(w.send(Call::get("/desk").cookie(&t.cookie)).await.status, StatusCode::OK);
+        // v5 (docs/design/v5.md 5.2, stream C): `/desk` is now a redirect to `/`, so the
+        // signed-in page check uses `/`; the redirect itself is pinned below.
+        assert_eq!(w.send(Call::get("/").cookie(&t.cookie)).await.status, StatusCode::OK);
+    });
+}
+
+/// v5 (stream C, efa8104): signed-in `GET /desk` is a 303 to `/` inside the page session guard.
+#[test]
+#[ignore = "needs merge: C"]
+fn a_signed_in_desk_request_redirects_home() {
+    run(|w| async move {
+        let t = w.add("tom", Role::Trader);
+        let r = w.send(Call::get("/desk").cookie(&t.cookie)).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.text);
+        assert_eq!(r.location(), "/");
     });
 }
 
@@ -626,7 +640,8 @@ fn responses_carry_the_security_headers() {
             ("desk api", Call::get("/api/desk/events").as_user(&t)),
             ("401", Call::get("/api/desk/events")),
             ("page redirect", Call::get("/desk")),
-            ("page", Call::get("/desk").cookie(&t.cookie)),
+            ("page", Call::get("/").cookie(&t.cookie)),
+            ("signed-in redirect or old page", Call::get("/desk").cookie(&t.cookie)),
         ] {
             let r = w.send(call).await;
             assert_eq!(r.header("content-security-policy").as_deref(), Some(csp), "{what}");

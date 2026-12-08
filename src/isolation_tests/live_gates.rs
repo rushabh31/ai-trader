@@ -240,3 +240,166 @@ fn an_admin_password_reset_removes_keys_signs_out_and_stops_the_autopilot() {
         assert_eq!(n, 1);
     });
 }
+
+// --- v5: user trading rules only ever tighten the live gates (docs/design/v5.md 4.3) ---------
+
+mod v5 {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use axum::http::StatusCode;
+    use chrono::{DateTime, Duration, TimeZone, Utc};
+    use serde_json::{json, Value};
+
+    use super::super::harness::run;
+    use super::super::selection::assert_invalid;
+    use crate::autotrader::{Analyze, AutoTrader, Limits, Prices, Publish, RunConfig, UniverseFn};
+    use crate::auth::Role;
+    use crate::journal::Journal;
+    use crate::params::{RunMode, TradeParams};
+    use crate::portfolios::Portfolios;
+    use crate::testutil::FakeBroker;
+
+    fn now() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 3, 9, 15, 0, 0).unwrap()
+    }
+
+    /// An autopilot on a live `FakeBroker` ($100 a share, a $500 ceiling: 5 shares at most)
+    /// whose analysis always asks to BUY `qty` with 0.9 confidence.
+    fn live_pilot(qty: i64) -> (tempfile::TempDir, Arc<FakeBroker>, Arc<AutoTrader>) {
+        let d = tempfile::tempdir().unwrap();
+        let mut b = FakeBroker::open(100.0, now() + Duration::hours(3));
+        b.mode = "live";
+        b.equity = 1_000_000.0;
+        let broker = Arc::new(b);
+        let journal = Journal::open(&d.path().join("j.db")).unwrap();
+        let portfolios = Portfolios::open(&journal.path).unwrap();
+        portfolios.create("default", 10_000.0).unwrap();
+        let publish: Publish = Arc::new(|_e: Value| {});
+        let analyze: Analyze = Arc::new(move |s, _, _, _| {
+            Box::pin(async move {
+                Ok(json!({"symbol": s, "recommendation": "BUY", "quantity": qty, "confidence": 0.9, "current_price": 100.0,
+                          "primary_strategy": "technical", "reason": "Technical: test",
+                          "all_signals": {"technical": {"signal": "BUY", "strength": 0.9, "reason": "t"}},
+                          "risk_parameters": {"stop_loss": 97.0, "take_profit": 104.5}}))
+            })
+        });
+        let prices: Prices = Arc::new(|_| Box::pin(async { HashMap::new() }));
+        let universe: UniverseFn = Arc::new(|| Box::pin(async { Ok(vec![]) }));
+        let limits = Limits { min_confidence: 0.5, max_trades_per_day: 5, cooldown_minutes: 30, min_price: 5.0, entry_cutoff_minutes: 15, flatten_minutes: 10, max_symbols: 10 };
+        let pilot = AutoTrader::new(journal, portfolios, publish, analyze, broker.clone(), prices, universe, limits, Arc::new(now));
+        (d, broker, pilot)
+    }
+
+    fn live(symbols: &[&str]) -> RunConfig {
+        RunConfig { symbols: symbols.iter().map(|s| s.to_string()).collect(), interval_seconds: 300, mode: "live".into(), portfolio: "default".into() }
+    }
+
+    fn submitted_qty(broker: &FakeBroker) -> Vec<i64> {
+        broker.orders.lock().iter().map(|o| o["qty"].as_str().and_then(|q| q.parse().ok()).or_else(|| o["qty"].as_i64()).unwrap_or(-1)).collect()
+    }
+
+    /// The loosest rules a user could store: every cap at its maximum or off.
+    fn loosest() -> TradeParams {
+        let mut p = TradeParams::code_defaults();
+        p.min_confidence = 0.2;
+        p.max_trades_per_day = 50;
+        p.cooldown_minutes = 0;
+        p.min_price = 0.0;
+        p.entry_cutoff_minutes = 0;
+        p.max_position_pct = 100.0;
+        p.max_position_usd = Some(10_000_000.0);
+        p.max_symbol_pct = 100.0;
+        p.max_open_positions = Some(50);
+        p
+    }
+
+    #[test]
+    fn a_loose_user_rule_never_lifts_the_live_ceiling() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (_d, broker, pilot) = live_pilot(50);
+            pilot.set_params(&loosest());
+            let out = pilot.run_cycle(&live(&["AAPL"])).await.unwrap();
+            assert_eq!(out[0]["action"], "buy", "{out:?}");
+            let q = submitted_qty(&broker);
+            assert_eq!(q.len(), 1, "{:?}", broker.orders.lock());
+            assert!((1..=5).contains(&q[0]), "a $10M user cap lifted the $500 live ceiling: qty {}", q[0]);
+            assert_eq!(q[0], crate::alpaca::Broker::max_live_qty(broker.as_ref(), 100.0));
+        });
+    }
+
+    #[test]
+    fn a_live_buy_above_the_ceiling_by_one_share_is_skipped_not_placed() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (_d, broker, pilot) = live_pilot(3);
+            // A $600 share is over the $500 ceiling whatever the user allows.
+            pilot.set_params(&loosest());
+            let r = json!({"symbol": "BIG", "recommendation": "BUY", "quantity": 3, "confidence": 0.9, "current_price": 600.0,
+                           "risk_parameters": {"stop_loss": 590.0, "take_profit": 620.0}});
+            let out = pilot.act(r, &live(&["BIG"])).await;
+            assert_eq!(out["action"], "none", "{out}");
+            assert!(broker.orders.lock().is_empty(), "an order over the live ceiling was placed");
+        });
+    }
+
+    #[test]
+    fn live_cannot_be_a_stored_default_mode() {
+        assert!(serde_json::from_value::<RunMode>(json!("live")).is_err(), "RunMode accepts live");
+        for m in ["signals", "record", "paper"] {
+            assert!(serde_json::from_value::<RunMode>(json!(m)).is_ok(), "{m}");
+        }
+        let b = crate::params::bound("mode").expect("mode has a bound");
+        assert!(!b.choices.contains(&"live"), "live is offered as a default mode: {:?}", b.choices);
+        assert_eq!(TradeParams::code_defaults().mode, RunMode::Signals, "the default stays signals");
+        for p in crate::params::Preset::ALL {
+            assert!(!crate::params::preset_values(p).contains_key("mode"), "preset {p:?} sets a mode");
+        }
+    }
+
+    #[test]
+    fn user_rules_never_change_the_news_bot_execution_switch() {
+        for exec in ["off", "paper", "live"] {
+            let base = crate::newsbot::Settings { execution: exec.into(), ..Default::default() };
+            let mut p = loosest();
+            p.nb_min_probability = 0.5;
+            p.nb_order_usd = 1_000_000.0;
+            let s = p.newsbot_settings(&base);
+            assert_eq!(s.execution, exec, "user rules changed NEWSBOT_EXECUTION");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs merge: B"]
+    fn a_tight_user_rule_shrinks_a_live_buy_below_the_ceiling() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (_d, broker, pilot) = live_pilot(50);
+            let mut p = loosest();
+            p.max_position_usd = Some(250.0);
+            pilot.set_params(&p);
+            pilot.run_cycle(&live(&["AAPL"])).await.unwrap();
+            assert_eq!(submitted_qty(&broker), vec![2], "$250 at $100 is 2 shares, under the 5-share ceiling");
+        });
+    }
+
+    #[test]
+    #[ignore = "needs merge: B"]
+    fn effective_live_is_the_tighter_of_the_rule_and_the_ceiling() {
+        run(|w| async move {
+            let a = w.add("alice", Role::Trader);
+            let r = w.put("/api/account/trade-params", &a, json!({"version": 0, "overrides": {"max_position_usd": 10000, "max_trades_per_day": 50}, "preset": null})).await;
+            assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+            let v = r.json();
+            assert_eq!(v["ceilings"]["max_order_usd"], 500.0, "{v}");
+            assert_eq!(v["effective_live"]["max_position_usd"], 500.0, "the user's $10,000 lifted the $500 ceiling: {v}");
+            assert_eq!(v["effective_live"]["max_trades_per_day"], 3, "{v}");
+            assert_eq!(v["params"]["max_position_usd"], 10000.0, "the paper rule itself is kept: {v}");
+            let r = w.put("/api/account/trade-params", &a, json!({"version": 1, "overrides": {"max_position_usd": 200}, "preset": null})).await;
+            assert_eq!(r.json()["effective_live"]["max_position_usd"], 200.0, "{}", r.text);
+            let r = w.put("/api/account/trade-params", &a, json!({"version": 2, "overrides": {"mode": "live"}, "preset": null})).await;
+            assert_invalid(&r, "mode", "live as a stored default");
+        });
+    }
+}

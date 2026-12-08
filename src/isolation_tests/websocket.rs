@@ -164,3 +164,59 @@ fn a_revoked_session_socket_closes_within_the_recheck_interval() {
         assert_eq!(closed, Some(4401), "the socket outlived its session");
     });
 }
+
+// --- v5: settings_changed reaches only its own user (docs/design/v5.md 4.7, contract note 20) ---
+
+/// Every `settings_changed` frame in `msgs`, as its `data.what`.
+fn settings_changes(msgs: &[String]) -> Vec<String> {
+    msgs.iter()
+        .filter_map(|m| serde_json::from_str::<serde_json::Value>(m).ok())
+        .filter(|v| v["type"] == "settings_changed")
+        .map(|v| v["data"]["what"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+#[test]
+fn settings_changed_reaches_only_its_own_user() {
+    run(|w| async move {
+        let addr = w.serve().await;
+        let origin = format!("http://{addr}");
+        let a = w.add("alice", Role::Trader);
+        let b = w.add("bob", Role::Trader);
+        let Outcome::Open(_, mut ws_a) = open(addr, Some(&a.cookie), Some(&origin)).await else { panic!("A's socket") };
+        let Outcome::Open(_, mut ws_b) = open(addr, Some(&b.cookie), Some(&origin)).await else { panic!("B's socket") };
+        w.auth.emit(crate::auth::AuthEvent::TradeParamsChanged(a.user.id));
+        let (got_a, _) = collect(&mut ws_a, Duration::from_secs(10), Some("trade_params")).await;
+        assert!(settings_changes(&got_a).contains(&"trade_params".to_string()), "A never heard about A's rules: {got_a:?}");
+        w.auth.emit(crate::auth::AuthEvent::SelectionChanged(a.user.id));
+        let (got_a, _) = collect(&mut ws_a, Duration::from_secs(10), Some("\"selection\"")).await;
+        assert!(settings_changes(&got_a).contains(&"selection".to_string()), "A never heard about A's selection: {got_a:?}");
+        let (got_b, closed) = collect(&mut ws_b, Duration::from_secs(2), None).await;
+        assert!(closed.is_none(), "B's socket closed on A's change");
+        assert!(settings_changes(&got_b).is_empty(), "B received A's settings_changed: {got_b:?}");
+    });
+}
+
+/// The same through the routes: A's PUTs notify A's tabs only.
+#[test]
+#[ignore = "needs merge: A, B"]
+fn settings_changed_from_the_routes_reaches_only_its_own_user() {
+    run(|w| async move {
+        let addr = w.serve().await;
+        let origin = format!("http://{addr}");
+        let a = w.add("alice", Role::Trader);
+        let b = w.add("bob", Role::Trader);
+        let Outcome::Open(_, mut ws_a) = open(addr, Some(&a.cookie), Some(&origin)).await else { panic!("A's socket") };
+        let Outcome::Open(_, mut ws_b) = open(addr, Some(&b.cookie), Some(&origin)).await else { panic!("B's socket") };
+        let r = w.put("/api/account/trade-params", &a, json!({"version": 0, "overrides": {"min_confidence": 0.6}, "preset": null})).await;
+        assert_eq!(r.status, axum::http::StatusCode::OK, "{}", r.text);
+        let (got_a, _) = collect(&mut ws_a, Duration::from_secs(10), Some("trade_params")).await;
+        assert!(settings_changes(&got_a).contains(&"trade_params".to_string()), "{got_a:?}");
+        let r = w.put("/api/account/selection", &a, json!({"news_sources": ["newsapi"]})).await;
+        assert_eq!(r.status, axum::http::StatusCode::OK, "{}", r.text);
+        let (got_a, _) = collect(&mut ws_a, Duration::from_secs(10), Some("\"selection\"")).await;
+        assert!(settings_changes(&got_a).contains(&"selection".to_string()), "{got_a:?}");
+        let (got_b, _) = collect(&mut ws_b, Duration::from_secs(2), None).await;
+        assert!(settings_changes(&got_b).is_empty(), "B received A's settings_changed: {got_b:?}");
+    });
+}

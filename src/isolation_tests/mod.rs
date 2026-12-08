@@ -15,10 +15,24 @@
 //! B), `sessions` (sessions, CSRF, lockout, roles, owner protections, headers),
 //! `connections` (Settings -> Connections and the ciphertext copy), `live_gates` (live
 //! truth table and order gates), `websocket` (sockets on a real listener).
+//!
+//! v5 (docs/design/v5.md 7.4 stream H): `v5_guards` (session, CSRF, roles and pages for every
+//! new route), `selection`, `trade_params`, `onboarding`, `signals` (user A against user B on
+//! each new route, 422 field errors, audit), `providers` (model keys never leave the server,
+//! internal base URLs refused at the route, sharing never exposes the owner's own keys), and
+//! v5 additions in `live_gates` (user rules only tighten) and `websocket` (`settings_changed`
+//! reaches only its own user). Tests that need another stream's code carry
+//! `#[ignore = "needs merge: <letters>"]`; the integrator removes the attribute after merging.
 
 mod connections;
 mod harness;
 mod live_gates;
 mod matrix;
+mod onboarding;
+mod providers;
+mod selection;
 mod sessions;
+mod signals;
+mod trade_params;
+mod v5_guards;
 mod websocket;

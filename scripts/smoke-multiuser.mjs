@@ -80,7 +80,7 @@ const USERS = {
   owner: { name: 'smokeowner', password: `owner-${randomBytes(9).toString('hex')}` },
   trader: { name: 'smoketrader', password: `trader-${randomBytes(9).toString('hex')}` },
 };
-const SECRETS = [USERS.owner.password, USERS.trader.password, 'na-smoke-secret-value-XY12'];
+const SECRETS = [USERS.owner.password, USERS.trader.password, 'na-smoke-secret-value-XY12', 'na-smoke-owner-value-OW77'];
 
 // --- reporting ------------------------------------------------------------------------------
 
@@ -264,6 +264,10 @@ async function main() {
   }
   const page = await call('GET', '/desk');
   check(page.status === 303 && (page.headers.get('location') || '').startsWith('/login'), '/desk without a cookie redirects to /login', page.status);
+  for (const p of ['/', '/chart', '/agents', '/orders', '/settings', '/welcome', '/account']) {
+    const r = await call('GET', p);
+    check(r.status === 303 && (r.headers.get('location') || '').startsWith('/login'), `${p} without a cookie redirects to /login`, r.status);
+  }
   const legacy = await call('GET', '/api/desk/events?token=anything', { headers: { authorization: 'Bearer anything' } });
   check(legacy.status === 401, 'a DESK_TOKEN-style bearer or query token grants nothing', legacy.status);
 
@@ -311,9 +315,32 @@ async function main() {
   const cT = await call('GET', '/api/account/connections', { as: trader });
   const cO = await call('GET', '/api/account/connections', { as: owner });
   check(cT.json?.connections?.some((c) => c.provider === 'newsapi'), 'the trader lists their connection', cT.text);
-  check(cO.json?.managed_by_env === true && !cO.text.includes('XY12'), 'the owner sees env management and not the trader\'s key', cO.text);
-  const ownerPut = await call('PUT', '/api/account/connections/newsapi/default', { as: owner, body: { api_key: 'owner-should-not-store' } });
-  check(ownerPut.status === 409, 'the owner\'s connections are managed by the environment (409)', ownerPut.status);
+  // docs/design/v5.md 7.5: since v5 `managed_by_env` means "has an env fallback" (this desk
+  // has no env keys) and the owner may store keys in the UI (decision 3), so only the
+  // isolation part is checked here: the owner never sees the trader's key, and the
+  // trader never sees the owner's. Before workstream A merges, the owner's PUT is 409.
+  check(cO.status === 200 && typeof cO.json?.managed_by_env === 'boolean' && !cO.text.includes('XY12'), 'the owner does not see the trader\'s key', cO.text);
+  const ownerPut = await call('PUT', '/api/account/connections/newsapi/default', { as: owner, body: { api_key: SECRETS[3] } });
+  check([200, 409].includes(ownerPut.status), 'the owner\'s connection write is stored (v5) or refused as env-managed (before v5)', `${ownerPut.status} ${ownerPut.text}`);
+  if (ownerPut.status === 200) {
+    const seen = await call('GET', '/api/account/connections', { as: trader });
+    check(!seen.text.includes('OW77'), 'the trader does not see the owner\'s key', seen.text);
+    const rm = await call('DELETE', '/api/account/connections/newsapi/default', { as: owner });
+    check(rm.status === 204, 'the owner removes their key', rm.status);
+  }
+
+  console.log('pages');
+  // docs/design/v5.md 5.2 and 7.5: the v5 places open for a session; /desk and /account are
+  // redirects to / and /settings once workstream C merges (the old pages before that).
+  for (const p of ['/', '/chart', '/chart/NVDA', '/agents', '/orders', '/settings', '/welcome']) {
+    const r = await call('GET', p, { headers: { cookie: trader.cookie } });
+    check(r.status === 200 && /<!doctype html>/i.test(r.text), `${p} opens for a signed-in user`, r.status);
+  }
+  for (const [old, target] of [['/desk', '/'], ['/account', '/settings']]) {
+    const r = await call('GET', old, { headers: { cookie: trader.cookie } });
+    const loc = r.headers.get('location') || '';
+    check(r.status === 200 || (r.status === 303 && loc === target), `${old} serves the old page or redirects to ${target}`, `${r.status} ${loc}`);
+  }
 
   console.log('csrf');
   const noToken = await call('POST', '/api/desk/portfolios', { as: trader, csrf: null, body: { name: 'smokecsrf', cash: 100 } });

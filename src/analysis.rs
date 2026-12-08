@@ -134,6 +134,7 @@ pub fn fuse(signals: &[(&str, &StrategySignal)]) -> Fused {
     }
 }
 
+#[allow(dead_code)] // kept: today's signature, a wrapper over position_size_with (v5 4.7)
 pub fn position_size(signal: &str, confidence: f64, price: f64, capital: f64, vol: Option<f64>, bar_seconds: i64, held: f64) -> i64 {
     position_size_with(signal, confidence, price, capital, vol, bar_seconds, held, None, &AnalysisParams::from_env())
 }
@@ -200,6 +201,7 @@ pub fn position_size_with(
     }
 }
 
+#[allow(dead_code)] // kept: today's signature, a wrapper over risk_parameters_with (v5 4.7)
 pub fn risk_parameters(signal: &str, qty: i64, price: f64, atr: Option<f64>, capital: f64) -> Value {
     risk_parameters_with(signal, qty, price, atr, capital, &AnalysisParams::from_env())
 }

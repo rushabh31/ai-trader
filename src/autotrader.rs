@@ -249,6 +249,7 @@ impl AutoTrader {
     }
 
     /// The entry gates in force (for the status answer and tests).
+    #[allow(dead_code)]
     pub fn gates(&self) -> TradeGates {
         self.gates.lock().clone()
     }
@@ -529,17 +530,12 @@ impl AutoTrader {
             }
             let rec = result["recommendation"].as_str().unwrap_or("HOLD").to_string();
             let conf = result["confidence"].as_f64().unwrap_or(0.0);
-            self.event(
-                "decision",
-                Some(&symbol),
-                "info",
-                &format!(
-                    "{symbol}: {rec} {} ({} conf) via {}",
-                    result["quantity"],
-                    pct0(conf),
-                    result["primary_strategy"].as_str().unwrap_or("")
-                ),
-                Some(result.clone()),
+            // Announced by `act` once the signal id is known (placed or skipped).
+            let decision = format!(
+                "{symbol}: {rec} {} ({} conf) via {}",
+                result["quantity"],
+                pct0(conf),
+                result["primary_strategy"].as_str().unwrap_or("")
             );
             if (rec == "BUY" || rec == "SELL") && result.get("current_price").and_then(f).is_some() {
                 let thesis = trunc(
@@ -560,7 +556,7 @@ impl AutoTrader {
                     Some((self.now)()),
                 )?;
             }
-            results.push(self.act(result, config).await);
+            results.push(self.act_inner(result, config, Some(decision)).await);
         }
         self.state.lock().current_symbol = None;
         Ok(results)
@@ -700,11 +696,24 @@ impl AutoTrader {
         Some(signal_id)
     }
 
+    /// The cycle's `decision` event for this analysis, carrying the signal id (the same id
+    /// as the journal row and the order event, so a reconnecting page does not show it twice).
+    fn announce(&self, decision: &Option<String>, r: &Value, signal_id: Option<&str>) {
+        if let Some(msg) = decision {
+            let mut data = r.clone();
+            if let Some(o) = data.as_object_mut() {
+                o.insert("signal_id".into(), json!(signal_id));
+            }
+            self.event("decision", r["symbol"].as_str(), "info", msg, Some(data));
+        }
+    }
+
     /// Journal and announce a skipped call; the answer `act` returns.
-    fn skip(&self, r: &Value, config: &RunConfig, block: Block) -> Value {
+    fn skip(&self, r: &Value, config: &RunConfig, block: Block, decision: &Option<String>) -> Value {
         let symbol = r["symbol"].as_str().unwrap_or("").to_string();
         let rec = r["recommendation"].as_str().unwrap_or("HOLD").to_string();
         let signal_id = self.record_signal(r, config, false, Some(&block), None);
+        self.announce(decision, r, signal_id.as_deref());
         if block.reason != "HOLD" && block.reason != "signals only" {
             self.event(
                 "order_skipped",
@@ -718,7 +727,13 @@ impl AutoTrader {
     }
 
     /// Act on one analysis: check the limits, then record or send the order and journal it.
-    pub async fn act(&self, mut r: Value, config: &RunConfig) -> Value {
+    #[allow(dead_code)] // the public entry point; `run_cycle` uses `act_inner` to announce its decision
+    pub async fn act(&self, r: Value, config: &RunConfig) -> Value {
+        self.act_inner(r, config, None).await
+    }
+
+    /// `act`, announcing the cycle's `decision` event (when given) with the signal id.
+    async fn act_inner(&self, mut r: Value, config: &RunConfig, decision: Option<String>) -> Value {
         let symbol = r["symbol"].as_str().unwrap_or("").to_string();
         let rec = r["recommendation"].as_str().unwrap_or("HOLD").to_string();
         let _g = self.trade_lock.lock().await;
@@ -727,7 +742,7 @@ impl AutoTrader {
             Err(e) => Some(Block { rule: None, reason: format!("limit check failed: {e}") }),
         };
         if let Some(b) = blocked {
-            return self.skip(&r, config, b);
+            return self.skip(&r, config, b, &decision);
         }
         let price = r["current_price"].as_f64().unwrap_or(0.0);
         let mut qty = r["quantity"].as_i64().unwrap_or(0);
@@ -741,18 +756,18 @@ impl AutoTrader {
             if qty < 1 {
                 let cap = gates.max_position_usd.unwrap_or(0.0);
                 let reason = format!("one share at ${price:.2} is above your ${} position cap", money(cap));
-                return self.skip(&r, config, Block::new(SkipRule::MaxPositionUsd, reason));
+                return self.skip(&r, config, Block::new(SkipRule::MaxPositionUsd, reason), &decision);
             }
             qty = sizing::cap_symbol_pct(qty, price, capital, held, gates.max_symbol_pct);
             if qty < 1 {
                 let reason = format!("{symbol} would be over {}% of equity (max_symbol_pct)", gates.max_symbol_pct);
-                return self.skip(&r, config, Block::new(SkipRule::MaxSymbolPct, reason));
+                return self.skip(&r, config, Block::new(SkipRule::MaxSymbolPct, reason), &decision);
             }
             if config.mode == "live" {
                 qty = qty.min(self.broker.max_live_qty(price));
                 if qty < 1 {
                     let reason = format!("one share at ${price:.2} exceeds ALPACA_LIVE_MAX_ORDER_USD");
-                    return self.skip(&r, config, Block::new(SkipRule::LiveLimit, reason));
+                    return self.skip(&r, config, Block::new(SkipRule::LiveLimit, reason), &decision);
                 }
             }
             r["quantity"] = json!(qty);
@@ -778,11 +793,22 @@ impl AutoTrader {
         let (detail, payload, order_id) = match placed {
             Ok(v) => v,
             Err(e) => {
-                self.event("order_failed", Some(&symbol), "error", &format!("{symbol}: {rec} {qty} failed - {e}"), None);
-                return json!({"symbol": symbol, "action": "failed", "reason": e.to_string()});
+                // No rule and a reason: the chart shows a failed signal.
+                let failed = Block { rule: None, reason: format!("order failed: {e}") };
+                let signal_id = self.record_signal(&r, config, false, Some(&failed), None);
+                self.announce(&decision, &r, signal_id.as_deref());
+                self.event(
+                    "order_failed",
+                    Some(&symbol),
+                    "error",
+                    &format!("{symbol}: {rec} {qty} failed - {e}"),
+                    Some(json!({"signal_id": signal_id})),
+                );
+                return json!({"symbol": symbol, "action": "failed", "reason": e.to_string(), "signal_id": signal_id});
             }
         };
         let signal_id = self.record_signal(&r, config, true, None, order_id.as_deref());
+        self.announce(&decision, &r, signal_id.as_deref());
         let mut journal_payload = json!({"mode": config.mode});
         if let (Some(o), Some(p)) = (journal_payload.as_object_mut(), payload.as_object()) {
             for (k, v) in p {
@@ -1137,5 +1163,28 @@ mod tests {
         let (_d, s) = pilot_with(broker.clone(), sell());
         s.run_cycle(&cfg("paper", &["QQQ"])).await.unwrap();
         assert!(signal_rows(&s).is_empty());
+    }
+
+    #[tokio::test]
+    async fn live_events_carry_the_journal_rows_signal_id() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let events = Arc::new(Mutex::new(vec![]));
+        let (_d, p) = pilot(broker.clone(), "BUY", events.clone());
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        let rows = signal_rows(&p);
+        let ev = events.lock().clone();
+        let of = |t: &str| ev.iter().filter(|e| e["type"] == t).cloned().collect::<Vec<_>>();
+        let decisions = of("decision");
+        assert_eq!(decisions.len(), 2);
+        assert_eq!(decisions[0]["data"]["signal_id"], rows[1]["signal_id"]);
+        assert_eq!(decisions[1]["data"]["signal_id"], rows[0]["signal_id"]);
+        assert_eq!(of("order_submitted")[0]["data"]["signal_id"], rows[1]["signal_id"]);
+        let skipped = of("order_skipped");
+        assert_eq!(skipped[0]["data"]["signal_id"], rows[0]["signal_id"]);
+        assert_eq!(skipped[0]["data"]["skip_rule"], "cooldown");
+        // The decision comes before its order event.
+        let pos = |t: &str| ev.iter().position(|e| e["type"] == t).unwrap();
+        assert!(pos("decision") < pos("order_submitted"));
     }
 }

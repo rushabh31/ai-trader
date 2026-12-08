@@ -114,7 +114,7 @@ own events and account; quotes are shared. The server sends JSON text frames of 
 | `newsbot_process` | Supervised process state: `managed`, `running`, `pid`, `started_at`, `restarts`, `last_exit`, `restart_at`, `error`, `log`. |
 | `autopilot` | Autopilot status. |
 | `account` | Alpaca account snapshot. |
-| `settings_changed` | Your trading rules or selection changed in another tab; reload them. |
+| `settings_changed` | Your trading rules changed in another tab; reload them. |
 
 Order and decision events carry a `signal_id` matching `signals[].id` from `/api/desk/agents/:symbol`,
 so a page can add a chart tag live and jump between the chart and the activity feed.

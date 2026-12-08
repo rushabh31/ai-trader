@@ -1,25 +1,28 @@
 ---
 title: "Command line and keys"
-description: "Type a ticker or a command into the desk's top bar."
+description: "Type a ticker or a command into the top bar (tablet and desktop)."
 ---
+
+The command line is in the top bar on tablets and desktops, where there is a keyboard. On a phone,
+open the **Chart** tab and type a symbol in its search field.
 
 | Command | Effect |
 |---|---|
 | `AAPL` | Load the symbol into chart, quote, news and ticket |
 | `AAPL AN` | Load and analyze |
 | `AAPL JG` | Load and have Jev judge its recent headlines |
-| `AP ON` / `AP OFF` | Start or stop the desk autopilot with the panel's settings |
+| `AP ON` / `AP OFF` | Start or stop the desk autopilot with its saved defaults from Trading rules |
 | `PF NAME` | Show a local portfolio in Positions (`PF ALPACA` for the Alpaca account) |
 | `ADD TSLA` / `DEL TSLA` | Add or remove a watchlist symbol |
 | `BUY 10` / `SELL 10` | Pre-fill the manual ticket for the loaded symbol |
-| `BOT` / `BOT PAUSE` / `BOT RESUME` | Show the news bot tab, or pause or resume its trading |
+| `BOT` / `BOT PAUSE` / `BOT RESUME` | Show the news bot's status (owner), or pause or resume its trading |
 | `HELP` | Show this list in the desk |
 
 | Key | Effect |
 |---|---|
 | `/` | Focus the command line |
 | `↑` `↓` | Move through the watchlist |
-| `Esc` | Close the full-screen chart or the help |
+| `Esc` | Close a sheet, a signal's details or the help |
 
 `BUY` and `SELL` only fill in the ticket. Nothing is sent until you submit it, and a live account
 asks you to type `LIVE`.

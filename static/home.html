@@ -20,8 +20,8 @@
 </head>
 <body class="app" data-page="home">
   <main id="main">
-    <header class="page-head home-head">
-      <h1 class="page-h1">Overview</h1>
+    <header class="home-head">
+      <h1 class="page-h1" id="home-hello">Home</h1>
       <p class="home-date" id="home-date"></p>
     </header>
 
@@ -33,80 +33,122 @@
     </section>
 
     <div class="home-cols">
+      <!-- Needs you: the one thing that needs the owner today (a failed order first), with its fix. -->
+      <section class="card home-needs" id="needs" aria-labelledby="needs-h" hidden>
+        <span class="problem-icon home-needs-icon" id="needs-icon" aria-hidden="true"></span>
+        <div class="home-needs-main">
+          <h2 class="home-needs-title" id="needs-h"></h2>
+          <p class="home-needs-body" id="needs-body"></p>
+          <div id="needs-raw"></div>
+        </div>
+        <div class="home-needs-acts">
+          <span class="home-needs-act" id="needs-act"></span>
+          <button type="button" class="btn btn-quiet btn-sm" id="needs-dismiss">Dismiss</button>
+        </div>
+      </section>
+
       <div class="home-main">
-        <!-- Account: five figures and today's equity line. -->
-        <section class="card home-account" id="account" aria-labelledby="acct-h">
-          <div class="card-h">
-            <div class="home-h-left"><h2 class="card-title" id="acct-h">Account</h2><span class="pill" id="acct-pill" hidden></span></div>
-            <a class="xs-link" href="/portfolio" id="acct-link">Open portfolio</a>
+        <!-- Account: the one hero figure, today's change, how fresh it is, and today's equity curve. -->
+        <section class="card home-account home-flat" id="account" aria-labelledby="acct-h">
+          <div class="home-acct-top">
+            <h2 class="home-acct-label" id="acct-h">Account equity</h2>
+            <span class="pill" id="acct-pill" hidden></span>
+            <span class="grow"></span>
+            <a class="btn btn-ghost btn-sm home-h-link home-acct-link" href="/portfolio" id="acct-link">Open portfolio</a>
           </div>
+          <p class="hero home-hero" id="acct-equity"><span class="skeleton home-sk-hero"></span></p>
+          <p class="home-change">
+            <span class="home-change-v" id="acct-day"><span class="skeleton home-sk-change"></span></span>
+            <span class="home-change-word" id="acct-day-label"></span>
+            <span class="fresh home-fresh" id="acct-fresh" hidden><span class="dot" id="acct-fresh-dot"></span><span id="acct-fresh-text"></span></span>
+          </p>
+          <figure class="home-eq" id="acct-chart" hidden>
+            <div class="home-eq-plot" id="acct-chart-plot"></div>
+            <div class="home-eq-axis" id="acct-chart-axis" aria-hidden="true"></div>
+            <figcaption class="sr-only" id="acct-chart-cap"></figcaption>
+          </figure>
           <dl class="home-figs">
-            <div class="home-fig home-fig-eq"><dt class="stat-label">Equity</dt><dd class="fig" id="acct-equity"><span class="skeleton home-sk"></span></dd></div>
-            <div class="home-fig"><dt class="stat-label" id="acct-day-label">Today</dt><dd class="home-fig-v" id="acct-day">—</dd></div>
             <div class="home-fig"><dt class="stat-label" id="acct-bp-label">Buying power</dt><dd class="home-fig-v" id="acct-bp">—</dd></div>
             <div class="home-fig"><dt class="stat-label">Open P&amp;L</dt><dd class="home-fig-v" id="acct-open">—</dd></div>
             <div class="home-fig"><dt class="stat-label">Booked today</dt><dd class="home-fig-v" id="acct-booked">—</dd></div>
           </dl>
-          <figure class="home-eq" id="acct-chart" hidden>
-            <div class="home-eq-plot" id="acct-chart-plot"></div>
-            <figcaption class="home-eq-cap" id="acct-chart-cap"></figcaption>
-          </figure>
           <p class="notice home-acct-note" id="acct-note" hidden></p>
         </section>
 
-        <!-- Open positions. -->
-        <section class="card" id="positions" aria-labelledby="pos-h">
+        <!-- Open positions: entry to last, open P&L, and where the price sits between stop and target. -->
+        <section class="card home-flat" id="positions" aria-labelledby="pos-h">
           <div class="card-h">
             <div class="home-h-left"><h2 class="card-title" id="pos-h">Positions</h2><span class="pill" id="pos-count" hidden></span></div>
-            <a class="xs-link" href="/portfolio">Open portfolio<span class="sr-only">, all positions</span></a>
+            <a class="btn btn-ghost btn-sm home-h-link" href="/portfolio">Open portfolio<span class="sr-only">, all positions</span></a>
           </div>
-          <div id="pos-body"><span class="skeleton home-sk-row"></span></div>
+          <div id="pos-body" aria-busy="true">
+            <div class="home-sk-rows" aria-hidden="true">
+              <div class="home-sk-pos"><span class="skeleton home-sk-tile"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span><span class="skeleton home-sk-num"></span></div>
+              <div class="home-sk-pos"><span class="skeleton home-sk-tile"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span><span class="skeleton home-sk-num"></span></div>
+            </div>
+            <span class="sr-only">Loading positions</span>
+          </div>
         </section>
 
-        <!-- Today's activity: orders, fills and closed trades first; checks that did nothing fold into one line. -->
+        <!-- Today: orders, fills and closed trades first; checks that did nothing fold into one line. -->
         <section class="card" id="activity" aria-labelledby="act-h">
-          <div class="card-h">
-            <div class="home-h-left"><h2 class="card-title" id="act-h">Today's activity</h2><span class="home-h-sub">Orders, fills and closed trades first</span></div>
-            <a class="xs-link" href="/agents">All activity</a>
+          <div class="card-h home-act-h">
+            <div class="home-h-left"><h2 class="card-title" id="act-h">Today</h2><span class="home-h-sub">Orders and fills first</span></div>
+            <div class="home-act-tools">
+              <div class="home-filters" role="group" aria-label="Show">
+                <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
+                <button type="button" class="chip" data-filter="orders" aria-pressed="false">Orders</button>
+                <button type="button" class="chip" data-filter="signals" aria-pressed="false">Signals</button>
+              </div>
+              <a class="btn btn-ghost btn-sm home-h-link" href="/agents" id="act-all">All activity</a>
+            </div>
           </div>
-          <ul class="home-act" id="act-list"><li><span class="skeleton home-sk-row"></span></li></ul>
+          <ul class="home-act" id="act-list" aria-busy="true">
+            <li class="home-sk-act" aria-hidden="true"><span class="skeleton home-sk-time"></span><span class="skeleton home-sk-chip"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span></li>
+            <li class="home-sk-act" aria-hidden="true"><span class="skeleton home-sk-time"></span><span class="skeleton home-sk-chip"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span></li>
+            <li class="home-sk-act" aria-hidden="true"><span class="skeleton home-sk-time"></span><span class="skeleton home-sk-chip"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span></li>
+            <li class="sr-only">Loading today's activity</li>
+          </ul>
         </section>
       </div>
 
       <div class="home-side">
-        <!-- Agents: start and stop, with the rules in force. -->
+        <!-- Agents: start and stop, the next check, entries used, and the rules in force. -->
         <section class="card home-agents" id="agents" aria-labelledby="agents-h">
-          <div class="card-h"><h2 class="card-title" id="agents-h">Agents</h2><a class="xs-link" href="/agents">Manage<span class="sr-only"> agents</span></a></div>
-          <ul class="home-agent-list" id="agent-list">
-            <li class="home-agent" id="ap-row">
-              <span class="ag a-autopilot home-agent-glyph" id="ap-glyph" aria-hidden="true"></span>
-              <div class="home-agent-main">
-                <div class="home-agent-name"><b>Autopilot</b><span class="pill" id="ap-state">—</span><span class="pill" id="ap-pill" hidden></span></div>
-                <div class="home-agent-meta" id="ap-meta">Loading…</div>
-                <div class="home-entries" id="ap-entries" hidden><span class="home-entries-bar" id="ap-entries-bar" aria-hidden="true"></span><span id="ap-entries-text"></span></div>
-              </div>
-              <button type="button" class="btn btn-sm home-agent-btn" id="ap-btn" disabled>Start</button>
-            </li>
-            <li class="home-agent" id="nb-item" hidden>
-              <span class="ag a-newsbot home-agent-glyph" id="nb-glyph" aria-hidden="true"></span>
-              <div class="home-agent-main">
-                <div class="home-agent-name"><b>News bot</b><span class="pill" id="nb-state">—</span><span class="pill" id="nb-pill" hidden></span></div>
-                <div class="home-agent-meta" id="nb-meta">—</div>
-              </div>
-              <button type="button" class="btn btn-sm home-agent-btn" id="nb-btn" disabled>Start</button>
-            </li>
-          </ul>
+          <div class="card-h"><h2 class="card-title" id="agents-h">Agents</h2><a class="btn btn-ghost btn-sm home-h-link" href="/agents" id="agents-link">Manage<span class="sr-only"> agents</span></a></div>
+          <div class="home-agent" id="ap-row">
+            <span class="ag a-autopilot" id="ap-glyph" aria-hidden="true"></span>
+            <div class="home-agent-main">
+              <div class="home-agent-name"><b>Autopilot</b><span class="pill" id="ap-state" hidden></span></div>
+              <div class="home-agent-meta" id="ap-meta"><span class="skeleton home-sk-meta"></span></div>
+              <div class="home-agent-meta home-ap-short" id="ap-short" hidden></div>
+            </div>
+            <button type="button" class="btn btn-sm home-agent-btn" id="ap-btn" disabled>Start</button>
+          </div>
+          <div class="home-ap-detail" id="ap-detail" hidden>
+            <div class="home-ap-line" id="ap-next-line"><span class="grow">Next check</span><b class="num" id="ap-next"></b></div>
+            <div class="home-ap-bar" id="ap-bar" aria-hidden="true"><i></i></div>
+            <div class="home-ap-line" id="ap-entries" hidden><span class="grow">Entries today</span><span class="home-entries-bar" id="ap-entries-bar" aria-hidden="true"></span><b class="num" id="ap-entries-text"></b></div>
+          </div>
+          <div class="home-agent home-agent-sep" id="nb-item" hidden>
+            <span class="ag a-newsbot" id="nb-glyph" aria-hidden="true"></span>
+            <div class="home-agent-main">
+              <div class="home-agent-name"><b>News bot</b><span class="pill" id="nb-state">—</span></div>
+              <div class="home-agent-meta" id="nb-meta">—</div>
+            </div>
+            <button type="button" class="btn btn-sm home-agent-btn" id="nb-btn" disabled>Start</button>
+          </div>
           <p class="home-rules"><span id="rules-text">Your rules: loading…</span> <a id="rules-link" href="/settings#rules">Edit rules</a></p>
         </section>
 
         <!-- Watchlist: a row opens Trade; add a symbol in place. -->
-        <section class="card" id="watch" aria-labelledby="watch-h">
+        <section class="card home-flat" id="watch" aria-labelledby="watch-h">
           <div class="card-h"><h2 class="card-title" id="watch-h">Watchlist</h2>
-            <button type="button" class="btn btn-quiet btn-sm" id="watch-edit" aria-expanded="false" aria-controls="watch-form">Add</button></div>
+            <button type="button" class="btn btn-ghost btn-sm" id="watch-edit" aria-expanded="false" aria-controls="watch-form">Add</button></div>
           <form class="home-watch-form" id="watch-form" hidden novalidate>
             <label class="sr-only" for="watch-input">Symbol to add</label>
             <input class="field-input" id="watch-input" placeholder="Symbol, like NVDA" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" enterkeyhint="done" aria-describedby="watch-err">
-            <button type="submit" class="btn btn-go">Add</button>
+            <button type="submit" class="btn">Add</button>
             <button type="button" class="btn btn-quiet" id="watch-done">Done</button>
             <p class="field-error" id="watch-err" role="alert"></p>
           </form>

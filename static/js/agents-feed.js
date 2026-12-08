@@ -1,4 +1,7 @@
-/* Activity feed for the Agents page (redesign fix #5).
+/* Activity feed for the Agents page (v2 "Clear Signal").
+   Chips read the same everywhere: solid = an order went in, outline = a signal only, struck
+   through = it failed; grey chips are checks, held-back signals and notes. Failure reasons go
+   through UI.brokerReason, with the raw reply folded away.
    Three views of the same events:
      key     Important: orders, closed trades, errors, held-back signals, starts and stops.
              Checks that did nothing collapse into one "Quiet" line (count, best confidence
@@ -66,7 +69,7 @@
   let todayKey = '';
   const isToday = (t) => fmtDay.format(new Date(t)) === (todayKey || fmtDay.format(new Date()));
   const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v);
-  const price = (v) => { const n = num(v); return n === null ? '—' : n.toFixed(Math.abs(n) >= 1 ? 2 : 4); };
+  const price = (v) => { const n = num(v); return n === null ? '–' : n.toFixed(Math.abs(n) >= 1 ? 2 : 4); };
   const conf01 = (v) => { const n = num(v); return n === null ? null : n > 1 ? n / 100 : n; };
   const pct0 = (c) => `${Math.round(c * 100)}%`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -194,10 +197,19 @@
   /* A buy or sell decision is only an order once an order_submitted event shows it was placed. */
   const PLACE_MS = 60000;      // an order follows its decision within this window
   const PENDING_MS = 15000;    // younger than this and still unmatched: the order may be on its way
+  // A failed order's message: "SYM: SELL 2 failed - <broker error>" (autopilot) or
+  // "MANUAL SELL 11 · <detail>" (the ticket). Returns {side, qty, raw}.
+  function failInfo(ev) {
+    const msg = stripActor(ev.message);
+    const side = orderSide(ev);
+    const qty = qtyIn(msg);
+    const m = msg.match(/\bfailed\s*(?:-|:)\s*([\s\S]*)$/i) || msg.match(/^(?:BUY|SELL)\s+[\d.]+\s*·\s*([\s\S]*)$/i);
+    return { side, qty, raw: (m ? m[1] : msg).trim() };
+  }
   function skipInfo(ev) {
     const m = String(ev.message || '');
     const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
-    if (ev.type === 'order_failed') return { reason: 'the order failed', rule: null, failed: true };
+    if (ev.type === 'order_failed') return { reason: failInfo(ev).raw, rule: null, failed: true };
     const i = m.indexOf('not placed - ');
     return { reason: i >= 0 ? m.slice(i + 13) : '', rule: d.skip_rule || null, failed: false };
   }
@@ -294,12 +306,41 @@
     return base;
   }
   const symLink = (sym, href) => (sym ? `<a class="fd-sym" href="${esc(href || `/trade/${encodeURIComponent(sym)}`)}">${esc(sym)}</a>` : '');
-  const kindChip = (ico, label, cls = '') => `<span class="fd-kind ${cls}">${icon(ico)}${esc(label)}</span>`;
+  // Grey chip for what is not a buy or a sell: a check, a held-back signal, a note.
+  const kindChip = (ico, label, cls = '') => `<span class="sig fd-kind ${cls}">${icon(ico)}<b class="sig-letter">${esc(label)}</b></span>`;
+  // Struck-through chip: an order that was tried and failed.
+  const failChip = (side, text = '') => (side === 'buy' || side === 'sell'
+    ? `<span class="sig sig-${side} sig-failed">${UI.arrow(side === 'sell' ? 'down' : 'up', 'sig-arrow')}<b class="sig-letter">${side === 'sell' ? 'Sell' : 'Buy'}</b>`
+      + `${text ? `<span class="sig-text">${esc(text)}</span>` : ''}<span class="sr-only">, failed</span></span>`
+    : kindChip('alert', 'Failed', 'fd-bad'));
   const who = (actor) => (actor ? NAMES[actor] || actor : '');
-  const note = (text) => `<span class="fd-note">${esc(text)}</span>`;
+  const note = (text) => `<span class="pill pill-demo">${esc(text)}</span>`;
+  const PLACED = (label) => `<span class="pill pill-ok">${icon('check')}${esc(label)}</span>`;
   const FAILED = '<span class="pill pill-bad">Failed</span>';
   const errChip = () => kindChip('alert', 'Error', 'fd-bad');
   const heldChip = () => kindChip('pause', 'Held back', 'fd-warn');
+  // The reason in plain words, and the raw reply folded away when the plain words left it out.
+  function reasonHtml(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+    const plain = UI.brokerReason(text) || text;
+    const fold = plain !== text.replace(/\s+/g, ' ') && /HTTP \d{3}|https?:\/\/|\{"/.test(text)
+      ? `<details class="raw-reply"><summary>What the broker said</summary><pre>${esc(text)}</pre></details>` : '';
+    return `${esc(cap(plain))}${/[.!?]$/.test(plain) ? '' : '.'}${fold}`;
+  }
+  // A failed order as one row: struck chip, who and what, the reason, and the fix where there is one.
+  function failModel(base, side, qty, raw, extra = {}) {
+    const { sym, actor } = base;
+    const href = extra.href || (sym ? chartHref(sym, side, null, base.t) : '');
+    const what = `${side ? `${actor === 'desk' ? 'Your ' : ''}${actor === 'desk' ? side : cap(side)}` : actor === 'desk' ? 'Your order' : 'Order'}`;
+    const title = side
+      ? `${what} of ${qty ? `${qty} ` : ''}${symLink(sym, href) || 'shares'} failed`
+      : `${what} for ${symLink(sym, href) || 'a stock'} failed`;
+    const reason = reasonHtml(raw);
+    const right = actor === 'desk' && sym ? `<a class="btn btn-sm" href="/trade/${encodeURIComponent(sym)}">Fix it<span class="sr-only"> on the ${esc(sym)} chart</span></a>` : FAILED;
+    return { ...base, kind: 'error', order: true, chip: failChip(side, extra.chipText || (qty ? String(qty) : '')), href,
+      title: extra.title || title, sub: join([actor === 'desk' ? '' : esc(who(actor)), extra.why || '']), reason, right };
+  }
 
   /* ── one event -> one row model, or null when it never shows ──
      kind: order | closed | error | held | signal | sys | quiet */
@@ -336,7 +377,7 @@
           if (actor === 'autopilot') return { ...base, kind: 'quiet', conf: c, side, chip, href, line: esc(join([`${cap(side)} signal`, at])) };
           return { ...base, kind: 'signal', side, conf: c, chip, href, title: head, sub: join([esc(who(actor)), whyHtml]), right: note('Signal only') };
         }
-        if (p.failed) return { ...base, kind: 'error', order: true, chip: errChip(), href, title: `${symLink(sym, href)} ${side} order failed`, sub: join([esc(who(actor)), whyHtml]), right: FAILED };
+        if (p.failed) return failModel(base, side, num(d.quantity), p.reason, { href, chipText: c !== null ? pct0(c) : '', why: whyHtml, title: `${symLink(sym, href)} ${side} order failed` });
         const min = minConf();
         const below = c !== null && min !== null && c < min;
         const nothingHeld = a === 'SELL' && (num(d.quantity) === 0 || /nothing held to sell/.test(`${p.reason} ${d.reason || ''}`));
@@ -351,7 +392,7 @@
           sub: esc(reason ? `${cap(reason)}.` : 'One of your rules held it back.'), right: note('Your rule') };
       }
       case 'order_submitted': {
-        if (ev.level === 'error') return { ...base, kind: 'error', order: true, chip: errChip(), title: text, sub: esc(who(actor)), right: FAILED };
+        if (ev.level === 'error') { const f = failInfo(ev); return failModel(base, f.side, f.qty, f.raw); }
         const side = orderSide(ev);
         const q = qtyIn(msg);
         const px = pxIn(msg);
@@ -362,7 +403,7 @@
         const why = signalWhy(ev, t);
         return { ...base, kind: 'order', chip: side ? UI.signalChip(side, q ? String(q) : '', { placed: true }) : kindChip('check', 'Order'), href,
           title: `${verb} ${symLink(sym, href)}${shares(q)}${px !== null ? ` at ${price(px)}` : ''}`,
-          sub: join([esc(who(actor)), esc(mode), why ? Theme.rich(why) : '']), right: note(recorded ? 'Recorded' : 'Order placed') };
+          sub: join([esc(who(actor)), esc(mode), why ? Theme.rich(why) : '']), right: PLACED(recorded ? 'Recorded' : 'Placed') };
       }
       case 'order_skipped': {
         if (coveredSkip(rec)) return null;
@@ -377,11 +418,14 @@
         return { ...base, kind: 'held', chip: heldChip(), href, title: `${symLink(sym, href)} ${side ? `${side} ` : ''}signal was not ordered`,
           sub: esc(s.reason ? `${cap(plainReason(s.reason))}.` : 'One of your rules held it back.'), right: note('Your rule') };
       }
-      case 'order_failed':
+      case 'order_failed': {
         if (coveredSkip(rec)) return null;
-        return { ...base, kind: 'error', order: true, chip: errChip(), title: text, sub: esc(who(actor)), right: FAILED };
+        const f = failInfo(ev);
+        if (!sym && !f.side) return { ...base, kind: 'error', order: true, chip: errChip(), title: esc(cap(stripActor(msg).split(/ failed\b/)[0] || 'Order')) + ' failed', sub: esc(who(actor)), reason: reasonHtml(f.raw), right: FAILED };
+        return failModel(base, f.side, f.qty, f.raw);
+      }
       case 'analysis_error':
-        return { ...base, kind: 'error', chip: errChip(), title: sym ? `${symLink(sym)} check failed` : 'Check failed', sub: text };
+        return { ...base, kind: 'error', chip: errChip(), title: sym ? `${symLink(sym)} check failed` : 'Check failed', sub: '', reason: reasonHtml(stripActor(msg)) };
       case 'order_cancelled':
         return { ...base, kind: 'order', chip: kindChip('x', 'Cancelled'), title: 'Order cancelled', sub: join([esc(who(actor)), Theme.rich(stripActor(msg).replace(/^cancel · /, ''))]) };
       case 'news_signal': {
@@ -420,7 +464,7 @@
         if (/^Autopilot cycle \d+ complete/i.test(msg) || /^Autopilot universe:/.test(msg)) return null;
         if (isStart(ev)) { const s = startedParts(msg); return { ...base, kind: 'sys', chip: kindChip('play', 'Started'), title: esc(s.title), sub: esc(s.sub) }; }
         if (/^Autopilot OFF\b/.test(msg)) return { ...base, kind: 'sys', chip: kindChip('stop', 'Stopped'), title: 'Autopilot stopped', sub: 'Nothing new will be ordered.' };
-        if (ev.level === 'error') return { ...base, kind: 'error', chip: errChip(), title: 'Autopilot error', sub: Theme.rich(msg) };
+        if (ev.level === 'error') return { ...base, kind: 'error', chip: errChip(), title: 'Autopilot error', sub: '', reason: reasonHtml(msg) };
         return { ...base, kind: 'sys', chip: kindChip('autopilot', 'Autopilot'), title: Theme.rich(msg), sub: '' };
       }
       default: {
@@ -458,7 +502,8 @@
   const timeHtml = (t) => `<time class="fd-t" datetime="${new Date(t).toISOString()}">${isToday(t) ? '' : `<span class="fd-d">${esc(fmtMd.format(new Date(t)))}</span> `}${hm(t)}</time>`;
   function rowHtml(m, cls = '') {
     return `<li class="fd-row fd-${m.kind}${cls}${freshCls(m.id)}" data-k="${esc(m.id)}">${timeHtml(m.t)}<span class="fd-chip">${m.chip}</span>`
-      + `<div class="fd-main"><div class="fd-title">${m.title}</div>${m.sub ? `<div class="fd-sub">${m.sub}</div>` : ''}</div>`
+      + `<div class="fd-main"><div class="fd-title">${m.title}</div>${m.sub ? `<div class="fd-sub">${m.sub}</div>` : ''}`
+      + `${m.reason ? `<div class="fd-reason">${m.reason}</div>` : ''}</div>`
       + `${m.right ? `<span class="fd-right">${m.right}</span>` : ''}</li>`;
   }
   // Every check: one compact line per check that did nothing.
@@ -486,7 +531,7 @@
     return `<li class="fd-row fd-quiet" data-k="${esc(k)}">${timeHtml(newest.t)}<span class="fd-chip">${kindChip('layers', 'Quiet')}</span>`
       + `<div class="fd-main"><div class="fd-title">${esc(`${plural(run.length, 'check', 'checks')} since ${since}, no action`)}</div>`
       + `<div class="fd-sub">${esc(bestLine)}${names ? ` ${esc(names)}.` : ''}</div></div>`
-      + `<span class="fd-right"><button type="button" class="btn btn-sm" data-view="all" data-fk="${esc(k)}">Show checks</button></span></li>`;
+      + `<span class="fd-right"><button type="button" class="btn btn-ghost btn-sm" data-view="all" data-fk="${esc(k)}">Show checks</button></span></li>`;
   }
 
   /* A run of the same signal (same stock, side and agent, nothing ordered) reads as one row that
@@ -505,7 +550,7 @@
     const head = `<li class="fd-row fd-signal fd-run${freshCls(newest.id)}" data-k="${esc(k)}">${timeHtml(newest.t)}<span class="fd-chip">${newest.chip}</span>`
       + `<div class="fd-main"><div class="fd-title">${symLink(newest.sym, newest.href)} ${esc(newest.side)} signal <span class="fd-times">\u00d7${run.length}</span></div>`
       + `<div class="fd-sub">${esc(join([`Since ${since}`, conf ? `${conf} confidence` : '', who(newest.actor), 'nothing ordered']))}</div></div>`
-      + `<span class="fd-right"><button type="button" class="btn btn-quiet btn-sm" data-run="${esc(k)}" data-fk="${esc(k)}" aria-expanded="${open}">${open ? 'Hide' : 'Show all'}<span class="sr-only"> ${run.length} ${esc(newest.sym)} ${esc(newest.side)} signals</span></button></span></li>`;
+      + `<span class="fd-right"><button type="button" class="btn btn-ghost btn-sm" data-run="${esc(k)}" data-fk="${esc(k)}" aria-expanded="${open}">${open ? 'Hide' : 'Show all'}<span class="sr-only"> ${run.length} ${esc(newest.sym)} ${esc(newest.side)} signals</span></button></span></li>`;
     return open ? head + run.map((m) => rowHtml(m, ' fd-in-run')).join('') : head;
   }
 
@@ -548,7 +593,8 @@
     if (!rows.length) {
       const [title, body] = EMPTY[S.view];
       const from = S.agent === 'all' ? '' : S.agent === 'desk' ? ' from you' : ` from the ${NAMES[S.agent].toLowerCase()}`;
-      return UI.empty({ icon: S.view === 'orders' ? 'orders' : 'clock', title: `${title}${from}`, body });
+      const hint = S.agent !== 'all' ? ' Or try Everyone.' : S.view !== 'all' ? ' Every check lists everything the agents looked at.' : '';
+      return `<div class="fd-empty">${UI.empty({ icon: S.view === 'orders' ? 'orders' : 'clock', title: `${title}${from}`, body: `${body}${hint}` })}</div>`;
     }
     const shown = rows.slice(0, S.limit);
     const rest = rows.length - shown.length;

@@ -10,7 +10,7 @@ use chrono::Utc;
 use rusqlite::params;
 use serde_json::json;
 
-use super::harness::{run, run_opts, Call, Opts, FOREIGN, ORIGIN};
+use super::harness::{held_symbol, run, run_opts, Call, Opts, FOREIGN, ORIGIN};
 use crate::auth::middleware::{deny_viewer_writes, require_session};
 use crate::auth::{ts, AuthConfig, CurrentUser, Role, OWNER_ID};
 
@@ -27,6 +27,8 @@ const PROTECTED: &[(&str, &str)] = &[
     ("GET", "/api/desk/events"),
     ("GET", "/api/desk/account"),
     ("GET", "/api/desk/positions"),
+    ("GET", "/api/desk/equity"),
+    ("GET", "/api/desk/equity?period=1W"),
     ("GET", "/api/desk/pnl"),
     ("GET", "/api/desk/agents/AAPL"),
     ("GET", "/api/desk/portfolios"),
@@ -41,6 +43,7 @@ const PROTECTED: &[(&str, &str)] = &[
     ("DELETE", "/api/desk/portfolios/default"),
     ("POST", "/api/desk/orders"),
     ("POST", "/api/desk/orders/abc/cancel"),
+    ("POST", "/api/desk/positions/AAPL/sell"),
     ("POST", "/api/desk/newsbot/pause"),
     ("POST", "/api/desk/newsbot/process"),
     ("GET", "/api/account/connections"),
@@ -75,6 +78,8 @@ fn desk_writes() -> Vec<(Method, &'static str, serde_json::Value)> {
         (Method::POST, "/api/desk/orders", json!({"symbol": "AAPL", "side": "buy", "qty": 1})),
         (Method::POST, "/api/desk/orders", json!({"symbol": "AAPL", "side": "buy", "qty": 1, "destination": "default"})),
         (Method::POST, "/api/desk/orders/order-1/cancel", json!({})),
+        (Method::POST, "/api/desk/positions/AAPL/sell", json!({"qty": null})),
+        (Method::POST, "/api/desk/positions/AAPL/sell", json!({"qty": 1, "confirm_live": true})),
         (Method::POST, "/api/desk/newsbot/pause", json!({"paused": true})),
         (Method::POST, "/api/desk/newsbot/process", json!({"run": true})),
     ]
@@ -207,6 +212,7 @@ fn unsafe_requests_need_the_sessions_csrf_token_and_a_matching_origin() {
         let owner = w.owner();
         let cases: Vec<(Method, String, serde_json::Value, &crate::auth::testing::TestUser)> = vec![
             (Method::POST, "/api/desk/portfolios".into(), json!({"name": "csrfcheck", "cash": 100}), &a),
+            (Method::POST, format!("/api/desk/positions/{}/sell", held_symbol(a.user.id)), json!({"qty": null}), &a),
             (Method::PUT, "/api/account/connections/newsapi/default".into(), json!({"api_key": "nk-csrf-0000"}), &a),
             (Method::POST, "/api/admin/users".into(), json!({"username": "csrfuser", "role": "trader"}), &owner),
             (Method::POST, "/api/auth/sessions/revoke-others".into(), json!({}), &a),
@@ -227,6 +233,7 @@ fn unsafe_requests_need_the_sessions_csrf_token_and_a_matching_origin() {
         }
         // None of them took effect.
         assert!(!w.portfolios(a.user.id).names().unwrap().contains(&"csrfcheck".to_string()));
+        assert!(w.fake(a.user.id).orders.lock().is_empty() && w.fake(a.user.id).cancelled.lock().is_empty());
         assert!(w.vault.list(a.user.id).unwrap().is_empty());
         assert!(w.signed_in(&a).await, "a refused logout or revoke must not sign the user out");
         let users = w.get("/api/admin/users", &owner).await;
@@ -509,6 +516,7 @@ fn viewers_read_their_own_account_and_cannot_write() {
             "/api/desk/events",
             "/api/desk/account",
             "/api/desk/positions",
+            "/api/desk/equity",
             "/api/desk/pnl",
             "/api/desk/portfolios",
             "/api/desk/portfolios/default",

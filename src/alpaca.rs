@@ -445,6 +445,40 @@ pub trait Broker: Send + Sync {
     async fn cancel_order(&self, _id: &str) -> Result<()> {
         bail!("this broker does not cancel orders")
     }
+
+    // --- v2 desk additions (equity curve, one-step sell). Defaults fail closed.
+
+    /// One open position by symbol (with `qty_available`), or None when none is held.
+    async fn position(&self, _symbol: &str) -> Result<Option<Value>> {
+        bail!("this broker does not look up positions")
+    }
+    /// The open orders on one symbol, nested (bracket and OCO legs under their parent).
+    async fn open_orders_for(&self, _symbol: &str) -> Result<Vec<Value>> {
+        bail!("this broker does not list open orders")
+    }
+    /// The account's equity history (Alpaca `GET /v2/account/portfolio/history`).
+    async fn portfolio_history(&self, _period: &str, _timeframe: &str) -> Result<Value> {
+        bail!("this broker has no account history")
+    }
+}
+
+/// The query for `GET /v2/account/portfolio/history`. Intraday timeframes (minutes, hours)
+/// take `intraday_reporting`: one day includes the extended session so the curve ends at the
+/// equity the account shows now; a week shows market hours. Longer intraday periods report
+/// profit since the start of the period (`pnl_reset=no_reset`), a single day since the open.
+pub fn portfolio_history_query(period: &str, timeframe: &str) -> Vec<(&'static str, String)> {
+    let mut q = vec![("period", period.to_string()), ("timeframe", timeframe.to_string())];
+    let intraday = timeframe.ends_with("Min") || timeframe.ends_with('H');
+    if intraday {
+        let one_day = period == "1D";
+        q.push(("intraday_reporting", if one_day { "extended_hours" } else { "market_hours" }.into()));
+        q.push(("pnl_reset", if one_day { "per_day" } else { "no_reset" }.into()));
+    }
+    q
+}
+
+fn same_symbol(v: &Value, symbol: &str) -> bool {
+    sk(v, "symbol").map(|s| s.eq_ignore_ascii_case(symbol)).unwrap_or(false)
 }
 
 pub struct Alpaca;
@@ -504,6 +538,15 @@ impl Broker for Alpaca {
     }
     async fn cancel_order(&self, id: &str) -> Result<()> {
         cancel_order(id).await
+    }
+    async fn position(&self, symbol: &str) -> Result<Option<Value>> {
+        AlpacaAccount::from_env().position(symbol).await
+    }
+    async fn open_orders_for(&self, symbol: &str) -> Result<Vec<Value>> {
+        AlpacaAccount::from_env().open_orders_for(symbol).await
+    }
+    async fn portfolio_history(&self, period: &str, timeframe: &str) -> Result<Value> {
+        AlpacaAccount::from_env().portfolio_history(period, timeframe).await
     }
 }
 
@@ -857,6 +900,36 @@ impl AlpacaAccount {
         self.trading(Method::DELETE, &format!("/v2/orders/{order_id}"), &[], None).await?;
         Ok(())
     }
+
+    /// One open position (`qty`, `qty_available`, ...), or None when the account holds none.
+    /// Callers pass a cleaned symbol (letters and dots only).
+    pub async fn position(&self, symbol: &str) -> Result<Option<Value>> {
+        self.require_account()?;
+        match self.trading(Method::GET, &format!("/v2/positions/{}", symbol.to_uppercase()), &[], None).await {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if http::status_of(&e) == Some(404) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The open orders on one symbol, nested, so bracket and OCO legs come with their parent.
+    pub async fn open_orders_for(&self, symbol: &str) -> Result<Vec<Value>> {
+        self.require_account()?;
+        let q = [
+            ("status", "open".to_string()),
+            ("limit", "500".to_string()),
+            ("nested", "true".to_string()),
+            ("symbols", symbol.to_uppercase()),
+        ];
+        let all = self.trading(Method::GET, "/v2/orders", &q, None).await?.as_array().cloned().unwrap_or_default();
+        Ok(all.into_iter().filter(|o| same_symbol(o, symbol)).collect())
+    }
+
+    /// The account's equity history. Read-only.
+    pub async fn portfolio_history(&self, period: &str, timeframe: &str) -> Result<Value> {
+        self.require_account()?;
+        self.trading(Method::GET, "/v2/account/portfolio/history", &portfolio_history_query(period, timeframe), None).await
+    }
 }
 
 #[async_trait]
@@ -931,6 +1004,15 @@ impl Broker for AlpacaAccount {
     }
     async fn cancel_order(&self, id: &str) -> Result<()> {
         AlpacaAccount::cancel_order(self, id).await
+    }
+    async fn position(&self, symbol: &str) -> Result<Option<Value>> {
+        AlpacaAccount::position(self, symbol).await
+    }
+    async fn open_orders_for(&self, symbol: &str) -> Result<Vec<Value>> {
+        AlpacaAccount::open_orders_for(self, symbol).await
+    }
+    async fn portfolio_history(&self, period: &str, timeframe: &str) -> Result<Value> {
+        AlpacaAccount::portfolio_history(self, period, timeframe).await
     }
 }
 
@@ -1089,6 +1171,27 @@ pub(crate) mod tests {
         assert!(none.submit_order(&order).await.unwrap_err().downcast_ref::<AccountError>().is_some());
         assert!(none.market_clock().await.unwrap_err().downcast_ref::<AccountError>().is_some());
         assert!(none.latest_price("AAPL").await.unwrap_err().downcast_ref::<AccountError>().is_some());
+    }
+
+    #[test]
+    fn portfolio_history_asks_for_the_right_session_and_pnl_base() {
+        let q = |p: &str, tf: &str| portfolio_history_query(p, tf).into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&");
+        assert_eq!(q("1D", "5Min"), "period=1D&timeframe=5Min&intraday_reporting=extended_hours&pnl_reset=per_day");
+        assert_eq!(q("1W", "1H"), "period=1W&timeframe=1H&intraday_reporting=market_hours&pnl_reset=no_reset");
+        assert_eq!(q("1A", "1D"), "period=1A&timeframe=1D");
+    }
+
+    #[tokio::test]
+    async fn per_user_account_refuses_v2_reads_before_any_request() {
+        let server = LiveLimits { max_order_usd: 500.0, max_orders_per_day: 3, max_daily_loss_usd: 200.0 };
+        let keys = AlpacaKeys { key_id: "PK".to_string().into(), secret: "S".to_string().into() };
+        let off = AlpacaAccount::with_parts(Some(keys), AlpacaEnv::Live, true, false, &server, &UserLiveLimits::default());
+        let none = AlpacaAccount::with_parts(None, AlpacaEnv::Paper, false, true, &server, &UserLiveLimits::default());
+        for a in [&off, &none] {
+            assert!(a.position("AAPL").await.unwrap_err().downcast_ref::<AccountError>().is_some());
+            assert!(a.open_orders_for("AAPL").await.unwrap_err().downcast_ref::<AccountError>().is_some());
+            assert!(a.portfolio_history("1D", "5Min").await.unwrap_err().downcast_ref::<AccountError>().is_some());
+        }
     }
 
     #[test]

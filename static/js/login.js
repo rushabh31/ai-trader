@@ -1,6 +1,9 @@
 /**
- * /login (canvas Login.dc.html): username and password (with Show / Hide), the lockout wait, and
- * the first-run notice while no account exists. The page has no app shell and does not load ui.js.
+ * /login (v2 board SignIn.dc.html): a centred card on the page canvas with the wordmark, username
+ * and password (with Show / Hide), one ink "Sign in" button that shows a spinner while the request
+ * runs, the lockout wait, and the first-run notice while no account exists. After sign-in a
+ * temporary password goes to /settings#password, anything else to ?next= (made safe by the API).
+ * The page has no app shell and does not load ui.js.
  */
 (() => {
   'use strict';
@@ -59,17 +62,25 @@
     location.replace(user && user.must_change_password ? '/settings#password' : next);
   }
 
+  const go = $('login-go');
+  const status = (t) => { $('login-status').textContent = t || ''; };
+  /** The button's three looks: ready, busy (spinner, label hidden) and locked (a countdown). */
+  function button(state, label = 'Sign in') {
+    go.classList.toggle('is-loading', state === 'busy');
+    go.disabled = state !== 'ready';
+    go.setAttribute('aria-busy', String(state === 'busy'));
+    go.textContent = label;
+  }
+
   const waitText = (secs) => (secs >= 90 ? `${Math.ceil(secs / 60)} minutes` : `${secs} second${secs === 1 ? '' : 's'}`);
 
   // Locked (per account or per address): count down, keep the button off until the wait is over.
   function locked(secs) {
     clearInterval(lockTimer);
     let left = Math.max(1, secs || 60);
-    const go = $('login-go');
     const paint = () => {
-      $('login-error').textContent = `Too many sign-in attempts. Try again in ${waitText(left)}.`;
-      go.disabled = true;
-      go.textContent = `Wait ${left}s`;
+      $('login-error').textContent = `Too many sign-in attempts, so sign-in is paused for a while. Try again in ${waitText(left)}.`;
+      button('locked', `Try again in ${waitText(left)}`);
     };
     paint();
     lockTimer = setInterval(() => {
@@ -77,8 +88,8 @@
       if (left > 0) { paint(); return; }
       clearInterval(lockTimer);
       $('login-error').textContent = '';
-      go.disabled = false;
-      go.textContent = 'Sign in';
+      button('ready');
+      status('You can sign in again.');
     }, 1000);
   }
 
@@ -109,24 +120,26 @@
     $('login-error').textContent = '';
     invalid(false);
     if (!username || !password) { $('login-error').textContent = 'Enter your username and password.'; invalid(true); (username ? $('login-pass') : $('login-user')).focus(); return; }
-    const go = $('login-go');
-    go.disabled = true; go.textContent = 'Signing in…';
+    button('busy');
+    status('Signing in…');
     let keepDisabled = false;
     try {
       const data = await API.login(username, password);
       $('login-pass').value = '';
       keepDisabled = true;
+      status('Signed in. Opening your desk…');
       after(data.user);
     } catch (err) {
       $('login-pass').value = '';
+      status('');
       if (err.status === 429) { keepDisabled = true; locked(err.retryAfter); }
       else if (err.status === 401) { $('login-error').textContent = 'Wrong username or password.'; invalid(true); }
       else if (err.network) $('login-error').textContent = err.message;
-      else if (err.status === 403) $('login-error').textContent = 'The sign-in was refused (this page and the server address do not match). Open the app from its own address and try again.';
-      else $('login-error').textContent = err.message || 'Sign-in failed.';
+      else if (err.status === 403) $('login-error').textContent = 'The sign-in was refused because this page and the server address do not match. Open the app from its own address and try again.';
+      else $('login-error').textContent = err.message ? `Sign-in did not work: ${err.message}` : 'Sign-in did not work. Try again.';
       $('login-pass').focus();
     } finally {
-      if (!keepDisabled) { go.disabled = false; go.textContent = 'Sign in'; }
+      if (!keepDisabled) button('ready');
     }
   });
 

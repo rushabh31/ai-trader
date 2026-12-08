@@ -1,7 +1,10 @@
 /**
- * Trade page: one symbol. The candle chart with the agents' markers, candle sizes, indicators
- * and marker filters; the order ticket (inline beside the chart, a sheet on a phone); the signal
- * with its three inputs; this symbol's activity and news.
+ * Trade page (v2 "Clear Signal"): one symbol. The candles stay clear; what the agents and you did
+ * sits in two lanes under the price (Signals, Orders) and only real fills touch the candles. A
+ * marker opens a card that hangs below the lanes, over the volume and never over the candles (a
+ * bottom sheet on a phone). The nine chart toggles live in one "Chart options" menu; the candle size
+ * stays visible. The header leads with the price; your position sits in a strip under the chart.
+ * The order ticket is beside the chart from 768 px and a sheet on a phone (Buy / Sell bar).
  *
  * URL: /trade/:symbol, optionally ?signal=<signal id> (or ?t=<unix seconds>&side=buy|sell) to open
  * a marker's details, as Home and Agents link to. ?ticket=buy|sell (&qty, &route) prefills the
@@ -18,19 +21,24 @@
   };
   const TF_LABEL = { '1Min': '1m', '5Min': '5m', '15Min': '15m', '1Hour': '1h', '1Day': '1D' };
   const TF_NAME = { '1Min': '1-minute', '5Min': '5-minute', '15Min': '15-minute', '1Hour': '1-hour', '1Day': 'daily' };
-  const IND = [['sma20', 'SMA 20'], ['ema9', 'EMA 9'], ['vwap', 'VWAP'], ['levels', 'Levels'], ['volume', 'Volume']];
-  const IND_HINT = { sma20: '20-bar simple moving average', ema9: '9-bar exponential moving average', vwap: 'Volume-weighted average price (not on daily candles)', levels: 'Entry, stop and target of an open position', volume: 'Volume bars under the candles' };
+  const IND = [['sma20', 'SMA 20'], ['ema9', 'EMA 9'], ['vwap', 'VWAP'], ['levels', 'Stop, target and entry'], ['volume', 'Volume']];
+  const IND_HINT = { sma20: '20-bar simple moving average', ema9: '9-bar exponential moving average', vwap: 'Volume-weighted average price, not on daily candles', levels: 'Of the position you hold', volume: 'Bars under the lanes' };
   const AGENT = { autopilot: 'Autopilot', newsbot: 'News bot', desk: 'You', claude: 'Claude review', simulation: 'Simulation' };
   const MODE_WORDS = { signals: 'signals only', record: 'local portfolio', paper: 'paper', live: 'LIVE' };
+  const MODE_PLACE = { signals: 'signals only', record: 'local portfolio', paper: 'Alpaca paper', live: 'Alpaca live' };
   // How a trade ended, after "sold at 120.42".
   const EXIT_HOW = { target: 'at the target', stop: 'at the stop', close: 'in the end-of-day close-out', signal: 'on a sell signal', manual: 'by hand' };
   const RULES = new Set(['min_confidence', 'max_trades_per_day', 'cooldown', 'min_price', 'entry_window', 'max_open_positions', 'max_position_usd', 'max_symbol_pct', 'allowed_symbols', 'blocked_symbols', 'signals_mode', 'live_limit']);
   const SYMBOL_RE = /^[A-Z][A-Z.]{0,9}$/;
   const REFRESH_TYPES = new Set(['order_submitted', 'order_skipped', 'order_failed', 'order_cancelled', 'decision', 'news_signal', 'flatten', 'fill', 'autopilot_signal']);
+  const POS_TYPES = new Set(['order_submitted', 'order_failed', 'order_cancelled', 'flatten', 'fill']);
   // The three inputs of an analysis, each shown once.
   const INPUTS = [['technical', 'Technical', 'chart'], ['sentiment', 'News sentiment', 'news'], ['dividend', 'Dividend', 'layers']];
   const INPUT_NAME = { technical: 'Technical', sentiment: 'News sentiment', dividend: 'Dividend' };
   const NO_DATA_RE = /\b(no recent|not available|unavailable|no data|no headlines|no news|not included|not enough|missing|unknown)\b/i;
+  // A sell the broker refused because open stop and target orders held the shares.
+  const HELD_RAW_RE = /insufficient qty|held_for_orders|held for orders|held by open stop/i;
+  const HELD_PLAIN_RE = /held by open stop and target orders/i;
 
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
   const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -45,8 +53,10 @@
     return `${Number(t) === 0 ? '' : n < 0 ? '−' : '+'}${t}%`;
   };
   const pct0 = (v) => { const n = num(v); return n === null ? '—' : `${Math.round(n * 100)}%`; };
+  const shares = (n) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${Number(n) === 1 ? 'share' : 'shares'}`;
   const arrowChar = (v) => (num(v) >= 0 ? '▲' : '▼');
   const fmtHm = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+  const fmtHms = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const fmtDay = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
   const fmtKey = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
   const isToday = (sec) => fmtKey.format(new Date(sec * 1000)) === fmtKey.format(new Date(API.now()));
@@ -55,6 +65,7 @@
     const d = new Date(sec * 1000);
     return `${isToday(sec) ? '' : `${fmtDay.format(d)} `}${fmtHm.format(d)}`;
   };
+  const etSpan = (a, b) => (a === b || !isNum(b) ? etTime(a) : `${etTime(a)} to ${etTime(b)}`);
   const isoSec = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? t / 1000 : null; };
   const ago = (iso) => {
     const s = Math.max(0, Math.round((API.now() - Date.parse(iso)) / 1000));
@@ -65,9 +76,9 @@
     return `${Math.floor(s / 86400)} d ago`;
   };
   const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
-  const wide = () => window.matchMedia('(min-width: 1024px)').matches;       // two columns: details in a card
-  const roomy = () => window.matchMedia('(min-width: 768px)').matches;       // the ticket is on the page
+  const roomy = () => window.matchMedia('(min-width: 768px)').matches;       // ticket on the page, card over the chart
   const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const CHECK = '<svg class="menu-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
   const S = {
     user: null,
@@ -77,10 +88,15 @@
     ind: { sma20: true, ema9: true, vwap: false, levels: true, volume: true, ...store.get('adt_chart_ind', {}) },
     watch: [],
     quotes: {},
+    quoteAt: 0,
+    lastShown: null,
     data: { signals: [], trades: [], levels: null },
     source: '',
-    selected: null,
+    card: null,      // the open marker card: {id, item, focusId, mode: 'drop'|'sheet', busy, err}
     sheet: null,
+    positions: null, // symbol -> broker position, once loaded
+    posState: 'idle',
+    posReq: 0,
     decisions: {},   // symbol -> newest analysis (has `recommendation`)
     judged: {},      // symbol -> newest news call (the judge or the news bot)
     analyzing: false,
@@ -138,10 +154,10 @@
     }
 
     buildTimeframes();
-    buildIndicators();
     applyAccess();
     paintMode();
     initChart();
+    buildOptions();
     bindSocket();
     loadMinConfidence();
 
@@ -163,7 +179,12 @@
     if (S.symbol && ticketSide) openTicket(ticketSide, ticketQty, ticketRoute);
     document.addEventListener('ui:command', onCommand);
     document.addEventListener('ui:mode', paintMode);
-    UI.watchlist.onChange((list) => { S.watch = list.filter((s) => SYMBOL_RE.test(s)).slice(0, 30); sendWatch(); if (switcherOpen()) renderWatch(); });
+    UI.watchlist.onChange((list) => {
+      S.watch = list.filter((s) => SYMBOL_RE.test(s)).slice(0, 30);
+      sendWatch();
+      paintWatchBtn();
+      if (switcherOpen()) renderWatch();
+    });
     // A same-page link to #analyze or #judge does not reload the page.
     window.addEventListener('hashchange', () => {
       const kind = { '#analyze': 'analyze', '#judge': 'judge' }[location.hash.toLowerCase()];
@@ -173,6 +194,8 @@
     });
     setInterval(() => { if (S.symbol && !document.hidden) loadData(true); }, 60000);
     setInterval(() => { if (S.symbol && !document.hidden) loadNews(true); }, 120000);
+    setInterval(() => { if (S.symbol && !document.hidden) loadPositions(true); }, 60000);
+    setInterval(() => { if (!document.hidden) paintFresh(); }, 15000);
   }
 
   const isViewer = () => S.user && S.user.role === 'viewer';
@@ -185,7 +208,7 @@
     note.hidden = !viewer;
     note.textContent = viewer ? 'View only: your role can look at the chart but not place orders.' : '';
     if (!viewer && !ticket) {
-      ticket = Ticket.mount($('tp-ticket'), { symbol: S.symbol, onSent: () => reloadSoon(1500) });
+      ticket = Ticket.mount($('tp-ticket'), { symbol: S.symbol, onSent: () => { reloadSoon(1500); loadPositions(true, 1500); } });
     }
   }
   // Where this ticket's orders go. "Signals only" is the autopilot's mode and never applies to an
@@ -203,17 +226,24 @@
   function initChart() {
     const pane = $('tp-chart');
     try {
-      core = ChartCore.create(pane, { timeframe: S.tf, indicators: S.ind, ohlcEl: $('tp-ohlc') });
+      core = ChartCore.create(pane, {
+        timeframe: S.tf,
+        indicators: S.ind,
+        ohlcEl: $('tp-ohlc'),
+        lanes: { count: 2, height: roomy() ? 30 : 28 },
+        // Room on the right axis for the tags: words from 768 px, an icon and the price on a phone.
+        axisWidth: () => (roomy() ? 108 : 74),
+      });
     } catch (err) {
       showMsg(`The chart could not start: ${err.message}`);
       return;
     }
     overlay = ChartSignals.attach(core.chart, core.candles, core.pane, {
       chartTime: core.toChartTime,
-      filterEl: $('tp-show'),
-      keyEl: $('tp-key'),
+      geometry: core.geometry,
       storageKey: `adt_chart_legend:${S.user && S.user.id !== undefined ? S.user.id : 'me'}`,
-      onSelect: (sig) => { if (sig) openDetail(sig); else closeDetail(false); },
+      onSelect: (item, { via } = {}) => { if (item) openCard(item, { via }); else closeCard(false); },
+      onAnchor: (anchor) => placeCard(anchor),
     });
     overlay.setFilter({ levels: !!S.ind.levels });
     core.onChange(() => overlay.relayout());
@@ -225,11 +255,10 @@
     m.textContent = text || '';
   }
   function nameChart() {
-    const q = S.quotes[S.symbol];
-    const last = q ? num(q.last) : null;
+    const last = curPrice();
     const pane = $('tp-chart');
     pane.setAttribute('role', 'group');
-    pane.setAttribute('aria-label', S.symbol ? `${S.symbol} ${TF_NAME[S.tf] || S.tf} candlestick chart${last !== null ? `, last price ${px(last)}` : ''}` : 'Price chart');
+    pane.setAttribute('aria-label', S.symbol ? `${S.symbol} ${TF_NAME[S.tf] || S.tf} candlestick chart${last !== null ? `, last price ${px(last)}` : ''}. Signals and orders are in two lanes under the price.` : 'Price chart');
   }
 
   // The shell's search box: handle what this page can do in place.
@@ -257,7 +286,7 @@
     if (p.length === 1 && a && SYMBOL_RE.test(a) && !CMD_WORDS.has(a)) { e.preventDefault(); setSymbol(a); }
   }
 
-  /* ── candle size, indicators ── */
+  /* ── candle size ── */
   function buildTimeframes() {
     $('tp-tf').innerHTML = S.timeframes.map((tf) => `<button type="button" class="seg-btn" data-tf="${esc(tf)}" aria-pressed="${tf === S.tf}" aria-label="${esc(TF_NAME[tf] || tf)} candles">${esc(TF_LABEL[tf] || tf)}</button>`).join('');
   }
@@ -270,38 +299,98 @@
     S.tf = tf;
     store.set('adt_chart_tf', S.tf);
     $('tp-tf').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tf === S.tf)));
+    closeCard(true);
     nameChart();
+    paintKeyLines();
     if (S.symbol) loadData();
   }
 
-  const CHECK = '<svg class="tgl-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  function buildIndicators() {
-    $('tp-ind').innerHTML = IND.map(([k, label]) => `<button type="button" class="tgl" data-ind="${k}" aria-pressed="${!!S.ind[k]}" title="${esc(IND_HINT[k])}">${CHECK}<span>${label}</span></button>`).join('');
+  /* ── Chart options: indicators and what the lanes show, in one menu ── */
+  const optsOpen = () => !$('tp-opts').hidden;
+  function optItems() {
+    const items = IND.map(([k, label]) => ({ key: `ind:${k}`, group: 'ind', label, sub: IND_HINT[k], on: !!S.ind[k] }));
+    const show = [];
+    const agents = overlay ? overlay.agentsPresent() : [];
+    for (const a of agents) show.push({ key: `agent:${a}`, group: 'show', label: AGENT[a] || a, sub: a === 'desk' ? 'Your own orders' : a === 'simulation' ? 'Not real trades' : '', on: overlay.agentShown(a) });
+    show.push({ key: 'show:signals', group: 'show', label: 'Signals', sub: 'Signals that placed no order', on: !overlay || overlay.filter.signals !== false });
+    show.push({ key: 'show:trades', group: 'show', label: 'Closed trades', sub: 'The newest 3, with their result', on: !overlay || overlay.filter.trades !== false });
+    return items.concat(show);
   }
+  function itemHtml(it) {
+    return `<button type="button" class="menu-item" role="menuitemcheckbox" aria-checked="${it.on}" data-opt="${esc(it.key)}" tabindex="-1">${CHECK}`
+      + `<span class="menu-item-main"><span>${esc(it.label)}</span>${it.sub ? `<span class="menu-item-sub">${esc(it.sub)}</span>` : ''}</span></button>`;
+  }
+  function buildOptions() {
+    const items = optItems();
+    const ind = items.filter((i) => i.group === 'ind');
+    const show = items.filter((i) => i.group === 'show');
+    const focusKey = optsOpen() && $('tp-opts').contains(document.activeElement) ? document.activeElement.dataset.opt : null;
+    $('tp-opts').innerHTML = `<div class="menu-label" id="tp-opts-ind" role="presentation">Indicators</div><div role="group" aria-labelledby="tp-opts-ind">${ind.map(itemHtml).join('')}</div>`
+      + `<div class="menu-sep" role="separator"></div><div class="menu-label" id="tp-opts-show" role="presentation">Show on the chart</div><div role="group" aria-labelledby="tp-opts-show">${show.map(itemHtml).join('')}</div>`;
+    const on = items.filter((i) => i.on).length;
+    $('tp-opts-n').textContent = `${on} on`;
+    $('tp-opts-btn').setAttribute('aria-label', `Chart options: indicators and markers, ${on} on`);
+    if (focusKey) $('tp-opts').querySelector(`[data-opt="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+  }
+  function openOptions(on, { focus = true } = {}) {
+    if (on === optsOpen()) return;
+    const menu = $('tp-opts');
+    if (on) {
+      buildOptions();
+      menu.hidden = false;
+      $('tp-opts-btn').setAttribute('aria-expanded', 'true');
+      if (focus) menu.querySelector('.menu-item')?.focus({ preventScroll: true });
+    } else {
+      const had = menu.contains(document.activeElement);
+      menu.hidden = true;
+      $('tp-opts-btn').setAttribute('aria-expanded', 'false');
+      if (had && focus) $('tp-opts-btn').focus({ preventScroll: true });
+    }
+  }
+  function toggleOption(key) {
+    const [kind, k] = key.split(':');
+    if (kind === 'ind') setIndicator(k, !S.ind[k]);
+    else if (kind === 'agent' && overlay) overlay.setFilter({ agent: k, on: !overlay.agentShown(k) });
+    else if (kind === 'show' && overlay) overlay.setFilter({ [k]: overlay.filter[k] === false });
+    buildOptions();
+  }
+  $('tp-opts-btn').addEventListener('click', () => openOptions(!optsOpen()));
+  $('tp-opts-btn').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && !optsOpen()) { e.preventDefault(); openOptions(true); }
+  });
+  $('tp-opts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-opt]');
+    if (b) toggleOption(b.dataset.opt); // the menu stays open: several toggles in a row
+  });
+  $('tp-opts').addEventListener('keydown', (e) => {
+    const items = [...$('tp-opts').querySelectorAll('.menu-item')];
+    const i = items.indexOf(document.activeElement);
+    let next = null;
+    if (e.key === 'ArrowDown') next = items[(i + 1) % items.length];
+    else if (e.key === 'ArrowUp') next = items[(i - 1 + items.length) % items.length];
+    else if (e.key === 'Home') next = items[0];
+    else if (e.key === 'End') next = items[items.length - 1];
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); openOptions(false); return; }
+    else if (e.key === 'Tab') { openOptions(false, { focus: false }); return; }
+    if (next) { e.preventDefault(); next.focus(); }
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (optsOpen() && !$('tp-opts').contains(e.target) && !$('tp-opts-btn').contains(e.target)) openOptions(false, { focus: false });
+  });
+
   function setIndicator(k, on) {
     S.ind[k] = !!on;
     store.set('adt_chart_ind', S.ind);
-    $('tp-ind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(!!S.ind[x.dataset.ind])));
     if (k === 'levels') { if (overlay) overlay.setFilter({ levels: !!on }); } else if (core) core.setIndicators({ [k]: !!on });
     paintKeyLines();
   }
-  $('tp-ind').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-ind]');
-    if (b) setIndicator(b.dataset.ind, !S.ind[b.dataset.ind]);
-  });
-  // The key names only the lines that are on the chart.
+  // The keys over the chart name only the lines that are on it.
   function paintKeyLines() {
     const lines = [['ema9', 'EMA 9'], ['sma20', 'SMA 20'], ['vwap', 'VWAP']].filter(([k]) => S.ind[k] && !(k === 'vwap' && S.tf === '1Day'))
-      .map(([k, label]) => `<span class="cs-key tp-line tp-line-${k}"><i aria-hidden="true"></i>${label}</span>`);
-    if (S.ind.levels) lines.push('<span class="cs-key tp-line tp-line-levels"><i aria-hidden="true"></i>stop and target</span>');
+      .map(([k, label]) => `<span class="tp-line tp-line-${k}"><i aria-hidden="true"></i>${label}</span>`);
     $('tp-key-lines').innerHTML = lines.join('');
+    $('tp-key-levels').hidden = !S.ind.levels;
   }
-  // Phone: the two toggle groups fold away under one button.
-  $('tp-opts-btn').addEventListener('click', () => {
-    const on = !$('tp-opts').classList.contains('is-open');
-    $('tp-opts').classList.toggle('is-open', on);
-    $('tp-opts-btn').setAttribute('aria-expanded', String(on));
-  });
 
   /* ── symbol: one switcher (the symbol name), which searches and lists the watchlist ── */
   function setSymbol(sym, { replace = false } = {}) {
@@ -314,20 +403,25 @@
     const url = `/trade/${encodeURIComponent(sym)}${location.search && replace ? location.search : ''}`;
     if (location.pathname + location.search !== url) history[replace ? 'replaceState' : 'pushState']({ sym }, '', url);
     $('tp-sym').textContent = sym;
+    $('tp-tile').textContent = sym.slice(0, 4);
     $('tp-symbtn').setAttribute('aria-label', `${sym}: change symbol`);
     $('tp-act-h').textContent = `${sym} activity`;
     shell.setTitle(sym);
     if (changed) {
-      closeDetail(false);
+      closeCard(false);
       S.data = { signals: [], trades: [], levels: null };
       S.actAll = false;
       S.newsAll = false;
+      S.lastShown = null;
+      S.quoteAt = 0;
       S.news = { sym, items: null, at: 0, error: '' };
       if (overlay) overlay.setData({ ...S.data, symbol: sym });
       if (ticket) ticket.setSymbol(sym);
     }
     openSwitcher(false);
+    paintWatchBtn();
     renderQuote();
+    renderPos();
     nameChart();
     sendWatch();
     renderSignal();
@@ -335,6 +429,7 @@
     renderNews();
     loadData();
     loadNews();
+    loadPositions();
   }
   window.addEventListener('popstate', () => {
     const p = decodeURIComponent((location.pathname.match(/^\/trade\/([^/?#]+)/) || [])[1] || '').toUpperCase();
@@ -431,10 +526,43 @@
     if (b) setSymbol(b.dataset.sym);
   });
 
-  function renderQuote() {
+  // On your watchlist, or not: one toggle beside the price.
+  function paintWatchBtn() {
+    const b = $('tp-watchbtn');
+    const on = !!S.symbol && UI.watchlist.get().includes(S.symbol);
+    b.setAttribute('aria-pressed', String(on));
+    b.hidden = !S.symbol;
+    $('tp-watchbtn-l').textContent = on ? 'On your watchlist' : 'Add to watchlist';
+  }
+  $('tp-watchbtn').addEventListener('click', () => {
+    if (!S.symbol) return;
+    const on = UI.watchlist.get().includes(S.symbol);
+    if (on) UI.watchlist.remove(S.symbol); else UI.watchlist.add(S.symbol);
+    paintWatchBtn();
+    UI.toast(on ? `${S.symbol} is off your watchlist.` : `${S.symbol} is on your watchlist.`, { kind: 'ok', ms: 3000 });
+  });
+
+  /* ── header: the price leads ── */
+  // The newest price: the quote stream, else the newest candle's close.
+  function curPrice() {
     const q = S.quotes[S.symbol];
     const last = q ? num(q.last) : null;
-    $('tp-last').textContent = last !== null ? px(last) : '';
+    if (last !== null) return last;
+    if (!core) return null;
+    try { const d = core.candles.data(); return d.length ? num(d[d.length - 1].close) : null; } catch { return null; }
+  }
+  function renderQuote() {
+    const q = S.quotes[S.symbol];
+    const last = curPrice();
+    const el = $('tp-last');
+    el.textContent = last !== null ? px(last) : '';
+    // A new price flashes once: green and up, red and down (the arrow in the change says it too).
+    if (last !== null && S.lastShown !== null && last !== S.lastShown && !calm()) {
+      el.classList.remove('tick-up', 'tick-down');
+      void el.offsetWidth;
+      el.classList.add(last > S.lastShown ? 'tick-up' : 'tick-down');
+    }
+    S.lastShown = last;
     const ch = q ? num(q.change) : null;
     const chp = q ? num(q.change_pct) : null;
     $('tp-chg').innerHTML = ch === null ? '' : UI.delta(ch, `${signedMoney(ch).replace('$', '')}${chp !== null ? ` (${signedPct(chp, 2)})` : ''}`);
@@ -442,6 +570,28 @@
     const ask = q ? num(q.ask) : null;
     $('tp-ba').textContent = bid || ask ? `Bid ${px(bid)} · Ask ${px(ask)}` : '';
     if (last !== null) shell.setTitle(`${S.symbol} ${px(last)}`);
+    paintFresh();
+  }
+  // How fresh the price is, in words, with a dot that is green only while quotes stream.
+  function paintFresh() {
+    const el = $('tp-fresh');
+    if (!S.symbol) { el.innerHTML = ''; return; }
+    const q = S.quotes[S.symbol];
+    const ts = q ? isoSec(q.timestamp) : null;
+    const recent = S.quoteAt && API.now() - S.quoteAt < 90000;
+    let live = false;
+    let text;
+    if (q && num(q.last) !== null) {
+      const at = ts !== null ? ts : S.quoteAt / 1000;
+      if (recent && sessionOpen()) { live = true; text = `Live · ${fmtHms.format(new Date(at * 1000))} ET`; }
+      else if (!sessionOpen()) text = `Market closed · last price ${etTime(at)} ET`;
+      else text = `Updated ${etTime(at)} ET`;
+    } else {
+      let barT = null;
+      try { const d = core ? core.candles.data() : []; barT = d.length ? S.lastBarTime : null; } catch { barT = null; }
+      text = curPrice() === null ? 'Waiting for a price' : `From the latest candle${isNum(barT) ? `, ${etTime(barT)} ET` : ''}`;
+    }
+    el.innerHTML = `<span class="dot${live ? ' dot-on' : ''}" aria-hidden="true"></span>${esc(text)}`;
   }
 
   /* ── data: bars, signals, trades and levels in one call ── */
@@ -457,18 +607,23 @@
       if (req !== S.req) return;
       S.fails = 0;
       core.setTimeframe(tf);
-      core.setBars(v.bars || [], { key });
+      const bars = v.bars || [];
+      core.setBars(bars, { key });
+      S.lastBarTime = bars.length ? num(bars[bars.length - 1].time) : null;
       S.shownKey = key;
       S.source = v.source || '';
       $('tp-src').textContent = S.source === 'demo' ? 'Prices are simulated (demo data).' : '';
-      if (!(v.bars || []).length) showMsg(`No candles for ${sym} yet.${(v.errors || []).length ? ` ${v.errors.join(' · ')}` : ''}`);
+      if (!bars.length) showMsg(`No candles for ${sym} yet.${(v.errors || []).length ? ` ${v.errors.join(' · ')}` : ''}`);
       else showMsg('');
       S.data = { signals: Array.isArray(v.signals) ? v.signals : [], trades: Array.isArray(v.trades) ? v.trades : [], levels: v.levels || null };
       S.loadedKey = sym;
       overlay.setData({ ...S.data, symbol: sym });
+      if (optsOpen()) buildOptions(); else $('tp-opts-n').textContent = `${optItems().filter((i) => i.on).length} on`;
       paintKeyLines();
+      renderQuote();
+      renderPos();
       renderActivity();
-      refreshDetail();
+      refreshCard();
       openDeepLink();
     } catch (err) {
       if (req !== S.req) return;
@@ -499,8 +654,91 @@
     }
     history.replaceState(history.state, '', `/trade/${encodeURIComponent(S.symbol)}`);
     if (!sig) { UI.toast('That signal is not on this chart any more.', { kind: 'warn' }); return; }
-    overlay.select(sig.id);
-    openDetail(sig);
+    showSignal(sig.id, { via: 'pointer' });
+  }
+  /** Select the marker that holds this signal and open its card on that signal. */
+  function showSignal(id, { via = 'key' } = {}) {
+    if (!overlay) return;
+    const item = overlay.select(id);
+    if (!item) {
+      // Hidden by a filter (or not on the chart): still say what it was, in a sheet.
+      const s = S.data.signals.find((x) => x.id === id);
+      if (s) openCard({ key: `x:${id}`, lane: 'signals', kind: 'run', side: s.side, members: [s], rep: s, count: 1, t0: s.time, t1: s.time, agents: [s.agent] }, { via, focusId: id, force: 'sheet' });
+      return;
+    }
+    if (roomy()) $('tp-chartcard').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+    openCard(item, { via, focusId: item.count > 1 ? id : null });
+  }
+
+  /* ── positions: the strip under the chart, and the marker card's "lot k of m" and sell fix ── */
+  async function loadPositions(background = false, delay = 0) {
+    if (delay) { setTimeout(() => loadPositions(true), delay); return; }
+    const req = ++S.posReq;
+    if (!background || S.posState === 'idle') S.posState = 'loading';
+    try {
+      const v = await API.getPositions();
+      if (req !== S.posReq) return;
+      const map = {};
+      for (const p of (v && Array.isArray(v.positions) ? v.positions : [])) if (p && p.symbol) map[String(p.symbol).toUpperCase()] = p;
+      S.positions = map;
+      S.posState = 'ok';
+    } catch {
+      if (req !== S.posReq) return;
+      if (!S.positions) S.posState = 'error';
+    }
+    renderPos();
+    refreshCard();
+  }
+  const posOf = (sym = S.symbol) => (S.positions && S.positions[sym]) || null;
+  function renderPos() {
+    const box = $('tp-pos');
+    const p = posOf();
+    const qty = p ? num(p.qty) : null;
+    if (!p || !qty) { box.hidden = true; box.replaceChildren(); return; }
+    box.hidden = false;
+    const act = box.contains(document.activeElement) ? document.activeElement : null;
+    const keep = act ? (act.classList.contains('tp-pos-qty') ? '.tp-pos-qty' : act.classList.contains('btn-stop') ? '.btn-stop' : null) : null;
+    const avg = num(p.avg_entry_price);
+    const last = curPrice() ?? num(p.current_price);
+    const pl = last !== null && avg !== null ? (last - avg) * qty : num(p.unrealized_pl);
+    const plPct = avg && last !== null ? ((last - avg) / avg) * 100 * Math.sign(qty) : (num(p.unrealized_plpc) !== null ? num(p.unrealized_plpc) * 100 : null);
+    const lots = Array.isArray(p.lots) ? p.lots : [];
+    const lv = UI.lotLevels(lots);
+    // Free and held shares: only when the broker reports them.
+    const held = num(p.qty_held);
+    const free = num(p.qty_available) ?? (held !== null ? Math.max(0, Math.abs(qty) - held) : null);
+    const heldLine = held !== null && held > 0
+      ? `<span class="tp-pos-held">${free !== null ? `${esc(shares(free))} free to sell · ` : ''}${esc(String(held))} held by stop and target orders</span>`
+      : free !== null ? `<span class="tp-pos-held">All ${esc(shares(free))} free to sell</span>` : '';
+    let track = '';
+    if (lv.stop !== null || lv.target !== null) {
+      const pts = [lv.stop, avg, last, lv.target].filter((v) => v !== null);
+      const lo = Math.min(...pts);
+      const hi = Math.max(...pts);
+      const at = (v) => (hi > lo ? Math.round(((v - lo) / (hi - lo)) * 1000) / 10 : 50);
+      const marks = [];
+      if (lv.stop !== null) marks.push(`<i class="tp-track-mark tp-track-stop" data-p="${at(lv.stop)}"></i>`);
+      if (lv.target !== null) marks.push(`<i class="tp-track-mark tp-track-target" data-p="${at(lv.target)}"></i>`);
+      if (avg !== null) marks.push(`<i class="tp-track-mark tp-track-entry" data-p="${at(avg)}"></i>`);
+      let fill = '';
+      if (avg !== null && last !== null) {
+        const a = at(Math.min(avg, last));
+        const b = at(Math.max(avg, last));
+        fill = `<span class="tp-track-fill ${pl >= 0 ? 'up' : 'down'}" data-p="${a}" data-w="${Math.max(0.5, b - a)}"></span>`;
+        marks.push(`<i class="tp-track-now" data-p="${at(last)}"></i>`);
+      }
+      const many = lv.count > 1 && !lv.same ? ' (nearest)' : '';
+      track = `<div class="tp-pos-track"><div class="tp-track" role="img" aria-label="Stop ${px(lv.stop)}, entry ${px(avg)}, now ${px(last)}, target ${px(lv.target)}">${fill}${marks.join('')}</div>`
+        + `<div class="tp-track-scale num" aria-hidden="true"><span>Stop ${px(lv.stop)}${many}</span><span>Target ${px(lv.target)}${many}</span></div></div>`;
+    }
+    const lotWord = lots.length ? ` · ${lots.length} ${lots.length === 1 ? 'lot' : 'lots'}` : '';
+    box.innerHTML = `<div class="tp-pos-main"><p class="tp-pos-label">Your position${avg !== null ? ` · entry <span class="num">${px(avg)}</span>` : ''}</p>`
+      + `<a class="tp-pos-qty" href="/portfolio">${esc(shares(Math.abs(qty)))}${qty < 0 ? ' short' : ''}${esc(lotWord)}</a>${heldLine}</div>`
+      + `<div class="tp-pos-pl"><p class="tp-pos-label">Open P&amp;L</p><p class="tp-pos-fig num">${pl !== null ? UI.delta(pl, `${signedMoney(pl)}${plPct !== null ? ` · ${signedPct(plPct)}` : ''}`) : '—'}</p></div>`
+      + `${track}<div class="tp-pos-act">${isViewer() ? '' : '<a class="btn btn-stop" href="/portfolio">Close…</a>'}</div>`;
+    box.querySelectorAll('[data-p]').forEach((n) => { n.style.setProperty('--p', `${n.dataset.p}%`); });
+    box.querySelectorAll('[data-w]').forEach((n) => { n.style.setProperty('--w', `${n.dataset.w}%`); });
+    if (keep) box.querySelector(keep)?.focus({ preventScroll: true });
   }
 
   /* ── the three inputs: one reading each, in plain words ── */
@@ -601,8 +839,11 @@
   }
   const placeKnobs = (root) => root.querySelectorAll('[data-pos]').forEach((n) => { n.style.insetInlineStart = `${n.dataset.pos}%`; });
 
-  /* ── marker details: a card in the right column on a wide screen, a sheet below that ── */
+  /* ── the marker card: hangs under the lanes (from 768 px) or a bottom sheet (phone) ── */
   const tradeOf = (sig) => S.data.trades.find((t) => t && ((sig.trade_id && t.id === sig.trade_id) || (t.entry && t.entry.signal_id === sig.id) || (t.exit && t.exit.signal_id === sig.id)));
+  const kindOf = (s) => (window.ChartSignals ? ChartSignals.kindOf(s) : (s.placed ? 'placed' : 'signal'));
+  const agentWord = (s) => AGENT[s.agent] || 'Agent';
+  const sideWord = (s) => (s.side === 'sell' ? 'Sell' : 'Buy');
   function statusPill(s) {
     switch (s.status) {
       case 'filled': return ['pill-ok', 'Filled'];
@@ -610,142 +851,394 @@
       case 'working': return ['pill-info', 'Working'];
       case 'canceled': return ['', 'Canceled'];
       case 'failed': return ['pill-bad', 'Failed'];
-      case 'skipped': return ['pill-warn', 'Not placed'];
+      case 'skipped': return ['pill-warn', 'Not ordered'];
       default: return [s.placed ? 'pill-ok' : '', s.placed ? 'Placed' : 'Signal only'];
     }
   }
   function headline(s) {
     const p = s.placed && isNum(s.fill_price) ? s.fill_price : s.price;
-    return `${AGENT[s.agent] || 'Agent'} · ${s.side === 'sell' ? 'Sell' : 'Buy'}${isNum(s.qty) && s.qty > 0 ? ` ${s.qty}` : ''} ${S.symbol}${isNum(p) ? ` at ${px(p)}` : ''}`;
+    return `${agentWord(s)} · ${sideWord(s)}${isNum(s.qty) && s.qty > 0 ? ` ${s.qty}` : ''} ${S.symbol}${isNum(p) ? ` at ${px(p)}` : ''}`;
   }
-  function detailNode(sig, { inSheet = false } = {}) {
-    const box = document.createElement('div');
-    box.className = 'sd';
-    const s = sig;
-    const parts = [];
-    const [pillCls, pillText] = statusPill(s);
-    const fill = s.placed && isNum(s.fill_price) ? ` · filled at ${px(s.fill_price)}` : '';
-    parts.push(`<div class="sd-h"><div class="sd-h-main">${inSheet ? '' : `<h2 class="sd-title">${esc(headline(s))}</h2>`}<p class="sd-time">${esc(etTime(s.time))} ET${esc(fill)}${s.mode ? ` · ${esc(MODE_WORDS[s.mode] || s.mode)}` : ''}</p></div>`
-      + `<span class="pill ${pillCls} sd-status">${esc(pillText)}</span>${inSheet ? '' : `<button type="button" class="sd-close" data-act="close" aria-label="Close marker details">${UI.icon('x')}</button>`}</div>`);
-    if (Array.isArray(sig.group) && sig.group.length > 1) {
-      parts.push(`<div class="sd-group" role="group" aria-label="${sig.group.length} signals on this candle"><p class="sd-conf">${sig.group.length} signals on this candle. Choose one:</p>`
-        + sig.group.map((m) => `<button type="button" class="sd-pick" data-pick="${esc(m.id)}" aria-pressed="${m.id === s.id}"><span class="sd-tag" data-tag="${esc(m.id)}"></span><span>${esc(AGENT[m.agent] || m.agent)} · ${esc(etTime(m.time))} ET · ${esc(statusPill(m)[1])}</span></button>`).join('')
-        + '</div>');
-    }
-    if (s.status === 'skipped' && s.skip_reason) {
-      const link = RULES.has(s.skip_rule) ? ` <a href="/settings#rules" data-rule="${esc(s.skip_rule)}">Change this rule</a>` : '';
-      parts.push(`<p class="sd-note">Not placed: ${esc(UI.brokerReason(s.skip_reason))}.${link}</p>`);
-    } else if (s.status === 'failed') {
-      parts.push(`<p class="sd-note">Failed: ${esc(UI.brokerReason(s.skip_reason) || 'the broker rejected the order')}.</p>`);
-    } else if (s.status === 'signal_only' && s.mode === 'signals') {
-      parts.push('<p class="sd-note">Signals only: the agent is set to suggest, not to order. <a href="/settings#rules">Trading rules</a></p>');
-    }
-    if (isNum(s.confidence)) {
-      const min = num(S.minConf);
-      parts.push(`<div><div class="sd-conf">Confidence ${pct0(s.confidence)}${min !== null ? ` · your rule needs ${pct0(min)}` : ''}</div>`
-        + `<div class="sd-bar" role="img" aria-label="Confidence ${pct0(s.confidence)}${min !== null ? `, your rule needs ${pct0(min)}` : ''}"><i data-w="${Math.round(clamp01(s.confidence) * 100)}"></i>${min !== null ? `<u data-l="${Math.round(clamp01(min) * 100)}"></u>` : ''}</div></div>`);
-    }
+  const fact = (icon, label, text, more = '') => `<li class="tp-input">${UI.icon(icon, 'icon-md')}<div class="tp-input-main"><div class="tp-input-h"><b>${label}</b></div><div class="tp-input-sub">${esc(text)}</div>${more ? `<div class="tp-input-sub">${esc(more)}</div>` : ''}</div></li>`;
+  const kv = (rows) => `<dl class="mc-kv">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="num">${v}</dd></div>`).join('')}</dl>`;
+  function reasonRows(s) {
     const rows = [];
     for (const r of Array.isArray(s.reasons) ? s.reasons : []) {
       const key = String(r.name || '').toLowerCase();
       const meta = INPUTS.find(([name]) => name === key);
       rows.push(inputRow(key, meta ? meta[1] : cap(r.name || 'Reason'), meta ? meta[2] : 'info', readInput(key, r)));
     }
-    const fact = (icon, label, text, more = '') => `<li class="tp-input">${UI.icon(icon, 'icon-md')}<div class="tp-input-main"><div class="tp-input-h"><b>${label}</b></div><div class="tp-input-sub">${esc(text)}</div>${more ? `<div class="tp-input-sub">${esc(more)}</div>` : ''}</div></li>`;
     if (s.headline) {
       const judge = s.judge && (s.judge.model || s.judge.provider) ? `Judged by ${[s.judge.provider, s.judge.model].filter(Boolean).join(' · ')}` : '';
       rows.push(fact('news', 'Headline', s.headline, judge));
     }
+    return rows;
+  }
+  function riskRow(s) {
     const base = s.placed && isNum(s.fill_price) ? s.fill_price : s.price;
-    if (isNum(s.stop) || isNum(s.target)) {
-      const rel = (p) => (isNum(base) && base ? ` (${signedPct(((p - base) / base) * 100)})` : '');
-      const bits = [];
-      if (isNum(s.stop)) bits.push(`Stop ${px(s.stop)}${rel(s.stop)}`);
-      if (isNum(s.target)) bits.push(`Target ${px(s.target)}${rel(s.target)}`);
-      if (isNum(s.risk_reward)) bits.push(`risk to reward 1 : ${s.risk_reward.toFixed(1)}`);
-      if (isNum(s.risk_usd)) bits.push(`risk ${money(s.risk_usd)}`);
-      rows.push(fact('shield', 'Risk', bits.join(' · ')));
-    }
+    if (!isNum(s.stop) && !isNum(s.target)) return '';
+    const rel = (p) => (isNum(base) && base ? ` (${signedPct(((p - base) / base) * 100)})` : '');
+    const bits = [];
+    if (isNum(s.stop)) bits.push(`Stop ${px(s.stop)}${rel(s.stop)}`);
+    if (isNum(s.target)) bits.push(`Target ${px(s.target)}${rel(s.target)}`);
+    if (isNum(s.risk_reward)) bits.push(`risk to reward 1 : ${s.risk_reward.toFixed(1)}`);
+    if (isNum(s.risk_usd)) bits.push(`risk ${money(s.risk_usd)}`);
+    return fact('shield', 'Risk', bits.join(' · '));
+  }
+  function tradeRow(s) {
     const tr = tradeOf(s);
-    if (tr) {
-      let line;
-      if (tr.open || !tr.exit) line = `Open · ${arrowChar(tr.pnl)} ${signedMoney(tr.pnl)}${isNum(tr.pnl_pct) ? ` (${signedPct(tr.pnl_pct)})` : ''}`;
-      else {
-        const isExit = tr.exit.signal_id === s.id;
-        const lead = isExit ? `Bought ${etTime(tr.entry.time)} at ${px(tr.entry.price)}, sold at ${px(tr.exit.price)}` : `Closed ${etTime(tr.exit.time)} at ${px(tr.exit.price)}`;
-        line = `${lead}${tr.exit.reason ? ` ${EXIT_HOW[tr.exit.reason] || `by ${tr.exit.reason}`}` : ''} · ${arrowChar(tr.pnl)} ${signedMoney(tr.pnl)}${isNum(tr.pnl_pct) ? ` (${signedPct(tr.pnl_pct)})` : ''}`;
-      }
-      rows.push(fact('portfolio', 'Trade', line));
+    if (!tr) return '';
+    let line;
+    if (tr.open || !tr.exit) line = `Open · ${arrowChar(tr.pnl)} ${signedMoney(tr.pnl)}${isNum(tr.pnl_pct) ? ` (${signedPct(tr.pnl_pct)})` : ''}`;
+    else {
+      const isExit = tr.exit.signal_id === s.id;
+      const lead = isExit ? `Bought ${etTime(tr.entry.time)} at ${px(tr.entry.price)}, sold at ${px(tr.exit.price)}` : `Closed ${etTime(tr.exit.time)} at ${px(tr.exit.price)}`;
+      line = `${lead}${tr.exit.reason ? ` ${EXIT_HOW[tr.exit.reason] || `by ${tr.exit.reason}`}` : ''} · ${arrowChar(tr.pnl)} ${signedMoney(tr.pnl)}${isNum(tr.pnl_pct) ? ` (${signedPct(tr.pnl_pct)})` : ''}`;
     }
+    return fact('portfolio', 'Trade', line);
+  }
+  function confBar(s) {
+    if (!isNum(s.confidence)) return '';
+    const min = num(S.minConf);
+    return `<div><div class="sd-conf">Confidence ${pct0(s.confidence)}${min !== null ? ` · your rule needs ${pct0(min)}` : ''}</div>`
+      + `<div class="sd-bar" role="img" aria-label="Confidence ${pct0(s.confidence)}${min !== null ? `, your rule needs ${pct0(min)}` : ''}"><i data-w="${Math.round(clamp01(s.confidence) * 100)}"></i>${min !== null ? `<u data-l="${Math.round(clamp01(min) * 100)}"></u>` : ''}</div></div>`;
+  }
+  const rawReply = (raw, plain) => (raw && String(raw).trim() !== String(plain).trim()
+    ? `<details class="raw-reply"><summary>What the broker said</summary><pre>${esc(raw)}</pre></details>` : '');
+  const commonActs = (s, { ticketOk = true } = {}) => `<div class="mc-acts"><button type="button" class="btn btn-quiet" data-act="activity" data-id="${esc(s.id)}">Show in activity</button>`
+    + `${!isViewer() && ticketOk ? `<button type="button" class="btn" data-act="ticket" data-side="${s.side === 'sell' ? 'sell' : 'buy'}" data-qty="${isNum(s.qty) && s.qty > 0 ? s.qty : ''}">${sideWord(s)} on the ticket</button>` : ''}</div>`;
+  const backBtn = (item) => (item.count > 1 ? `<button type="button" class="btn btn-quiet btn-sm mc-back" data-act="back">${UI.icon('chevL')}Back to all ${item.count}</button>` : '');
+
+  /** One signal that placed no order (or any signal picked from a group). */
+  function signalView(item, s) {
+    const [pc, pt] = statusPill(s);
+    const parts = [backBtn(item)];
+    if (s.status === 'skipped' && s.skip_reason) {
+      const link = RULES.has(s.skip_rule) ? ` <a href="/settings#rules" data-rule="${esc(s.skip_rule)}">Change this rule</a>` : '';
+      parts.push(`<p class="mc-say">Not ordered: ${esc(UI.brokerReason(s.skip_reason))}.${link}</p>`);
+    } else if (s.status === 'failed') {
+      const plain = UI.brokerReason(s.skip_reason) || 'the broker rejected the order';
+      parts.push(`<p class="mc-say">The broker refused it: ${esc(plain)}.</p>${rawReply(s.skip_reason, plain)}`);
+    } else if (s.status === 'signal_only' && s.mode === 'signals') {
+      parts.push('<p class="mc-say">Signals only: the agent is set to suggest, not to order. <a href="/settings#rules">Trading rules</a></p>');
+    }
+    parts.push(confBar(s));
+    const rows = [...reasonRows(s), riskRow(s), tradeRow(s)].filter(Boolean);
     if (rows.length) parts.push(`<ul class="tp-inputs">${rows.join('')}</ul>`);
-    parts.push(`<div class="sd-acts"><button type="button" class="btn" data-act="activity">Show in activity</button>${isViewer() ? '' : `<button type="button" class="btn" data-act="ticket">${s.side === 'sell' ? 'Sell' : 'Buy'} on the ticket</button>`}</div>`);
-    box.innerHTML = parts.join('');
+    parts.push(commonActs(s));
+    const fill = s.placed && isNum(s.fill_price) ? ` · filled at ${px(s.fill_price)}` : '';
+    return {
+      title: headline(s),
+      sub: `${etTime(s.time)} ET${fill}${s.mode ? ` · ${MODE_WORDS[s.mode] || s.mode}` : ''}`,
+      pill: [pc, pt],
+      html: parts.join(''),
+    };
+  }
+
+  /** A run of signals on one side: how many, the strongest, and why none was ordered. */
+  function runView(item) {
+    const m = item.members;
+    const side = item.side === 'sell' ? 'sell' : 'buy';
+    const conf = (s) => (isNum(s.confidence) ? s.confidence : -1);
+    const strongest = m.reduce((a, s) => (conf(s) > conf(a) ? s : a), m[0]);
+    const min = num(S.minConf);
+    const reasons = new Map();
+    for (const s of m) {
+      const r = s.skip_reason ? UI.brokerReason(s.skip_reason) : s.status === 'signal_only' ? 'signals only: the agent suggests, it does not order' : '';
+      if (r) reasons.set(r, (reasons.get(r) || 0) + 1);
+    }
+    const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
+    const who = [...new Set(m.map(agentWord))].join(', ');
+    const picks = m.slice().sort((a, b) => conf(b) - conf(a) || (b.time || 0) - (a.time || 0)).slice(0, 6);
+    const html = kv([
+      isNum(strongest.confidence) ? ['Strongest signal', `${pct0(strongest.confidence)} at ${esc(etTime(strongest.time))}`] : null,
+      min !== null ? ['Your rule needs', `${pct0(min)} or more`] : null,
+    ])
+      + (top ? `<p class="mc-say">Most often not ordered because ${esc(top[0])}${top[1] < m.length ? ` (${top[1]} of ${m.length})` : ''}.</p>` : '<p class="mc-say">None of these placed an order.</p>')
+      + `<div class="mc-picks" role="group" aria-label="The strongest ${picks.length} of these signals"><p class="mc-picks-h">${picks.length < m.length ? `The strongest ${picks.length}` : 'Each signal'}</p>`
+      + picks.map((s) => `<button type="button" class="mc-pick" data-act="pick" data-id="${esc(s.id)}"><span class="mc-pick-main">${esc(sideWord(s))} ${isNum(s.confidence) ? pct0(s.confidence) : ''} · ${esc(etTime(s.time))} ET</span><span class="mc-pick-sub">${esc(agentWord(s))}</span>${UI.icon('chevR')}</button>`).join('')
+      + '</div>'
+      + `<div class="mc-acts"><a class="btn btn-quiet" href="/agents">See every check</a><button type="button" class="btn btn-quiet" data-act="activity" data-id="${esc(strongest.id)}">Show in activity</button></div>`;
+    return {
+      title: `${m.length} ${side} signals`,
+      sub: `${who} · ${etSpan(item.t0, item.t1)} ET`,
+      pill: ['', 'Not ordered'],
+      html,
+    };
+  }
+
+  /** One placed order: what it did, where it stands now, its stop and target, and its lot. */
+  function placedView(item, s) {
+    const side = s.side === 'sell' ? 'sell' : 'buy';
+    const done = s.status === 'filled' || s.status === 'partially_filled' || (s.placed && !s.status);
+    const qty = isNum(s.qty) && s.qty > 0 ? ` ${s.qty}` : '';
+    const verb = done ? (side === 'buy' ? 'Bought' : 'Sold') : sideWord(s);
+    const fill = isNum(s.fill_price) ? s.fill_price : s.price;
+    const now = curPrice();
+    const tr = tradeOf(s);
+    const p = posOf();
+    const lots = p && Array.isArray(p.lots) ? p.lots.slice().sort((a, b) => String(a.opened_at || '').localeCompare(String(b.opened_at || ''))) : [];
+    const k = s.order_id ? lots.findIndex((l) => l.order_id === s.order_id) : -1;
+    const lot = k >= 0 ? lots[k] : null;
+    const stop = isNum(s.stop) ? s.stop : lot ? num(lot.stop) : null;
+    const target = isNum(s.target) ? s.target : lot ? num(lot.take_profit) : null;
+    let nowCell = null;
+    if (now !== null) {
+      const open = side === 'buy' && done && isNum(fill) && (!tr || tr.open);
+      const q = isNum(s.qty) ? s.qty : 0;
+      nowCell = ['Now', `${px(now)}${open && q ? ` ${UI.delta((now - fill) * q, signedMoney((now - fill) * q))}` : ''}`];
+    }
+    const rows = [...reasonRows(s), tradeRow(s)].filter(Boolean);
+    const html = backBtn(item)
+      + kv([nowCell, stop !== null ? ['Stop', px(stop)] : null, target !== null ? ['Target', px(target)] : null])
+      + (lot ? `<p class="mc-say">Lot ${k + 1} of ${lots.length} in your ${esc(S.symbol)} position.</p>` : '')
+      + (s.status === 'working' ? '<p class="mc-say">The order is at the broker, waiting to fill.</p>' : '')
+      + (s.status === 'canceled' ? '<p class="mc-say">The order was canceled before it filled.</p>' : '')
+      + (s.agent === 'simulation' ? '<p class="mc-say">Simulation: not a real trade.</p>' : '')
+      + (rows.length ? `<details class="mc-more"><summary>Why it ${side === 'buy' ? 'bought' : 'sold'}</summary>${confBar(s)}<ul class="tp-inputs">${rows.join('')}</ul></details>` : '')
+      + commonActs(s);
+    const [pc, pt] = statusPill(s);
+    return {
+      title: `${verb}${qty} ${S.symbol}`,
+      sub: `${agentWord(s)} · ${etTime(s.time)} ET${isNum(fill) ? ` · at ${px(fill)}` : ''}${isNum(s.confidence) ? ` · ${pct0(s.confidence)} confidence` : ''}`,
+      pill: [pc, pt],
+      html,
+    };
+  }
+  /** Several placed orders under one marker: pick one. */
+  function placedListView(item) {
+    const m = item.members;
+    const side = item.side === 'sell' ? 'sell' : 'buy';
+    const html = `<div class="mc-picks" role="group" aria-label="${m.length} orders"><p class="mc-picks-h">Choose an order</p>`
+      + m.slice().reverse().slice(0, 12).map((s) => `<button type="button" class="mc-pick" data-act="pick" data-id="${esc(s.id)}"><span class="mc-pick-main">${esc(sideWord(s))}${isNum(s.qty) ? ` ${s.qty}` : ''} at ${px(isNum(s.fill_price) ? s.fill_price : s.price)} · ${esc(etTime(s.time))} ET</span><span class="mc-pick-sub">${esc(agentWord(s))} · ${esc(statusPill(s)[1])}</span>${UI.icon('chevR')}</button>`).join('')
+      + '</div>' + commonActs(m[m.length - 1]);
+    return { title: `${m.length} ${side} orders`, sub: `${[...new Set(m.map(agentWord))].join(', ')} · ${etSpan(item.t0, item.t1)} ET`, pill: ['pill-ok', 'Placed'], html };
+  }
+
+  /** A failed order (and its retries): the reason in plain words, and the fix when there is one. */
+  function failedView(item) {
+    const m = item.members;
+    const s = m[m.length - 1];
+    const side = s.side === 'sell' ? 'sell' : 'buy';
+    const raw = String(s.skip_reason || '');
+    const plain = UI.brokerReason(raw) || 'the broker rejected the order';
+    const held = side === 'sell' && (HELD_RAW_RE.test(raw) || HELD_PLAIN_RE.test(plain));
+    const who = s.agent === 'desk' ? 'You' : agentWord(s);
+    const parts = [`<p class="mc-say">The broker refused this ${side}. <b>${esc(cap(plain))}</b>.</p>`];
+    let fixable = false;
+    if (held) {
+      const p = posOf();
+      const posQty = p ? Math.abs(num(p.qty) || 0) : 0;
+      const want = isNum(s.qty) && s.qty > 0 ? s.qty : posQty;
+      const n = Math.min(want, posQty);
+      if (isViewer()) parts.push('<p class="mc-note">View only: your role cannot sell.</p>');
+      else if (S.posState === 'loading' && !S.positions) parts.push('<p class="mc-note" role="status"><span class="skeleton"></span><span class="sr-only">Checking your position…</span></p>');
+      else if (!p || !posQty) parts.push(`<p class="mc-note">You no longer hold ${esc(S.symbol)}, so there is nothing left to sell.</p>`);
+      else {
+        fixable = true;
+        parts.push(`<div class="mc-fix"><button type="button" class="btn btn-go btn-block" data-act="sellfix" data-qty="${n}">Cancel the exits and sell ${esc(String(n))}</button>`
+          + '<a class="btn btn-quiet btn-block" href="/portfolio">See the exit orders</a></div>');
+      }
+    }
+    if (S.card && S.card.err) parts.push(`<div class="notice notice-bad mc-err" role="alert">${esc(S.card.err)}</div>`);
+    parts.push(rawReply(raw, plain));
+    if (m.length > 1) parts.push(`<p class="mc-tries">Tried ${m.length} times: ${m.map((x) => esc(etTime(x.time))).join(', ')} ET.</p>`);
+    parts.push(commonActs(s, { ticketOk: !fixable }));
+    return {
+      title: `${who} · ${sideWord(s)}${isNum(s.qty) && s.qty > 0 ? ` ${s.qty}` : ''} ${S.symbol}`,
+      sub: `${etTime(s.time)} ET${s.mode ? ` · ${MODE_PLACE[s.mode] || s.mode}` : ''}${m.length > 1 ? ` · tried ${m.length} times` : ''}`,
+      pill: ['pill-bad', 'Failed'],
+      html: parts.join(''),
+    };
+  }
+
+  function viewOf(c) {
+    const item = c.item;
+    const focus = c.focusId ? item.members.find((s) => s.id === c.focusId) : null;
+    if (item.kind === 'failed') return failedView(item);
+    if (focus) return kindOf(focus) === 'placed' ? placedView(item, focus) : signalView(item, focus);
+    if (item.count === 1) return item.kind === 'placed' ? placedView(item, item.members[0]) : signalView(item, item.members[0]);
+    return item.kind === 'placed' ? placedListView(item) : runView(item);
+  }
+  function cardNode(c, v) {
+    const box = document.createElement('div');
+    box.className = 'mc-in';
+    const pill = `<span class="pill ${v.pill[0]} mc-pill">${esc(v.pill[1])}</span>`;
+    box.innerHTML = (c.mode === 'drop'
+      ? `<div class="mc-h"><div class="mc-h-main"><h2 class="mc-title" id="tp-card-h" tabindex="-1">${esc(v.title)}</h2><p class="mc-sub">${esc(v.sub)}</p></div>${pill}`
+        + `<button type="button" class="mc-close" data-act="close" aria-label="Close details">${UI.icon('x')}</button></div>`
+      : `<div class="mc-h mc-h-sheet"><p class="mc-sub">${esc(v.sub)}</p>${pill}</div>`)
+      + `<div class="mc-body">${v.html}</div>`;
     box.querySelectorAll('[data-w]').forEach((n) => { n.style.width = `${n.dataset.w}%`; });
     box.querySelectorAll('[data-l]').forEach((n) => { n.style.insetInlineStart = `${n.dataset.l}%`; });
-    box.querySelectorAll('[data-tag]').forEach((n) => {
-      const m = (sig.group || []).find((x) => x.id === n.dataset.tag);
-      if (m) n.replaceWith(UI.signalTag(m));
-    });
-    box.addEventListener('click', (e) => {
-      const pick = e.target.closest('[data-pick]');
-      if (pick) {
-        const m = (sig.group || []).find((x) => x.id === pick.dataset.pick);
-        if (m) { overlay.select(m.id); openDetail({ ...m, group: sig.group }); }
-        return;
-      }
-      const act = e.target.closest('[data-act]');
-      if (!act) return;
-      if (act.dataset.act === 'close') { closeDetail(); overlay.focus(); }
-      if (act.dataset.act === 'activity') showInActivity(s.id);
-      if (act.dataset.act === 'ticket') openTicket(s.side, isNum(s.qty) && s.qty > 0 ? s.qty : undefined);
-    });
+    box.addEventListener('click', onCardClick);
     return box;
   }
-  function openDetail(sig) {
-    S.selected = sig;
-    if (wide()) {
-      if (S.sheet) { const sh = S.sheet; S.sheet = null; sh.close(); }
-      const card = $('tp-detail');
-      card.replaceChildren(detailNode(sig));
+  function openCard(item, { via = 'key', focusId = null, force = null } = {}) {
+    if (!item) { closeCard(false); return; }
+    if (optsOpen()) openOptions(false, { focus: false });
+    const mode = force || (roomy() ? 'drop' : 'sheet');
+    if (S.card && S.card.mode !== mode) closeCard(false);
+    S.card = { id: focusId || item.rep.id, item, focusId, mode, busy: false, err: '' };
+    renderCard({ focus: via === 'key' ? 'head' : null });
+  }
+  function renderCard({ focus = null, keep = null } = {}) {
+    const c = S.card;
+    if (!c) return;
+    const v = viewOf(c);
+    const node = cardNode(c, v);
+    if (c.mode === 'drop') {
+      const card = $('tp-card');
+      card.replaceChildren(node);
       card.hidden = false;
+      card.setAttribute('aria-label', v.title);
+      placeCard(overlay ? overlay.anchorOf(c.id) : null);
+      if (keep) (card.querySelector(keep) || card.querySelector('.mc-title'))?.focus({ preventScroll: true });
+      else if (focus === 'head') card.querySelector('.mc-title')?.focus({ preventScroll: true });
       return;
     }
-    if (S.sheet) { const sh = S.sheet; S.sheet = null; sh.close(); }
+    if (S.sheet) {
+      S.sheet.body.replaceChildren(node);
+      const t = S.sheet.el.querySelector('.sheet-title');
+      if (t) t.textContent = v.title;
+      if (keep) S.sheet.body.querySelector(keep)?.focus({ preventScroll: true });
+      return;
+    }
     S.sheet = UI.sheet({
-      title: headline(sig),
-      body: detailNode(sig, { inSheet: true }),
+      title: v.title,
+      body: node,
       onClose: () => {
         if (!S.sheet) return;
         S.sheet = null;
-        S.selected = null;
+        S.card = null;
         if (overlay && overlay.selected) overlay.select(null);
       },
     });
   }
-  function closeDetail(clearOverlay = true) {
-    S.selected = null;
-    $('tp-detail').hidden = true;
-    $('tp-detail').replaceChildren();
+  /** Hang the card below the lanes, centred on its marker, inside the chart's width. */
+  function placeCard(anchor) {
+    const c = S.card;
+    const card = $('tp-card');
+    if (!c || c.mode !== 'drop' || card.hidden) return;
+    if (!anchor) { card.classList.add('is-away'); return; }
+    card.classList.remove('is-away');
+    const chart = $('tp-chart');
+    const W = $('tp-chartwrap').clientWidth;
+    const w = card.offsetWidth || 360;
+    const x = anchor.x + chart.offsetLeft;
+    const left = Math.max(0, Math.min(W - w, x - w / 2));
+    card.style.setProperty('--mc-left', `${Math.round(left)}px`);
+    card.style.setProperty('--mc-top', `${Math.round(anchor.y + chart.offsetTop + 10)}px`);
+    card.style.setProperty('--mc-caret', `${Math.round(Math.max(18, Math.min(w - 18, x - left)))}px`);
+  }
+  function closeCard(clear = true, refocus = false) {
+    const had = S.card;
+    S.card = null;
+    const card = $('tp-card');
+    card.hidden = true;
+    card.replaceChildren();
     if (S.sheet) { const sh = S.sheet; S.sheet = null; sh.close(); }
-    if (clearOverlay && overlay && overlay.selected) overlay.select(null);
+    if (clear && overlay && overlay.selected) overlay.select(null);
+    if (refocus && had && overlay) overlay.focus(had.id);
   }
-  // New data for the selected marker (an order filled, a trade closed): redraw the card in place.
-  function refreshDetail() {
-    if (!S.selected || !wide() || $('tp-detail').hidden) return;
-    const fresh = S.data.signals.find((s) => s.id === S.selected.id);
-    if (!fresh) { closeDetail(); return; }
-    const group = S.selected.group ? S.selected.group.map((m) => S.data.signals.find((s) => s.id === m.id) || m) : undefined;
-    S.selected = group ? { ...fresh, group } : fresh;
-    const had = $('tp-detail').contains(document.activeElement) ? document.activeElement.dataset.act || '' : null;
-    $('tp-detail').replaceChildren(detailNode(S.selected));
-    if (had !== null) ($('tp-detail').querySelector(had ? `[data-act="${had}"]` : 'button') || $('tp-detail')).focus({ preventScroll: true });
+  // New data for the open card (an order filled, a position changed): redraw it in place.
+  function refreshCard() {
+    const c = S.card;
+    if (!c || c.busy || !overlay) return;
+    if (c.item.key.startsWith('x:')) return; // a hidden signal in a sheet: nothing on the chart to follow
+    const fresh = overlay.itemOf(c.id);
+    if (!fresh) { closeCard(true); return; }
+    c.item = fresh;
+    if (c.focusId && !fresh.members.some((s) => s.id === c.focusId)) c.focusId = null;
+    const root = c.mode === 'drop' ? $('tp-card') : (S.sheet && S.sheet.body);
+    const a = root && root.contains(document.activeElement) ? document.activeElement : null;
+    const keep = a ? (a.dataset.act ? `[data-act="${CSS.escape(a.dataset.act)}"]${a.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : ''}` : a.classList.contains('mc-title') ? '.mc-title' : null) : null;
+    renderCard({ keep });
   }
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !S.selected || !wide() || document.querySelector('.sheet') || switcherOpen()) return;
-    closeDetail();
-    overlay.focus();
+  function onCardClick(e) {
+    const a = e.target.closest('[data-act]');
+    if (!a || !S.card) return;
+    const c = S.card;
+    switch (a.dataset.act) {
+      case 'close': closeCard(true, true); break;
+      case 'back': c.focusId = null; c.id = c.item.rep.id; renderCard({ keep: '.mc-title' }); break;
+      case 'pick': c.focusId = a.dataset.id; c.id = a.dataset.id; renderCard({ keep: c.mode === 'drop' ? '.mc-title' : '[data-act="back"]' }); break;
+      case 'activity': { const id = a.dataset.id; closeCard(true); showInActivity(id); break; }
+      case 'ticket': { const side = a.dataset.side; const qty = Number(a.dataset.qty) || undefined; closeCard(true); openTicket(side, qty); break; }
+      case 'sellfix': sellFix(a, Number(a.dataset.qty)); break;
+      default: break;
+    }
+  }
+  $('tp-card').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.card) { e.preventDefault(); e.stopPropagation(); closeCard(true, true); }
   });
-  window.matchMedia('(min-width: 1024px)').addEventListener('change', () => { if (S.selected) openDetail(S.selected); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !S.card || S.card.mode !== 'drop' || S.card.busy || document.querySelector('.sheet') || switcherOpen() || optsOpen()) return;
+    closeCard(true, true);
+  });
+  // A press anywhere else closes the card (a marker opens its own; the chart clears it itself).
+  document.addEventListener('pointerdown', (e) => {
+    const c = S.card;
+    if (!c || c.mode !== 'drop' || c.busy) return;
+    const t = e.target;
+    if (!(t instanceof Element) || $('tp-card').contains(t) || t.closest('.cs-hit, .sheet, .sheet-scrim, .toasts')) return;
+    closeCard(true);
+  });
+  window.matchMedia('(min-width: 768px)').addEventListener('change', () => {
+    if (!S.card) return;
+    const { item, focusId } = S.card;
+    closeCard(false);
+    openCard(item, { via: 'pointer', focusId });
+  });
+
+  /**
+   * The fix for a sell the broker refused because the stop and target orders held the shares: the
+   * server cancels those exits, sells, and puts them back if the sell is refused (v2 sell endpoint).
+   */
+  async function sellFix(btn, n) {
+    const c = S.card;
+    const sym = S.symbol;
+    if (!c || !(n > 0) || isViewer() || c.busy) return;
+    c.busy = true; // the card stays as it is while you decide
+    const ok = await UI.confirm({
+      title: `Sell ${n} ${sym} now?`,
+      text: `This cancels your open stop and target orders on ${sym}, then sells ${shares(n)} at the market price. If the broker refuses the sell, your stop and target orders are put back.`,
+      ok: `Cancel the exits and sell ${n}`,
+      cancel: 'Keep them',
+    });
+    if (!ok || S.card !== c || !document.contains(btn)) { c.busy = false; return; }
+    c.err = '';
+    btn.classList.add('is-loading');
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+    try {
+      const r = await API.sellPosition(sym, n);
+      const sold = num(r && r.qty) || n;
+      UI.toast((r && r.message) || `Sold ${shares(sold)} of ${sym}; its stop and target orders were cancelled first.`, {
+        kind: 'ok', action: { label: 'View position', onClick: () => { location.href = '/portfolio'; } },
+      });
+      c.busy = false;
+      if (S.card === c) closeCard(true);
+      reloadSoon(800);
+      loadPositions(true);
+    } catch (err) {
+      const body = (err && err.body) || {};
+      const reason = UI.brokerReason(body.detail || (err && err.message) || '') || 'the broker refused it';
+      const len = (v) => (Array.isArray(v) ? v.length : v ? 1 : 0);
+      const exits = len(body.restore_failed)
+        ? `${len(body.restore_failed) === 1 ? 'One exit order' : `${len(body.restore_failed)} exit orders`} could not be put back. Check your stop and target in Portfolio now.`
+        : len(body.restored) ? 'Your stop and target orders were put back.'
+          : len(body.cancelled) ? 'Check Portfolio to see whether your stop and target orders are in place.'
+            : 'Nothing was cancelled; your stop and target orders are as they were.';
+      const msg = `The sell did not go through: ${reason}. ${exits}`;
+      UI.toast(msg, { kind: 'bad', action: { label: 'Open Portfolio', onClick: () => { location.href = '/portfolio'; } } });
+      c.busy = false;
+      c.err = msg;
+      if (S.card === c) renderCard({ keep: '[data-act="sellfix"]' });
+      loadPositions(true);
+      reloadSoon(1200);
+    }
+  }
 
   /* ── activity: this symbol's orders and signals, newest first. The text twin of the markers. ── */
   const isOrder = (s) => !!s.placed || ['filled', 'partially_filled', 'working', 'canceled', 'failed'].includes(s.status);
@@ -762,7 +1255,7 @@
       case 'working': return [`${who} · ${side}${qty} is waiting to fill`, ''];
       case 'canceled': return [`${who} · ${side}${qty} was canceled`, ''];
       case 'failed': return [`${who} · ${side}${qty} failed`, cap(UI.brokerReason(s.skip_reason)) || 'The broker rejected the order'];
-      case 'skipped': return [`${who} · ${side} signal${conf}`, s.skip_reason ? `Not placed: ${UI.brokerReason(s.skip_reason)}` : 'Not placed'];
+      case 'skipped': return [`${who} · ${side} signal${conf}`, s.skip_reason ? `Not ordered: ${UI.brokerReason(s.skip_reason)}` : 'Not ordered'];
       case 'signal_only': return [`${who} · ${side} signal${conf}`, 'Signal only: nothing was ordered'];
       default: return [s.placed ? `${who} ${side === 'sell' ? 'sold' : 'bought'}${qty}${at}` : `${who} · ${side} signal${conf}`, ''];
     }
@@ -792,12 +1285,12 @@
     if (loading && S.loadedKey !== S.symbol) { panel.innerHTML = '<p class="tp-loading" role="status"><span class="skeleton"></span><span class="skeleton"></span><span class="sr-only">Loading activity…</span></p>'; return; }
     const all = S.data.signals.slice().sort((a, b) => (b.time || 0) - (a.time || 0));
     if (!all.length) {
-      panel.innerHTML = UI.empty({ icon: 'clock', title: `Nothing on ${S.symbol} in this stretch of the chart`, body: 'Your orders and the agents’ buy and sell signals show here and as markers on the chart.' });
+      panel.innerHTML = UI.empty({ icon: 'clock', title: `Nothing on ${S.symbol} in this stretch of the chart`, body: 'Your orders and the agents’ buy and sell signals show here and in the lanes under the chart.' });
       return;
     }
     const orders = all.filter(isOrder);
     const quiet = all.filter((s) => !isOrder(s));
-    // A few signals are worth listing; a flood of "not placed" is one line until you ask for it.
+    // A few signals are worth listing; a flood of "not ordered" is one line until you ask for it.
     const showQuiet = S.actAll || quiet.length <= 3;
     const list = (showQuiet ? all : orders).slice(0, 150);
     const focusId = panel.contains(document.activeElement) ? document.activeElement.dataset.id || document.activeElement.dataset.act : null;
@@ -814,7 +1307,7 @@
       const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
       const note = document.createElement('div');
       note.className = 'tp-aquiet';
-      note.innerHTML = `${UI.icon('eye', 'icon-md')}<p>${quiet.length} signals were not placed${today ? ` (${today} today)` : ''}. Nothing to act on.${top ? ` Most often: ${esc(top[0])}.` : ''}</p>`
+      note.innerHTML = `${UI.icon('eye', 'icon-md')}<p>${quiet.length} signals were not ordered${today ? ` (${today} today)` : ''}. Nothing to act on.${top ? ` Most often: ${esc(top[0])}.` : ''}</p>`
         + `<button type="button" class="btn btn-sm btn-quiet" data-act="quiet" aria-expanded="${S.actAll}">${S.actAll ? 'Hide them' : 'Show them'}</button>`;
       nodes.push(note);
     }
@@ -827,14 +1320,9 @@
   $('tp-activity').addEventListener('click', (e) => {
     if (e.target.closest('[data-act=quiet]')) { S.actAll = !S.actAll; renderActivity(); return; }
     const b = e.target.closest('.tp-arow');
-    if (!b) return;
-    const s = S.data.signals.find((x) => x.id === b.dataset.id);
-    if (!s) return;
-    overlay.select(s.id);
-    openDetail(s);
+    if (b) showSignal(b.dataset.id, { via: 'key' });
   });
   function showInActivity(id) {
-    if (S.sheet) { const sh = S.sheet; S.sheet = null; sh.close(); }
     const find = () => $('tp-activity').querySelector(`.tp-arow[data-id="${CSS.escape(id)}"]`);
     if (!find() && !S.actAll) { S.actAll = true; renderActivity(); }
     const row = find();
@@ -866,13 +1354,14 @@
     const viewer = isViewer();
     const d = S.decisions[S.symbol];
     const off = viewer || S.analyzing || !S.symbol ? ' disabled' : '';
-    const acts = (label, go) => `<div class="tp-acts"><button type="button" class="btn${go ? ' btn-go' : ''}" data-an="analyze"${off}>${UI.icon('refresh')}${label}</button>`
-      + '<a class="btn tp-outline" href="/settings#rules">Edit rules</a></div>';
+    const busy = S.analyzing ? ' is-loading' : '';
+    const acts = (label) => `<div class="tp-acts"><button type="button" class="btn${busy}" data-an="analyze"${off}${S.analyzing ? ' aria-busy="true"' : ''}>${UI.icon('refresh')}${label}</button>`
+      + '<a class="btn btn-quiet" href="/settings#rules">Edit rules</a></div>';
     const hadFocus = panel.contains(document.activeElement) && document.activeElement.dataset.an;
     const refocus = () => { if (hadFocus) panel.querySelector('[data-an]')?.focus({ preventScroll: true }); };
     if (S.analyzing) {
       meta.textContent = '';
-      panel.innerHTML = `<div class="tp-sig"><p class="tp-loading" role="status"><span class="skeleton"></span><span class="skeleton"></span><span>Analyzing ${esc(S.symbol)}: technical, news sentiment and dividend…</span></p>${acts('Analyzing…', false)}</div>`;
+      panel.innerHTML = `<div class="tp-sig"><p class="tp-loading" role="status"><span class="skeleton"></span><span class="skeleton"></span><span>Analyzing ${esc(S.symbol)}: technical, news sentiment and dividend…</span></p>${acts('Analyzing…')}</div>`;
       sum.innerHTML = `<div class="tp-sum-main"><p class="tp-sum-text" role="status">Analyzing ${esc(S.symbol)}…</p></div>`;
       refocus();
       return;
@@ -880,7 +1369,7 @@
     if (!d) {
       meta.textContent = '';
       panel.innerHTML = `<div class="tp-sig">${UI.empty({ icon: 'chart', title: S.symbol ? `No analysis of ${S.symbol} yet` : 'No symbol yet', body: 'Analyze reads the technical, news sentiment and dividend inputs, then gives a call with a size, a stop and a target.' })}`
-        + `${viewer ? '<p class="notice">View only: your role cannot run an analysis.</p>' : ''}${acts('Analyze', true)}</div>`;
+        + `${viewer ? '<p class="notice">View only: your role cannot run an analysis.</p>' : ''}${acts('Analyze')}</div>`;
       sum.innerHTML = `<div class="tp-sum-main"><div class="tp-sum-call"><b>No signal yet</b></div><p class="tp-sum-text">Nothing has analyzed ${esc(S.symbol || 'this symbol')} yet.</p></div><a class="btn btn-sm" href="#tp-signal-card" data-why>Analyze</a>`;
       refocus();
       return;
@@ -897,8 +1386,8 @@
     const callCls = a.side === 'buy' ? ' up' : a.side === 'sell' ? ' down' : '';
     panel.innerHTML = `<div class="tp-sig"><div class="tp-call"><span class="tp-call-word${callCls}">${esc(a.title)}</span><span class="pill ${a.pill[0]}">${a.pill[1]}</span></div>`
       + `<p class="tp-why">${Theme.rich(a.sentence)}</p>${leanHtml(a)}${grid}`
-      + `<ul class="tp-inputs">${a.inputs.map((i) => inputRow(i.name, i.label, i.icon, i.r)).join('')}</ul>${acts('Analyze again', false)}`
-      + `${a.side !== 'hold' && !viewer ? `<button type="button" class="btn btn-block tp-outline" data-ticket="${a.side}" data-qty="${num(d.quantity) || ''}">Put this on the ticket</button>` : ''}</div>`;
+      + `<ul class="tp-inputs">${a.inputs.map((i) => inputRow(i.name, i.label, i.icon, i.r)).join('')}</ul>${acts('Analyze again')}`
+      + `${a.side !== 'hold' && !viewer ? `<button type="button" class="btn btn-block" data-ticket="${a.side}" data-qty="${num(d.quantity) || ''}">Put this on the ticket</button>` : ''}</div>`;
     placeKnobs(panel);
     sum.innerHTML = `<div class="tp-sum-main"><div class="tp-sum-call"><b class="${callCls.trim()}">${esc(a.title)}</b><span class="pill ${a.pill[0]}">${a.pill[1]}</span></div><p class="tp-sum-text">${esc(a.short)}</p></div>`
       + '<a class="btn btn-sm" href="#tp-signal-card" data-why>Why</a>';
@@ -969,6 +1458,8 @@
     const sym = S.symbol;
     const btn = $('tp-judge');
     btn.disabled = isViewer() || S.judging || !sym;
+    btn.classList.toggle('is-loading', S.judging);
+    if (S.judging) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
     $('tp-judge-label').textContent = S.judging ? 'Judging the headlines…' : 'Judge news now';
     const j = S.judged[sym];
     $('tp-judged').innerHTML = S.judging ? `<p class="tp-loading" role="status"><span class="skeleton"></span><span>Asking your AI model about recent ${esc(sym)} headlines…</span></p>` : j ? judgedHtml(j) : '';
@@ -1015,7 +1506,7 @@
   /* ── ticket: on the page beside the chart; a sheet on a phone ── */
   function openTicket(side, qty, route) {
     if (isViewer() || !S.symbol) return;
-    if (S.sheet) { const sh = S.sheet; S.sheet = null; sh.close(); }
+    if (S.sheet) { const sh = S.sheet; S.sheet = null; S.card = null; sh.close(); }
     const opts = { symbol: S.symbol, side };
     if (Number.isFinite(qty) && qty > 0) opts.qty = qty;
     if (route) opts.route = route; // 'alpaca' or a portfolio name
@@ -1026,7 +1517,7 @@
       return;
     }
     Promise.resolve(Ticket.open(opts))
-      .then((res) => { if (res) reloadSoon(1500); })
+      .then((res) => { if (res) { reloadSoon(1500); loadPositions(true, 1500); } })
       .catch((err) => UI.toast(`Ticket: ${err.message}`, { kind: 'bad' }));
   }
   $('tp-stick').addEventListener('click', (e) => { const b = e.target.closest('button[data-side]'); if (b) openTicket(b.dataset.side); });
@@ -1037,7 +1528,7 @@
     if (v === null || v === S.minConf) return;
     S.minConf = v;
     if (!S.analyzing) renderSignal();
-    refreshDetail();
+    refreshCard();
   }
   async function loadMinConfidence() {
     try {
@@ -1053,14 +1544,14 @@
     const syms = [...new Set([S.symbol, ...S.watch])].slice(0, 40);
     UI.socket.send({ type: 'watch', symbols: syms });
   }
-  const sessionOpen = () => {
+  function sessionOpen() {
     if (S.config && S.config.demo_mode) return true;
     if (typeof S.marketOpen === 'boolean') return S.marketOpen;
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
       .formatToParts(new Date(API.now())).reduce((o, p) => { o[p.type] = p.value; return o; }, {});
     const mins = Number(parts.hour) * 60 + Number(parts.minute);
     return !['Sat', 'Sun'].includes(parts.weekday) && mins >= 570 && mins < 960;
-  };
+  }
   function bindSocket() {
     UI.socket.on('socket', (d) => { if (d && d.state === 'open') sendWatch(); });
     UI.socket.on('hello', (d) => {
@@ -1080,7 +1571,13 @@
       if (!quotes || typeof quotes !== 'object') return;
       for (const [sym, q] of Object.entries(quotes)) {
         S.quotes[sym] = q;
-        if (sym === S.symbol) { renderQuote(); nameChart(); if (core) core.applyQuote(q, { sessionOpen: sessionOpen() }); }
+        if (sym === S.symbol) {
+          S.quoteAt = API.now();
+          if (core) core.applyQuote(q, { sessionOpen: sessionOpen() });
+          renderQuote();
+          nameChart();
+          if (!$('tp-pos').hidden) renderPos();
+        }
       }
       renderWatchQuotes();
     });
@@ -1091,8 +1588,9 @@
       if (sym === S.symbol && where === 'signal' && !S.analyzing) renderSignal();
       if (sym === S.symbol && where === 'news' && !S.judging) renderNews();
       if (sym === S.symbol && REFRESH_TYPES.has(ev.type)) reloadSoon();
+      if (POS_TYPES.has(ev.type)) loadPositions(true, 800);
     });
-    UI.socket.on('account', (a) => { if (a && a.clock && typeof a.clock.is_open === 'boolean') S.marketOpen = a.clock.is_open; });
+    UI.socket.on('account', (a) => { if (a && a.clock && typeof a.clock.is_open === 'boolean') { S.marketOpen = a.clock.is_open; paintFresh(); } });
     UI.socket.on('autopilot', (a) => {
       S.autopilot = a || null;
       setMinConf(a && a.limits ? num(a.limits.min_confidence) : null);

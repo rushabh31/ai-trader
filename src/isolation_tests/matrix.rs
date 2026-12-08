@@ -308,3 +308,68 @@ fn a_disabled_users_autopilot_stops_and_their_cookie_dies() {
         assert!(stopped, "disabling a user must stop their autopilot");
     });
 }
+
+#[test]
+fn sell_and_equity_reach_only_the_callers_broker() {
+    run_opts(Opts::default().env("DESK_DEMO_MODE", "false"), |w| async move {
+        let a = w.add("alice", Role::Trader);
+        let b = w.add("bob", Role::Trader);
+        let (sa, sb) = (held_symbol(a.user.id), held_symbol(b.user.id));
+        // Both brokers built; A's symbol carries a stop that holds 4 of its 10 shares.
+        let fa = w.fake(a.user.id);
+        let fb = w.fake(b.user.id);
+        fa.open.lock().push(json!({"id": "stop-a", "symbol": sa, "side": "sell", "type": "stop", "stop_price": "90",
+                                   "qty": "4", "filled_qty": "0", "status": "new", "time_in_force": "gtc"}));
+        *fa.history.lock() = Some(json!({"timestamp": [1, 2], "equity": [equity_of(a.user.id), equity_of(a.user.id) + 1.0],
+                                         "profit_loss": [0, 1], "profit_loss_pct": [0, 0.0001], "base_value": equity_of(a.user.id)}));
+        *fb.history.lock() = Some(json!({"timestamp": [1], "equity": [equity_of(b.user.id)], "profit_loss": [0], "profit_loss_pct": [0],
+                                         "base_value": equity_of(b.user.id)}));
+
+        // Positions say how many shares are free, per user.
+        let pa = w.get("/api/desk/positions", &a).await.json();
+        let row = pa["positions"].as_array().unwrap().iter().find(|p| p["symbol"] == sa.as_str()).cloned().expect("A's row");
+        assert_eq!((row["qty_available"].as_f64(), row["qty_held"].as_f64()), (Some(6.0), Some(4.0)), "{row}");
+
+        // Equity: each user's own history; twice each so a shared cache would show.
+        for _ in 0..2 {
+            let ea = w.get("/api/desk/equity", &a).await;
+            let eb = w.get("/api/desk/equity?period=1D", &b).await;
+            assert_eq!((ea.status, eb.status), (StatusCode::OK, StatusCode::OK));
+            assert_eq!(ea.json()["base_value"].as_f64(), Some(equity_of(a.user.id)), "{}", ea.text);
+            assert_eq!(eb.json()["base_value"].as_f64(), Some(equity_of(b.user.id)), "B saw A's curve: {}", eb.text);
+            assert_eq!(ea.json()["points"].as_array().unwrap().len(), 2);
+        }
+        assert_eq!(fa.history_calls.lock().len(), 1, "the 1D curve is cached for the user");
+
+        // B cannot sell A's position: B's broker has no such symbol, and A's is untouched.
+        let r = w.post(&format!("/api/desk/positions/{sa}/sell"), &b, json!({"qty": null})).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+        assert!(fa.orders.lock().is_empty() && fa.cancelled.lock().is_empty(), "B's sell reached A's broker");
+        assert!(fb.orders.lock().is_empty() && fb.cancelled.lock().is_empty());
+
+        // A sells 4: the stop is cancelled, the market sell goes to A's broker, and since the
+        // stop covered 4 of the 6 shares left, it comes back whole.
+        let r = w.post(&format!("/api/desk/positions/{sa}/sell"), &a, json!({"qty": 4})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        let body = r.json();
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["cancelled"], json!(["stop-a"]));
+        assert_eq!(body["qty"], 4.0);
+        let orders = fa.orders.lock().clone();
+        assert_eq!(orders[0]["type"], "market");
+        assert_eq!(orders[0]["symbol"], sa.as_str());
+        assert_eq!((orders[1]["type"].as_str(), orders[1]["qty"].as_str(), orders[1]["stop_price"].as_str()), (Some("stop"), Some("4"), Some("90")));
+        assert_eq!(body["restored"], json!(["order-2"]));
+        assert!(fb.orders.lock().is_empty(), "A's sell reached B's broker");
+        assert_eq!(kinds(&w, a.user.id, crate::desk::DESK_ORDER_EVENT), 1);
+        assert_eq!(kinds(&w, b.user.id, crate::desk::DESK_ORDER_EVENT), 0);
+        let audit = w.audit_rows(a.user.id);
+        let (_, detail) = audit.iter().rev().find(|(act, _)| act == "order_submitted").expect("sell audited");
+        assert!(detail.contains("stop-a") && detail.contains("sell_position") && detail.contains("order-2"), "{detail}");
+        assert!(!w.audit_rows(b.user.id).iter().any(|(act, d)| act == "order_submitted" && d.contains(&sa)));
+        // B's own position is still B's to sell.
+        let r = w.post(&format!("/api/desk/positions/{sb}/sell"), &b, json!({})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert_eq!(fb.orders.lock()[0]["qty"], "10");
+    });
+}

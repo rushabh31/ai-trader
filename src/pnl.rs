@@ -337,9 +337,15 @@ pub fn positions_with_lots(positions: &[Value], orders: &[Value]) -> Vec<Value> 
                 })
             })
             .collect();
+        // Free to sell: Alpaca's `qty_available` (shares not held by open orders). A broker
+        // that reports none is taken as holding nothing back.
+        let qty_available = fk(p, "qty_available").unwrap_or(qty);
+        let qty_held = pyround((qty.abs() - qty_available.abs()).max(0.0), 6);
         out.push(json!({
             "symbol": symbol,
             "qty": qty,
+            "qty_available": qty_available,
+            "qty_held": qty_held,
             "avg_entry_price": fk(p, "avg_entry_price"),
             "current_price": fk(p, "current_price"),
             "unrealized_pl": fk(p, "unrealized_pl"),
@@ -670,6 +676,26 @@ mod tests {
     }
 
     #[test]
+    fn positions_say_how_many_shares_are_free_to_sell() {
+        let mut p = position("SOXL", 53.0);
+        p["qty_available"] = json!("20");
+        let out = positions_with_lots(&[p, position("SPY", 2.0)], &[]);
+        let soxl = out.iter().find(|r| r["symbol"] == "SOXL").unwrap();
+        assert_eq!((soxl["qty_available"].as_f64(), soxl["qty_held"].as_f64()), (Some(20.0), Some(33.0)));
+        // No qty_available from the broker: everything is free.
+        let spy = out.iter().find(|r| r["symbol"] == "SPY").unwrap();
+        assert_eq!((spy["qty_available"].as_f64(), spy["qty_held"].as_f64()), (Some(2.0), Some(0.0)));
+        // Never negative, and every existing field is still there.
+        let mut odd = position("A", 5.0);
+        odd["qty_available"] = json!("7");
+        let a = &positions_with_lots(&[odd], &[])[0];
+        assert_eq!(a["qty_held"], 0.0);
+        for k in ["symbol", "qty", "avg_entry_price", "current_price", "unrealized_pl", "unrealized_plpc", "lots", "unattributed_qty"] {
+            assert!(a.get(k).is_some(), "{k} missing: {a}");
+        }
+    }
+
+    #[test]
     fn lot_without_legs_has_null_exits_and_status_none() {
         let orders = vec![buy_with_legs("desk-1", "SPY", 2.0, 700.0, "2026-12-07T14:31:00Z", None, None)];
         let out = positions_with_lots(&[position("SPY", 2.0)], &orders);
@@ -839,7 +865,10 @@ mod tests {
         let orders = vec![buy_with_legs("autopilot-a", "SOXL", 53.0, 27.31, "2026-12-07T16:06:41Z", Some(("28.13", "new")), Some(("26.90", "held")))];
         let out = positions_with_lots(&[position("SOXL", 53.0)], &orders);
         let keys = |v: &Value| { let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect(); k.sort(); k };
-        assert_eq!(keys(&out[0]), ["avg_entry_price", "current_price", "lots", "qty", "symbol", "unattributed_qty", "unrealized_pl", "unrealized_plpc"]);
+        assert_eq!(
+            keys(&out[0]),
+            ["avg_entry_price", "current_price", "lots", "qty", "qty_available", "qty_held", "symbol", "unattributed_qty", "unrealized_pl", "unrealized_plpc"]
+        );
         assert_eq!(keys(&out[0]["lots"][0]), ["agent", "entry_price", "legs_status", "opened_at", "order_id", "qty", "stop", "take_profit"]);
     }
 

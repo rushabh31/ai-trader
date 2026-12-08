@@ -401,3 +401,45 @@ mod v5 {
         });
     }
 }
+
+#[test]
+fn a_live_sell_needs_confirm_live_and_is_refused_before_any_broker_call() {
+    run_opts(Opts::default().env("DESK_DEMO_MODE", "false"), |w| async move {
+        let u = w.add("lena", Role::Trader);
+        let mut live = default_fake(u.user.id);
+        live.mode = "live";
+        let sym = super::harness::held_symbol(u.user.id);
+        live.open.lock().push(json!({"id": "stop-1", "symbol": sym, "side": "sell", "type": "stop", "stop_price": "90",
+                                     "qty": "10", "filled_qty": "0", "status": "new", "time_in_force": "gtc"}));
+        let broker = w.put_fake(u.user.id, live);
+        for body in [json!({"qty": null}), json!({"qty": 1, "confirm_live": false})] {
+            let r = w.post(&format!("/api/desk/positions/{sym}/sell"), &u, body).await;
+            assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+            assert!(r.json()["detail"].as_str().unwrap().contains("LIVE"), "{}", r.text);
+            assert_eq!(r.json()["restored"], json!([]));
+        }
+        assert!(broker.orders.lock().is_empty() && broker.cancelled.lock().is_empty(), "a live sell touched the broker without confirm_live");
+        assert_eq!(broker.open.lock().len(), 1, "the stop is still in place");
+        let r = w.post(&format!("/api/desk/positions/{sym}/sell"), &u, json!({"qty": null, "confirm_live": true})).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        assert_eq!(r.json()["account"], "live");
+        assert_eq!(*broker.cancelled.lock(), vec!["stop-1".to_string()]);
+        assert_eq!(broker.orders.lock().len(), 1);
+    });
+    // Server switch off: a user who chose live has no usable account; nothing reaches the broker.
+    run_opts(Opts::default().env("DESK_DEMO_MODE", "false").brokers(Brokers::Probe), |w| async move {
+        let u = w.add("lena", Role::Trader);
+        w.vault.save(u.user.id, Provider::Alpaca, Env::Live, &live_fields(), true).expect("save live keys");
+        w.sql(
+            "INSERT OR REPLACE INTO trading_settings (user_id, active_env, updated_at) VALUES (?1, 'live', ?2)",
+            params![u.user.id, crate::auth::now_ts()],
+        );
+        let r = w.post("/api/desk/positions/AAPL/sell", &u, json!({"qty": null, "confirm_live": true})).await;
+        assert!(r.status.is_client_error(), "{}", r.text);
+        assert!(w.blocked_for(u.user.id).is_empty(), "a broker call was attempted: {:?}", w.blocked_for(u.user.id));
+        let e = w.get("/api/desk/equity", &u).await;
+        assert_eq!(e.status, StatusCode::OK);
+        assert_eq!(e.json()["connected"], false, "{}", e.text);
+        assert!(w.blocked_for(u.user.id).is_empty(), "the equity curve reached a broker it must not use");
+    });
+}

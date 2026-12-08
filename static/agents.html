@@ -20,7 +20,10 @@
 <body class="app" data-page="agents">
   <main id="main" class="agents-page">
     <div class="ag-head">
-      <h1 class="page-h1" id="ag-h" tabindex="-1">Agents</h1>
+      <div class="ag-head-t">
+        <h1 class="page-h1" id="ag-h" tabindex="-1">Agents</h1>
+        <p class="ag-lede">Who trades for you, and how each one is doing</p>
+      </div>
       <div class="seg" id="ag-days" role="group" aria-label="Results period">
         <button type="button" class="seg-btn" data-d="1" aria-pressed="true" aria-label="Today">1D</button>
         <button type="button" class="seg-btn" data-d="3" aria-pressed="false" aria-label="Last 3 days">3D</button>
@@ -30,105 +33,137 @@
     </div>
     <p class="notice notice-warn" id="ag-stale" role="status" hidden></p>
 
-    <div class="ag-cards" id="ag-cards" role="group" aria-label="Results by agent"></div>
-    <p class="ag-defs" id="ag-defs">Same four numbers on every card. An <b>entry</b> is a buy that opens a position; only entries count toward your daily limit. A <b>closed trade</b> is a position that was fully sold. <b>Won</b> counts closed trades that made money. <b>Open now</b> is the profit or loss on positions still held, and is never added to booked profit.</p>
+    <!-- One table instead of four look-alike cards: agents as rows, the same numbers as columns. -->
+    <section class="card ag-tcard" aria-labelledby="agt-h">
+      <h2 class="sr-only" id="agt-h">How each agent is doing</h2>
+      <div class="ag-twrap">
+        <table class="ag-tbl" id="ag-table" aria-labelledby="agt-h">
+          <thead>
+            <tr>
+              <th scope="col">Agent</th>
+              <th scope="col" class="r" id="ag-th-booked">Booked profit, today</th>
+              <th scope="col" class="r">Entries</th>
+              <th scope="col" class="r">Closed trades</th>
+              <th scope="col" class="r">Won</th>
+              <th scope="col" class="r">Open now</th>
+              <th scope="col" class="r ag-th-ctl"><span class="sr-only">Controls</span></th>
+            </tr>
+          </thead>
+          <tbody id="ag-rows"></tbody>
+          <tfoot id="ag-total"></tfoot>
+        </table>
+      </div>
+      <p class="ag-defs" id="ag-defs">An <b>entry</b> is a buy that opens a position; only entries count toward your daily limit. A <b>closed trade</b> is a position that was fully sold. <b>Won</b> counts closed trades that made money. <b>Open now</b> is the profit or loss on positions still held, and is never added to booked profit.</p>
+    </section>
 
     <div class="ag-cols">
-      <section class="card ag-pilot" aria-labelledby="ap-h">
-        <div class="card-h ag-card-h"><span class="ag-ico" id="ap-ico" aria-hidden="true"></span><h2 class="card-title" id="ap-h">Autopilot</h2><span class="pill" id="ap-pill">Loading…</span></div>
-        <form class="ag-form" id="ap-form" novalidate>
-          <div class="ag-block">
-            <div class="field-label" id="ap-mode-l">Mode</div>
-            <div class="ag-modes" id="ap-modes" role="radiogroup" aria-labelledby="ap-mode-l">
-              <button type="button" class="ag-mode" role="radio" data-mode="signals" aria-checked="true" tabindex="0"><span class="ag-mode-i" data-icon="eye"></span>Signals</button>
-              <button type="button" class="ag-mode" role="radio" data-mode="paper" aria-checked="false" tabindex="-1" aria-describedby="ap-paper-why"><span class="ag-mode-i" data-icon="paper"></span>Paper</button>
-              <button type="button" class="ag-mode" role="radio" data-mode="live" aria-checked="false" tabindex="-1" aria-disabled="true" aria-describedby="ap-live-why"><span class="ag-mode-i" data-icon="lock"></span>Live</button>
+      <div class="ag-side">
+        <section class="card ag-pilot" id="autopilot" aria-labelledby="ap-h">
+          <div class="ag-card-h"><span id="ap-ico"></span><h2 class="card-title" id="ap-h">Autopilot</h2><span class="pill" id="ap-pill">Loading…</span></div>
+          <form class="ag-form" id="ap-form" novalidate>
+            <div class="ag-block">
+              <div class="field-label" id="ap-mode-l">Mode</div>
+              <div class="seg ag-modes" id="ap-modes" role="radiogroup" aria-labelledby="ap-mode-l">
+                <button type="button" class="seg-btn ag-mode" role="radio" data-mode="signals" aria-checked="true" tabindex="0"><span class="ag-mode-i" data-icon="eye"></span>Signals only</button>
+                <button type="button" class="seg-btn ag-mode" role="radio" data-mode="paper" aria-checked="false" tabindex="-1" aria-describedby="ap-paper-why"><span class="ag-mode-i" data-icon="paper"></span>Paper</button>
+                <button type="button" class="seg-btn ag-mode" role="radio" data-mode="live" aria-checked="false" tabindex="-1" aria-disabled="true" aria-describedby="ap-live-why"><span class="ag-mode-i" data-icon="lock"></span>Live</button>
+              </div>
+              <p class="ag-mode-note" id="ap-mode-note" aria-live="polite"></p>
+              <p class="ag-why" id="ap-paper-why" hidden></p>
+              <p class="ag-why" id="ap-live-why"></p>
             </div>
-            <p class="ag-mode-note" id="ap-mode-note" aria-live="polite"></p>
-            <p class="ag-why" id="ap-paper-why" hidden></p>
-            <p class="ag-why" id="ap-live-why"></p>
-          </div>
 
-          <div class="field" id="ap-dest-field" hidden>
-            <label class="field-label" for="ap-dest">Paper trades go to</label>
-            <select class="field-input" id="ap-dest">
-              <option value="alpaca">Alpaca paper account</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label class="field-label" for="ap-syms">Stocks to watch</label>
-            <input class="field-input ag-mono" id="ap-syms" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-describedby="ap-syms-hint" placeholder="AUTO">
-            <span class="field-hint" id="ap-syms-hint">AUTO picks today's most active stocks. Or type a list such as NVDA, TSLA. Leave it empty to use your watchlist.</span>
-            <ul class="ag-syms" id="ap-universe" aria-label="Stocks being watched" hidden></ul>
-          </div>
-
-          <div class="field">
-            <label class="field-label" for="ap-every">Check every</label>
-            <select class="field-input" id="ap-every">
-              <option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="900">15 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option>
-            </select>
-            <div class="ag-next" id="ap-next" hidden>
-              <span class="ag-bar" aria-hidden="true"><span class="ag-bar-fill" id="ap-bar"></span></span>
-              <span id="ap-next-text"></span>
+            <div class="field ag-dest" id="ap-dest-field" hidden>
+              <label class="field-label" for="ap-dest">Paper trades go to</label>
+              <select class="field-input" id="ap-dest">
+                <option value="alpaca">Alpaca paper account</option>
+              </select>
             </div>
-          </div>
 
-          <p class="ag-rules"><span id="ap-rules">Your trading rules apply to every order.</span> <a href="/settings#rules">Edit rules</a></p>
-          <p class="notice notice-bad" id="ap-error" role="alert" hidden></p>
-
-          <div class="ag-actions">
-            <p class="ag-status" id="ap-status" aria-live="polite"></p>
-            <div class="ag-btns">
-              <button type="submit" class="btn btn-go" id="ap-start" hidden></button>
-              <button type="button" class="btn btn-stop" id="ap-stop" hidden></button>
+            <div class="field">
+              <label class="field-label" for="ap-syms">Stocks to watch</label>
+              <input class="field-input ag-mono" id="ap-syms" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-describedby="ap-syms-hint" placeholder="AUTO">
+              <span class="field-hint" id="ap-syms-hint">AUTO picks today's most active stocks. Or type a list such as NVDA, TSLA. Leave it empty to use your watchlist.</span>
+              <div class="ag-watch" id="ap-watch" hidden>
+                <span class="ag-watch-l" id="ap-universe-l">Watching now</span>
+                <ul class="ag-syms" id="ap-universe" aria-labelledby="ap-universe-l"></ul>
+              </div>
             </div>
-          </div>
-        </form>
-      </section>
 
-      <section class="card ag-feed" aria-labelledby="feed-h">
-        <div class="ag-feed-h">
-          <h2 class="card-title" id="feed-h">Activity</h2>
-          <span class="ag-sub">Newest first · times in ET</span>
-          <div class="seg ag-tabs" id="feed-tabs" role="tablist" aria-label="Activity filter">
-            <button type="button" class="seg-btn" role="tab" id="feed-tab-key" data-view="key" aria-selected="true" aria-controls="feed">Important</button>
-            <button type="button" class="seg-btn" role="tab" id="feed-tab-orders" data-view="orders" aria-selected="false" aria-controls="feed" tabindex="-1">Orders and fills</button>
-            <button type="button" class="seg-btn" role="tab" id="feed-tab-all" data-view="all" aria-selected="false" aria-controls="feed" tabindex="-1">Every check</button>
-          </div>
-        </div>
-        <div class="ag-from" id="feed-agent" role="group" aria-label="Show activity from">
-          <span class="ag-from-l" aria-hidden="true">From</span>
-          <button type="button" class="ag-fchip" data-agent="all" aria-pressed="true">Everyone</button>
-          <button type="button" class="ag-fchip" data-agent="autopilot" aria-pressed="false">Autopilot</button>
-          <button type="button" class="ag-fchip" data-agent="newsbot" aria-pressed="false">News bot</button>
-          <button type="button" class="ag-fchip" data-agent="desk" aria-pressed="false">You</button>
-        </div>
-        <div class="feed-wrap">
-          <button type="button" class="btn btn-sm feed-new" id="feed-new" hidden></button>
-          <div class="feed" id="feed" role="tabpanel" aria-labelledby="feed-h" aria-busy="true" tabindex="0">
-            <div class="ag-skel" aria-hidden="true"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div>
-          </div>
-        </div>
-      </section>
-    </div>
+            <div class="field">
+              <label class="field-label" for="ap-every">Check every</label>
+              <select class="field-input" id="ap-every">
+                <option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="900">15 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option>
+              </select>
+              <div class="ag-next" id="ap-next" hidden>
+                <span class="ag-bar" aria-hidden="true"><span class="ag-bar-fill" id="ap-bar"></span></span>
+                <span id="ap-next-text"></span>
+              </div>
+            </div>
 
-    <section class="card ag-nb" id="nb-card" aria-labelledby="nb-h" hidden>
-      <div class="card-h ag-card-h"><span class="ag-ico" id="nb-ico" aria-hidden="true"></span><h2 class="card-title" id="nb-h">News bot</h2><span class="pill" id="nb-pill">Loading…</span></div>
-      <dl class="ag-kv" id="nb-kv"></dl>
-      <p class="ag-status" id="nb-note"></p>
-      <div class="ag-btns">
-        <button type="button" class="btn" id="nb-run">Start news bot</button>
-        <button type="button" class="btn" id="nb-pause">Pause trading</button>
+            <p class="notice notice-bad" id="ap-error" role="alert" hidden></p>
+
+            <div class="ag-actions">
+              <p class="ag-status" id="ap-status" aria-live="polite"></p>
+              <div class="ag-btns">
+                <button type="button" class="btn btn-stop" id="ap-stop" hidden></button>
+                <button type="submit" class="btn btn-go" id="ap-start" hidden></button>
+              </div>
+            </div>
+            <p class="ag-rules"><span id="ap-rules">Your trading rules apply to every order.</span> <a href="/settings#rules">Edit rules</a></p>
+          </form>
+        </section>
+
+        <section class="card ag-nb" id="nb-card" aria-labelledby="nb-h" hidden>
+          <div class="ag-card-h"><span id="nb-ico"></span><h2 class="card-title" id="nb-h">News bot</h2><span class="pill" id="nb-pill">Loading…</span></div>
+          <p class="ag-status" id="nb-note"></p>
+          <dl class="ag-kv" id="nb-kv"></dl>
+          <div class="ag-btns">
+            <button type="button" class="btn" id="nb-run">Start news bot</button>
+            <button type="button" class="btn" id="nb-pause">Pause trading</button>
+          </div>
+        </section>
       </div>
-    </section>
 
-    <section class="card ag-pnl" aria-labelledby="pnl-h">
-      <div class="card-h"><h2 class="card-title" id="pnl-h">Booked profit over time</h2><span class="ag-sub" id="pnl-sub">Closed trades only</span></div>
-      <div class="ag-legend" id="pnl-legend"></div>
-      <div class="ag-chart" id="pnl-chart"><p class="ag-chart-msg" id="pnl-msg" hidden></p></div>
-      <p class="ag-foot">Booked profit comes from closed trades only: broker fills matched first in, first out, plus local portfolio fills.</p>
-    </section>
+      <div class="ag-mainc">
+        <section class="card ag-feed" aria-labelledby="feed-h">
+          <div class="ag-feed-h">
+            <h2 class="card-title" id="feed-h">Activity</h2>
+            <span class="ag-sub">Newest first · times in ET</span>
+            <div class="seg ag-tabs" id="feed-tabs" role="tablist" aria-label="Activity filter">
+              <button type="button" class="seg-btn" role="tab" id="feed-tab-key" data-view="key" aria-selected="true" aria-controls="feed">Important</button>
+              <button type="button" class="seg-btn" role="tab" id="feed-tab-orders" data-view="orders" aria-selected="false" aria-controls="feed" tabindex="-1">Orders and fills</button>
+              <button type="button" class="seg-btn" role="tab" id="feed-tab-all" data-view="all" aria-selected="false" aria-controls="feed" tabindex="-1">Every check</button>
+            </div>
+          </div>
+          <div class="ag-from" id="feed-agent" role="group" aria-label="Show activity from">
+            <span class="ag-from-l" aria-hidden="true">From</span>
+            <button type="button" class="chip" data-agent="all" aria-pressed="true">Everyone</button>
+            <button type="button" class="chip" data-agent="autopilot" aria-pressed="false">Autopilot</button>
+            <button type="button" class="chip" data-agent="newsbot" aria-pressed="false">News bot</button>
+            <button type="button" class="chip" data-agent="desk" aria-pressed="false">You</button>
+          </div>
+          <div class="feed-wrap">
+            <button type="button" class="btn btn-sm feed-new" id="feed-new" hidden></button>
+            <div class="feed" id="feed" role="tabpanel" aria-labelledby="feed-h" aria-busy="true" tabindex="0">
+              <ul class="fd-list fd-skel" aria-hidden="true">
+                <li class="fd-row"><span class="skeleton fd-sk-t"></span><span class="skeleton fd-sk-chip"></span><span class="fd-main"><span class="skeleton fd-sk-a"></span><span class="skeleton fd-sk-b"></span></span></li>
+                <li class="fd-row"><span class="skeleton fd-sk-t"></span><span class="skeleton fd-sk-chip"></span><span class="fd-main"><span class="skeleton fd-sk-a"></span><span class="skeleton fd-sk-b"></span></span></li>
+                <li class="fd-row"><span class="skeleton fd-sk-t"></span><span class="skeleton fd-sk-chip"></span><span class="fd-main"><span class="skeleton fd-sk-a"></span><span class="skeleton fd-sk-b"></span></span></li>
+                <li class="fd-row"><span class="skeleton fd-sk-t"></span><span class="skeleton fd-sk-chip"></span><span class="fd-main"><span class="skeleton fd-sk-a"></span><span class="skeleton fd-sk-b"></span></span></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="card ag-pnl" aria-labelledby="pnl-h">
+          <div class="card-h"><h2 class="card-title" id="pnl-h">Booked profit over time</h2><span class="ag-sub" id="pnl-sub">Closed trades only</span></div>
+          <div class="ag-legend" id="pnl-legend"></div>
+          <div class="ag-chart" id="pnl-chart"><div class="ag-chart-msg" id="pnl-msg" hidden></div></div>
+          <p class="ag-foot">Booked profit comes from closed trades only: broker fills matched first in, first out, plus local portfolio fills.</p>
+        </section>
+      </div>
+    </div>
   </main>
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>

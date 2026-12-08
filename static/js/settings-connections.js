@@ -14,6 +14,7 @@
 (() => {
   'use strict';
   const { el, esc, msg, fmt } = Settings;
+  const ic = Settings.icon;
   const KEY = (p, e) => `${p}/${e}`;
   const MODEL_ID = /^[A-Za-z0-9._:/@-]{1,100}$/;
   const TYPESAFE = 'Typesafe System One';
@@ -79,26 +80,27 @@
   /* ═══ render ═══ */
   function mount(root) {
     S.root = root;
+    // One group per kind: a heading and one line over a card that lists its connections.
     root.innerHTML = `
-      <div class="cx-notices" data-c="notices"><p class="st-loading">Loading your connections…</p></div>
-      <section class="cx-group" aria-labelledby="cx-h-trading">
-        <h3 class="st-kicker" id="cx-h-trading">Broker</h3>
-        <p class="st-kicker-sub">Where your orders are sent.</p>
-        <div class="cx-cards" data-c="trading"></div>
+      <div class="cx-notices" data-c="notices"></div>
+      <section class="st-group" aria-labelledby="cx-h-trading">
+        <h3 class="st-group-h" id="cx-h-trading">Broker</h3>
+        <p class="st-group-sub">Where your orders are sent.</p>
+        <div class="cx-cards" data-c="trading">${Settings.skeleton(2)}</div>
       </section>
-      <section class="cx-group" aria-labelledby="cx-h-model">
-        <h3 class="st-kicker" id="cx-h-model">AI model</h3>
-        <p class="st-kicker-sub">An AI model reads news headlines and scores them for each stock. Signals from the price chart work without one.</p>
-        <div class="cx-cards" data-c="model"></div>
+      <section class="st-group" aria-labelledby="cx-h-model">
+        <h3 class="st-group-h" id="cx-h-model">AI model</h3>
+        <p class="st-group-sub">An AI model reads news headlines and scores them for each stock. Signals from the price chart work without one.</p>
+        <div class="cx-cards" data-c="model">${Settings.skeleton(3)}</div>
         <div class="cx-test" data-c="test"></div>
         <div class="card cx-card cx-order" data-c="order" hidden></div>
         <div class="card cx-card cx-any" data-c="anymodel" hidden></div>
         <p class="cx-order-note" data-c="ordernote" hidden></p>
       </section>
-      <section class="cx-group" aria-labelledby="cx-h-news">
-        <h3 class="st-kicker" id="cx-h-news">News sources</h3>
-        <p class="st-kicker-sub" id="cx-news-sub">Where headlines come from. At least one stays on.</p>
-        <div class="cx-cards" data-c="news"></div>
+      <section class="st-group" aria-labelledby="cx-h-news">
+        <h3 class="st-group-h" id="cx-h-news">News</h3>
+        <p class="st-group-sub"><span id="cx-news-sub">Where headlines come from. At least one stays on.</span> The news bot that reads them starts and stops in <a href="/agents">Agents</a>.</p>
+        <div class="cx-cards" data-c="news">${Settings.skeleton(1)}</div>
       </section>`;
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
@@ -114,7 +116,8 @@
       render();
     }, (err) => {
       if (err.redirecting) return;
-      S.root.querySelector('[data-c="notices"]').innerHTML = `<div class="notice notice-bad" role="alert">${esc(Settings.errText(err))}</div>`;
+      S.root.querySelector('[data-c="notices"]').innerHTML = `<div class="notice notice-bad" role="alert"><b>Your connections could not load.</b> ${esc(Settings.sentence(Settings.errText(err)))} <button type="button" class="btn btn-sm cx-retry" data-act="retry">${ic('refresh')}Try again</button></div>`;
+      S.root.querySelectorAll('.cx-cards').forEach((n) => { n.innerHTML = ''; });
     });
   }
 
@@ -132,6 +135,9 @@
     for (const s of d.providers || []) (groups[s.kind] || (groups[s.kind] = [])).push(s);
     // An unknown kind from a newer server still gets its cards, under News sources.
     for (const [kind, list] of Object.entries(groups)) if (!['trading', 'model', 'news'].includes(kind)) groups.news.push(...list);
+    // The model that reads headlines leads, then the other connected ones, then the ones to add.
+    const rank = (s) => { const i = chainIndex(s.provider); return i >= 0 ? i : conn(s.provider, s.env) ? 10 : 20; };
+    groups.model = groups.model.map((s, i) => [s, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([s]) => s);
     keepOpenForm(() => {
       S.root.querySelector('[data-c="trading"]').replaceChildren(...groups.trading.map(card));
       S.root.querySelector('[data-c="model"]').replaceChildren(...groups.model.map(card));
@@ -158,15 +164,15 @@
   function pills(s, c) {
     const k = KEY(s.provider, s.env);
     const out = [];
-    if (c) out.push(c.verified_at || sourceOf(c) !== 'vault' ? '<span class="pill pill-ok">Connected</span>' : '<span class="pill">Saved, not checked</span>');
+    if (c) out.push(c.verified_at || sourceOf(c) !== 'vault' ? `<span class="pill pill-ok">${ic('check')}Connected</span>` : '<span class="pill">Saved, not checked</span>');
     if (s.kind === 'trading' && c && activeEnv() === s.env) out.push(`<span class="pill ${s.env === 'live' ? 'pill-live' : 'pill-paper'}">Orders go here</span>`);
     if (s.kind === 'model' && c) {
       const i = chainIndex(s.provider);
       if (i === 0) out.push('<span class="pill pill-info">Reads headlines</span>');
       else if (i > 0) out.push(`<span class="pill">Backup · ${ORD[i] || `${i + 1}th`}</span>`);
     }
-    if (k === 'alpaca/live' && !c && !serverLive()) out.push('<span class="pill pill-warn">Locked</span>');
-    if (S.failed.has(k)) out.push('<span class="pill pill-bad">Check failed</span>');
+    if (k === 'alpaca/live' && !c && !serverLive()) out.push(`<span class="pill pill-warn">${ic('lock')}Locked</span>`);
+    if (S.failed.has(k)) out.push(`<span class="pill pill-bad">${ic('alert')}Check failed</span>`);
     return out.join(' ');
   }
 
@@ -194,23 +200,22 @@
     art.dataset.key = k;
     const acts = [];
     if (s.kind === 'news' && c && S.sel && Array.isArray(S.sel.news_sources)) acts.push(newsSwitch(s.provider, `Use ${name} headlines`));
-    if (c && s.kind === 'model' && chainIndex(s.provider) === 0 && S.sel) acts.push(`<button type="button" class="btn" data-act="test">${UI.icon('play')}Test</button>`);
+    if (c && s.kind === 'model' && chainIndex(s.provider) === 0 && S.sel) acts.push(`<button type="button" class="btn btn-quiet btn-sm" data-act="test">${ic('play')}Test</button>`);
     if (!c) {
-      if (k === 'alpaca/live' && !serverLive()) acts.push('<button type="button" class="btn btn-quiet cx-outline" data-act="unlock">What unlocks it</button>');
-      if (edit) acts.push(`<button type="button" class="btn" data-act="connect">${UI.icon('plug')}${S.failed.has(k) ? 'Try again' : 'Connect'}</button>`);
+      if (k === 'alpaca/live' && !serverLive()) acts.push('<button type="button" class="btn btn-quiet btn-sm" data-act="unlock">What unlocks it</button>');
+      if (edit) acts.push(`<button type="button" class="btn btn-sm" data-act="connect">${ic(S.failed.has(k) ? 'refresh' : 'plug')}${S.failed.has(k) ? 'Try again' : 'Connect'}</button>`);
     } else if (src === 'vault') {
-      acts.push(`<button type="button" class="btn" data-act="manage" aria-expanded="${S.expanded.has(k)}" aria-controls="cx-m-${esc(k.replace('/', '-'))}">Manage</button>`);
+      acts.push(`<button type="button" class="btn btn-sm" data-act="manage" aria-expanded="${S.expanded.has(k)}" aria-controls="cx-m-${esc(k.replace('/', '-'))}">Manage${ic('chevD', 'cx-manage-chev')}</button>`);
     } else if (s.kind === 'model' && chainIndex(s.provider) !== 0 && Settings.canWrite() && S.sel) {
-      acts.push('<button type="button" class="btn" data-act="use">Read first</button>');
+      acts.push('<button type="button" class="btn btn-sm" data-act="use">Read first</button>');
     } else if (edit) {
-      acts.push('<button type="button" class="btn" data-act="connect">Add my own key</button>');
+      acts.push(`<button type="button" class="btn btn-sm" data-act="connect">${ic('key')}Add my own key</button>`);
     }
     art.innerHTML = `
       <div class="cx-row">
         <div class="cx-card-main">
-          <h4 class="cx-name">${esc(name)} ${pills(s, c)}</h4>
-          <p class="cx-sub">${subline(s, c)}</p>
-          ${!c && s.help_url ? `<a class="cx-link" href="${esc(s.help_url)}" target="_blank" rel="noopener noreferrer">Get a key<span class="sr-only"> for ${esc(name)} (opens a new tab)</span></a>` : ''}
+          <h4 class="cx-name"><span class="cx-name-t">${esc(name)}</span> ${pills(s, c)}</h4>
+          <p class="cx-sub">${subline(s, c)}${!c && s.help_url ? ` <a class="cx-link" href="${esc(s.help_url)}" target="_blank" rel="noopener noreferrer">Get a key<span class="sr-only"> for ${esc(name)} (opens a new tab)</span></a>` : ''}</p>
         </div>
         <div class="cx-card-act">${acts.join('')}</div>
       </div>
@@ -219,7 +224,7 @@
     const extra = art.querySelector('.cx-card-extra');
     if (c && s.kind === 'model' && chainIndex(s.provider) >= 0 && S.sel) extra.appendChild(modelPicker(s.provider, S.sel.judge_chain[chainIndex(s.provider)].model, `cx-pick-${s.provider}`));
     if (c && src !== 'vault' && s.kind === 'model' && chainIndex(s.provider) !== 0 && edit) {
-      const b = el('button', 'btn btn-ghost cx-own', 'Add my own key');
+      const b = el('button', 'btn btn-quiet btn-sm cx-own', `${ic('key')}Add my own key`);
       b.type = 'button'; b.dataset.act = 'connect';
       extra.appendChild(b);
     }
@@ -227,7 +232,8 @@
     if (S.failed.has(k)) {
       const n = el('div', 'notice notice-bad cx-failed');
       n.setAttribute('role', 'alert');
-      n.innerHTML = `<b>The check failed.</b> ${esc(S.failed.get(k))} Nothing was stored.`;
+      const f = S.failed.get(k);
+      n.innerHTML = `<b>The check failed.</b> ${esc(f.text)} Nothing was stored.${Settings.rawReply(f.raw, s.kind === 'trading' ? 'the broker' : 'the provider')}`;
       extra.appendChild(n);
     }
     if (S.notes.has(k)) { const n = el('p', 'st-msg st-msg-ok'); n.textContent = S.notes.get(k); extra.appendChild(n); }
@@ -240,12 +246,12 @@
     box.id = `cx-m-${k.replace('/', '-')}`;
     const w = Settings.canWrite();
     const btns = [];
-    if (s.kind === 'model' && chainIndex(s.provider) !== 0 && S.sel && w) btns.push('<button type="button" class="btn btn-go" data-act="use">Read headlines first</button>');
-    if (s.kind === 'trading' && activeEnv() !== s.env && w && !(isOwner() && !hasOwnAlpaca())) btns.push('<button type="button" class="btn btn-go" data-act="activate">Send orders here</button>');
+    if (s.kind === 'model' && chainIndex(s.provider) !== 0 && S.sel && w) btns.push('<button type="button" class="btn btn-sm" data-act="use">Read headlines first</button>');
+    if (s.kind === 'trading' && activeEnv() !== s.env && w && !(isOwner() && !hasOwnAlpaca())) btns.push(`<button type="button" class="btn btn-sm" data-act="activate">${s.env === 'live' ? ic('lock') : ''}Send orders here</button>`);
     if (w) {
-      btns.push(`<button type="button" class="btn" data-act="verify"${S.cx.demo_mode ? ' disabled aria-describedby="cx-demo-check"' : ''}>${UI.icon('refresh')}Check again</button>`);
-      if (canEdit()) btns.push(`<button type="button" class="btn" data-act="connect">${UI.icon('key')}Replace key</button>`);
-      btns.push('<button type="button" class="btn btn-stop" data-act="remove">Remove</button>');
+      btns.push(`<button type="button" class="btn btn-sm" data-act="verify"${S.cx.demo_mode ? ' disabled aria-describedby="cx-demo-check"' : ''}>${ic('refresh')}Check again</button>`);
+      if (canEdit()) btns.push(`<button type="button" class="btn btn-sm" data-act="connect">${ic('key')}Replace key</button>`);
+      btns.push('<button type="button" class="btn btn-stop btn-sm" data-act="remove">Remove</button>');
     }
     const meta = [`Saved ${esc(fmt.when(c.updated_at))}`];
     for (const [name, value] of Object.entries(c.extra || {})) {
@@ -253,7 +259,7 @@
       if (value !== '' && value !== null && value !== undefined) meta.push(`${esc(((f && f.label) || name).replace(/\s*\(optional\)$/i, ''))}: ${esc(value)}`);
     }
     box.innerHTML = `<p class="st-small">${meta.join(' · ')}</p>${S.cx.demo_mode ? '<p class="st-small" id="cx-demo-check">Checks are skipped in demo mode.</p>' : ''}
-      <div class="st-actions">${btns.join('')}</div><p class="st-msg" data-c="out" role="status"></p>`;
+      <div class="st-actions">${btns.join('')}</div><div class="st-msg" data-c="out" role="status"></div>`;
     return box;
   }
   const hasOwnAlpaca = () => (S.cx.connections || []).some((c) => c.provider === 'alpaca' && sourceOf(c) === 'vault');
@@ -264,13 +270,13 @@
     const wrap = el('div', 'field cx-picker');
     const disabled = Settings.canWrite() ? '' : ' disabled';
     wrap.innerHTML = `<label class="field-label" for="${esc(id)}">Model</label>
-      <select class="field-input" id="${esc(id)}" data-pick="${esc(provider)}"${disabled}>
+      <span class="st-sel"><select class="field-input" id="${esc(id)}" data-pick="${esc(provider)}"${disabled}>
         ${choices.map((m) => `<option value="${esc(m)}"${m === current ? ' selected' : ''}>${esc(modelText(m))}</option>`).join('')}
         <option value="__other">Another model id…</option>
-      </select>
+      </select>${ic('chevD')}</span>
       <div class="cx-other" hidden><label class="sr-only" for="${esc(id)}-other">Model id</label>
         <input class="field-input" id="${esc(id)}-other" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" placeholder="${provider === 'openai' ? 'model id from your provider' : 'model id'}">
-        <button type="button" class="btn" data-act="pick-other" data-provider="${esc(provider)}">Use this model</button></div>
+        <button type="button" class="btn btn-sm" data-act="pick-other" data-provider="${esc(provider)}">Use this model</button></div>
       <span class="field-error" data-c="pick-err" role="alert"></span>`;
     return wrap;
   }
@@ -291,7 +297,7 @@
     const sel = S.sel && Array.isArray(S.sel.news_sources) ? S.sel : null;
     const on = sel ? sel.news_sources.includes('alpaca_news') : true;
     art.innerHTML = `<div class="cx-row">
-        <div class="cx-card-main"><h4 class="cx-name">Alpaca news ${on ? '<span class="pill pill-ok">On</span>' : '<span class="pill">Off</span>'}</h4>
+        <div class="cx-card-main"><h4 class="cx-name"><span class="cx-name-t">Alpaca news feed</span> ${on ? `<span class="pill pill-ok">${ic('check')}On</span>` : '<span class="pill">Off</span>'}</h4>
           <p class="cx-sub">${hasAlpaca ? 'Uses your Alpaca keys. Checked first.' : 'Uses your Alpaca keys. Connect Alpaca paper to get it.'}</p></div>
         <div class="cx-card-act">${sel ? newsSwitch('alpaca_news', 'Use Alpaca news headlines') : ''}</div>
       </div><div class="cx-card-extra"></div>`;
@@ -329,13 +335,13 @@
           <div class="list-row-main"><span class="list-row-title">${esc(label(j.provider))}</span>
             <div class="list-row-meta${j.connected === false ? ' cx-warn' : ''}">${esc(modelName(j.model))} · ${j.connected === false ? 'not connected, so it is skipped' : j.source === 'env' ? 'key set on the server' : j.source === 'shared' ? 'key shared by the server' : 'your key'}</div></div>
           ${w ? `<div class="cx-order-btns">
-            <button type="button" class="btn cx-icon" data-act="up" aria-label="Move ${esc(label(j.provider))} up"${i === 0 ? ' disabled' : ''}>${UI.icon('up')}</button>
-            <button type="button" class="btn cx-icon" data-act="down" aria-label="Move ${esc(label(j.provider))} down"${i === list.length - 1 ? ' disabled' : ''}>${UI.icon('down')}</button>
-            <button type="button" class="btn cx-icon" data-act="drop" aria-label="Take ${esc(label(j.provider))} out of the reading order">${UI.icon('x')}</button></div>` : ''}
+            <button type="button" class="btn btn-quiet cx-icon" data-act="up" aria-label="Move ${esc(label(j.provider))} up"${i === 0 ? ' disabled' : ''}>${ic('up')}</button>
+            <button type="button" class="btn btn-quiet cx-icon" data-act="down" aria-label="Move ${esc(label(j.provider))} down"${i === list.length - 1 ? ' disabled' : ''}>${ic('down')}</button>
+            <button type="button" class="btn btn-quiet cx-icon" data-act="drop" aria-label="Take ${esc(label(j.provider))} out of the reading order">${ic('x')}</button></div>` : ''}
         </li>`).join('')}</ol>
       <div class="cx-order-foot">
         <p class="st-small">${S.sel.automatic ? 'Automatic: every connected model, in this order. ' : ''}Changing the order stops a running autopilot.</p>
-        ${!S.sel.automatic && w ? '<button type="button" class="btn btn-ghost" data-act="auto">Use every connected model</button>' : ''}
+        ${!S.sel.automatic && w ? '<button type="button" class="btn btn-quiet btn-sm" data-act="auto">Use every connected model</button>' : ''}
       </div>
       <p class="st-msg" data-c="order-msg" role="status"></p>`;
   }
@@ -390,25 +396,26 @@
       return;
     }
     if (act === 'unlock') { Settings.go('live'); return; }
+    if (act === 'retry') { Settings.busy(b, true); S.root.querySelectorAll('.cx-cards').forEach((n, i) => { n.innerHTML = Settings.skeleton(i === 1 ? 3 : 2); }); Settings.connections(true).then(() => show(), () => show()); return; }
     if (act === 'connect') { openForm(s, c); return; }
     if (act === 'use') {
       const m = defaultModel(provider);
       if (!m) { openForm(s, c); return; }
       const next = [{ provider, model: m }, ...chain().filter((j) => j.provider !== provider)].slice(0, 3);
-      b.disabled = true;
-      if (!(await saveChain(next, `${nm(s)} now reads headlines first`))) b.disabled = false;
+      Settings.busy(b, true);
+      if (!(await saveChain(next, `${nm(s)} now reads headlines first`))) Settings.busy(b, false);
       return;
     }
     if (act === 'activate') {
       if (env === 'live') { await Settings.liveSwitch(); return; }
-      b.disabled = true;
-      try { await API.setActiveEnv('paper'); UI.toast('Orders now go to your paper account', { kind: 'ok' }); await refresh(); } catch (err) { b.disabled = false; if (!err.redirecting) UI.toast(Settings.errText(err), { kind: 'bad' }); }
+      Settings.busy(b, true);
+      try { await API.setActiveEnv('paper'); UI.toast('Orders now go to your paper account', { kind: 'ok' }); await refresh(); } catch (err) { Settings.busy(b, false); if (!err.redirecting) UI.toast(Settings.errText(err), { kind: 'bad' }); }
       return;
     }
     if (act === 'verify') {
       const out = b.closest('.cx-manage').querySelector('[data-c="out"]');
-      b.disabled = true;
-      msg(out, 'Checking with the provider…');
+      Settings.busy(b, true);
+      msg(out, `Checking with ${s.kind === 'trading' ? 'Alpaca' : 'the provider'}…`);
       try {
         await API.verifyConnection(provider, env);
         S.failed.delete(key);
@@ -416,8 +423,11 @@
         await refresh();
       } catch (err) {
         if (err.redirecting) return;
-        b.disabled = false;
-        msg(out, err.status === 409 && S.cx.demo_mode ? 'Checks are skipped in demo mode.' : Settings.errText(err, 'The check failed.'), 'bad');
+        Settings.busy(b, false);
+        if (err.status === 409 && S.cx.demo_mode) { msg(out, 'Checks are skipped in demo mode.', 'bad'); return; }
+        const r = Settings.reason(err, 'The check failed.');
+        msg(out, `The check failed. ${r.text}`, 'bad');
+        if (r.raw) out.insertAdjacentHTML('beforeend', Settings.rawReply(r.raw, s.kind === 'trading' ? 'the broker' : 'the provider'));
       }
       return;
     }
@@ -429,13 +439,14 @@
         s.kind === 'model' && chainIndex(provider) >= 0 ? 'It stops reading headlines until you connect it again.' : '',
         fallback && s.kind !== 'trading' ? 'The server key is used again if there is one.' : ''].filter(Boolean).join(' ');
       if (!(await Settings.confirm({ title: `Remove ${nm(s)}?`, text, ok: 'Remove', danger: true }))) return;
+      Settings.busy(b, true);
       try {
         await API.deleteConnection(provider, env);
         S.expanded.delete(key);
         UI.toast(`${nm(s)}: removed`, { kind: 'ok' });
       } catch (err) {
         if (err.redirecting) return;
-        if (err.status !== 404) { UI.toast(Settings.errText(err), { kind: 'bad' }); return; }
+        if (err.status !== 404) { Settings.busy(b, false); UI.toast(Settings.errText(err), { kind: 'bad' }); return; }
       }
       await refresh().catch(() => {});
       return;
@@ -445,14 +456,14 @@
       const next = chain();
       if (act === 'drop') next.splice(i, 1);
       else { const j = act === 'up' ? i - 1 : i + 1; [next[i], next[j]] = [next[j], next[i]]; }
-      b.disabled = true;
+      Settings.busy(b, true);
       const moved = next[act === 'up' ? i - 1 : act === 'down' ? i + 1 : 0];
-      await saveChain(next);
+      if (!(await saveChain(next))) Settings.busy(b, false);
       const again = moved && S.root.querySelector(`.cx-order-row[data-i="${next.indexOf(moved)}"] [data-act="${act}"]:not([disabled])`);
       if (again) again.focus();
       return;
     }
-    if (act === 'auto') { b.disabled = true; await saveChain([], 'Reading order: every connected model'); return; }
+    if (act === 'auto') { Settings.busy(b, true); if (!(await saveChain([], 'Reading order: every connected model'))) Settings.busy(b, false); return; }
     if (act === 'test') { runTest(b); return; }
     if (act === 'pick-other') {
       const p = b.dataset.provider;
@@ -461,7 +472,9 @@
       const errEl = wrap.querySelector('[data-c="pick-err"]');
       if (!MODEL_ID.test(v)) { errEl.textContent = 'A model id uses letters, digits and . _ : / @ - (up to 100 characters).'; wrap.querySelector('input').focus(); return; }
       errEl.textContent = '';
+      Settings.busy(b, true);
       await changeModel(p, v, wrap);
+      Settings.busy(b, false);
     }
   }
 
@@ -510,12 +523,11 @@
 
   async function runTest(btn) {
     const box = S.root.querySelector('[data-c="test"]');
-    btn.disabled = true;
-    btn.setAttribute('aria-busy', 'true');
+    Settings.busy(btn, true);
     const out = el('div', 'cx-test-out');
     out.setAttribute('aria-live', 'polite');
     out.className = 'card cx-test-out';
-    out.innerHTML = '<p class="st-small">Reading a sample headline with each model…</p>';
+    out.innerHTML = `<p class="st-small">Reading a sample headline with each model…</p>${Settings.skeleton(Math.max(1, chain().length), 'st-skel-flat')}`;
     box.replaceChildren(out);
     S.testOut = out;
     try {
@@ -523,13 +535,15 @@
       const rows = (r && r.results) || [];
       out.innerHTML = `<h4 class="cx-name">Test result</h4><p class="st-small">Sample headline${rows.find((x) => x.judgment && x.judgment.headline) ? `: “${esc(rows.find((x) => x.judgment && x.judgment.headline).judgment.headline)}”` : ''}</p>
         <ul class="list">${rows.map((x) => `<li class="list-row"><div class="list-row-main"><span class="list-row-title">${esc(label(x.provider))}</span> <span class="st-small">${esc(modelName(x.model))}</span>
-          <div class="list-row-meta ${x.ok ? '' : 'cx-warn'}">${x.ok ? esc(judgmentText(x.judgment, x.latency_ms)) : esc(`${x.error || 'Failed'} · ${secs(x.latency_ms)}`)}</div></div>
-          <span class="pill ${x.ok ? 'pill-ok' : 'pill-bad'}">${x.ok ? 'Works' : 'Failed'}</span></li>`).join('')}</ul>`;
+          <div class="list-row-meta ${x.ok ? '' : 'cx-warn'}">${x.ok ? esc(judgmentText(x.judgment, x.latency_ms)) : esc(`${Settings.sentence(UI.brokerReason(x.error) || 'Failed')} ${secs(x.latency_ms)}`)}</div>
+          ${!x.ok && x.error && UI.brokerReason(x.error) !== String(x.error).trim() ? Settings.rawReply(x.error, 'the provider') : ''}</div>
+          <span class="pill ${x.ok ? 'pill-ok' : 'pill-bad'}">${ic(x.ok ? 'check' : 'alert')}${x.ok ? 'Works' : 'Failed'}</span></li>`).join('')}</ul>`;
     } catch (err) {
       if (err.redirecting) return;
-      out.innerHTML = `<p class="st-msg st-msg-bad" role="alert">${esc(Settings.errText(err, 'The test failed.'))}</p>`;
+      const r = Settings.reason(err, 'The test failed.');
+      out.innerHTML = `<p class="st-msg st-msg-bad" role="alert">The test failed. ${esc(r.text)}</p>${Settings.rawReply(r.raw, 'the provider')}`;
     } finally {
-      S.root.querySelectorAll('[data-act="test"]').forEach((b) => { b.disabled = false; b.removeAttribute('aria-busy'); });
+      S.root.querySelectorAll('[data-act="test"]').forEach((b) => Settings.busy(b, false));
     }
   }
   const secs = (ms) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : '');
@@ -618,8 +632,8 @@
     form.innerHTML = `${notes.map(([k, t]) => `<div class="notice notice-${k}">${esc(t)}</div>`).join('')}
       <input type="text" name="username" autocomplete="username" value="${esc(Settings.user ? Settings.user.username : '')}" hidden tabindex="-1" aria-hidden="true">
       <div class="st-fields">${fields}</div>
-      <div class="st-sheet-actions"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn btn-go" data-submit>${S.cx.demo_mode ? 'Save' : 'Check and save'}</button></div>
-      <p class="st-msg" data-c="form-msg" role="status"></p>`;
+      <div class="st-sheet-actions"><button type="button" class="btn btn-quiet" data-cancel>Cancel</button><button type="submit" class="btn btn-go" data-submit>${S.cx.demo_mode ? 'Save' : 'Check and save'}</button></div>
+      <div class="st-msg" data-c="form-msg" role="status"></div>`;
     form.querySelector('[data-cancel]').addEventListener('click', () => {
       closeForm();
       const back = S.root.querySelector(`[data-key="${CSS.escape(key)}"] [data-act]`);
@@ -655,8 +669,10 @@
     }
     const hadModel = (S.cx.connections || []).some((c) => (S.cx.providers || []).some((p) => p.provider === c.provider && p.kind === 'model'));
     const buttons = form.querySelectorAll('button');
+    const submit = form.querySelector('[data-submit]');
     buttons.forEach((b) => { b.disabled = true; });
-    msg(out, S.cx.demo_mode ? 'Saving…' : 'Checking with the provider…');
+    Settings.busy(submit, true);
+    msg(out, S.cx.demo_mode ? 'Saving…' : `Checking with ${s.kind === 'trading' ? 'Alpaca' : 'the provider'}…`);
     try {
       const info = await API.saveConnection(s.provider, s.env, body);
       clearSecrets(form);
@@ -673,14 +689,17 @@
       if (again) again.focus();
     } catch (err) {
       clearSecrets(form);
+      Settings.busy(submit, false);
       buttons.forEach((b) => { b.disabled = false; });
       if (err.redirecting) return;
       if (err.field && fieldError(form, err.field, err.message)) { msg(out, 'Fix the marked field. Nothing was stored.', 'bad'); return; }
       const t = Settings.errText(err, 'The check failed.');
       if (err.status === 429 || err.status === 503 || err.status === 403 || Settings.unavailable(err)) { msg(out, t, 'bad'); return; }
-      S.failed.set(key, t);
+      const r = Settings.reason(err, 'The check failed.');
+      S.failed.set(key, r);
       render();
-      msg(out, `The check failed: ${t} Nothing was stored.`, 'bad');
+      msg(out, `The check failed. ${r.text} Nothing was stored.`, 'bad');
+      if (r.raw) out.insertAdjacentHTML('beforeend', Settings.rawReply(r.raw, s.kind === 'trading' ? 'the broker' : 'the provider'));
       const first = form.querySelector('input[data-secret="1"]');
       if (first) first.focus();
     }

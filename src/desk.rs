@@ -53,6 +53,7 @@ use crate::supervisor::NewsbotProcess;
 use crate::tenants::{real_broker_factory, BrokerFactory, TenantOptions, Tenants, UserRuntime};
 use crate::util::{f, fk, opt_num, pct0, pyround, sk, trunc};
 use crate::vault::{self, MasterKey, Vault};
+use crate::desk_v2::{self, SellFailure};
 use crate::{jev, market_feed, news_sources, pnl, timeutil};
 
 pub const DEFAULT_WATCHLIST: &str = "SPY,QQQ,AAPL,MSFT,NVDA,TSLA,AMZN,META,GOOGL,AMD";
@@ -659,6 +660,34 @@ pub async fn positions_snapshot(rt: &UserRuntime, demo_broker: bool) -> Value {
     });
     *rt.positions_cache.lock() = Some((std::time::Instant::now(), out.clone()));
     out
+}
+
+/// Read-only: the account's equity curve for one period (`desk_v2::EQUITY_PERIODS`), or
+/// `connected:false` with why (demo mode, no usable broker, broker error). Cached per user and
+/// period: 30 s for today, 5 min for longer periods.
+pub async fn equity_snapshot(rt: &UserRuntime, demo_broker: bool, period: &str, timeframe: &str) -> Value {
+    let none = |msg: &str| json!({"connected": false, "message": msg, "period": period, "points": []});
+    if demo_broker {
+        return none("Demo mode has no broker history");
+    }
+    let mode = match broker_ready(rt) {
+        Ok(m) => m,
+        Err(msg) => return none(msg),
+    };
+    if let Some((at, v)) = rt.equity_cache.lock().get(period) {
+        if at.elapsed() < desk_v2::equity_cache_ttl(period) {
+            return v.clone();
+        }
+    }
+    match rt.broker.portfolio_history(period, timeframe).await {
+        Ok(raw) => {
+            let mut out = desk_v2::equity_answer(&raw, period, timeframe);
+            out["mode"] = json!(mode);
+            rt.equity_cache.lock().insert(period.to_string(), (std::time::Instant::now(), out.clone()));
+            out
+        }
+        Err(e) => none(&format!("Alpaca unavailable: {e}")),
+    }
 }
 
 /// The user's filled broker orders since `since` (nested), or why there are none. The agents
@@ -1338,6 +1367,8 @@ pub fn api_router(desk: AppState) -> Router {
         .route("/api/desk/newsbot", get(get_newsbot))
         .route("/api/desk/account", get(get_account))
         .route("/api/desk/positions", get(get_positions))
+        .route("/api/desk/positions/:symbol/sell", post(sell_position))
+        .route("/api/desk/equity", get(get_equity))
         .route("/api/desk/judge/:symbol", post(judge))
         .route("/api/desk/analyze/:symbol", post(analyze_symbol))
         .route("/api/desk/autopilot", get(autopilot_status).post(autopilot_start).delete(autopilot_stop))
@@ -1473,6 +1504,15 @@ async fn get_account(State(d): State<AppState>, user: CurrentUser) -> ApiResult 
 async fn get_positions(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
     let rt = d.rt(&user)?;
     Ok(Json(positions_snapshot(&rt, d.demo_broker).await))
+}
+
+async fn get_equity(State(d): State<AppState>, user: CurrentUser, Query(q): Query<HashMap<String, String>>) -> ApiResult {
+    let period = q.get("period").map(String::as_str).unwrap_or("1D");
+    let Some(timeframe) = desk_v2::equity_timeframe(period) else {
+        return Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, "period must be one of 1D, 1W, 1M, 3M, 1A".into()));
+    };
+    let rt = d.rt(&user)?;
+    Ok(Json(equity_snapshot(&rt, d.demo_broker, period, timeframe).await))
 }
 
 async fn get_quotes(State(d): State<AppState>, user: CurrentUser, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -1800,6 +1840,114 @@ async fn submit_order(State(d): State<AppState>, who: Who, Json(req): Json<Order
     );
     result["account"] = json!(mode);
     Ok(Json(result))
+}
+
+#[derive(Deserialize)]
+struct SellRequest {
+    #[serde(default)]
+    qty: Option<f64>,
+    #[serde(default)]
+    confirm_live: bool,
+}
+
+/// v2: sell shares of a broker position in one step (`desk_v2::sell_position`): cancel the
+/// exits holding the shares, market-sell, put the exits back if the sell fails, and re-place
+/// them for the shares left after a partial sell. The same gates as `submit_order`: traders
+/// only, the user's own broker only, and on the live account only with `confirm_live` (the
+/// broker's own live limits apply to every order it sends).
+async fn sell_position(State(d): State<AppState>, who: Who, Path(symbol): Path<String>, Json(req): Json<SellRequest>) -> Response {
+    match sell_position_inner(&d, &who, &symbol, &req).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn sell_position_inner(d: &Desk, who: &Who, symbol: &str, req: &SellRequest) -> Result<Value, SellFailure> {
+    let early = |e: ApiError| SellFailure::early(e.0, e.1);
+    who.user.require_trader().map_err(|e| early(e.into()))?;
+    let symbol = one_symbol(symbol).map_err(early)?;
+    if let Some(q) = req.qty {
+        if !q.is_finite() || q <= 0.0 {
+            return Err(SellFailure::early(StatusCode::UNPROCESSABLE_ENTITY, "qty must be more than 0 (or null for the whole position)"));
+        }
+    }
+    if d.demo_broker {
+        return Err(SellFailure::early(StatusCode::BAD_REQUEST, "Demo mode has no broker positions to sell"));
+    }
+    let rt = d.rt(&who.user).map_err(early)?;
+    let _g = rt.lifecycle.lock().await;
+    if rt.retired() {
+        return Err(SellFailure::early(StatusCode::CONFLICT, "Your settings just changed; try again"));
+    }
+    let mode = broker_ready(&rt).map_err(|m| SellFailure::early(StatusCode::BAD_REQUEST, m))?;
+    if mode == "live" && !req.confirm_live {
+        return Err(SellFailure::early(StatusCode::BAD_REQUEST, "This is the LIVE (real money) account: confirm the sale to send it"));
+    }
+    let outcome = desk_v2::sell_position(rt.broker.as_ref(), &symbol, req.qty, desk_v2::Timing::default()).await;
+    // Whatever happened at the broker, the cached positions and open orders are stale now.
+    *rt.positions_cache.lock() = None;
+    *rt.unrealized_cache.lock() = None;
+    d.open_orders.lock().remove(&rt.user_id);
+    let last = rt.last_quotes.lock().get(&symbol).and_then(|q| q.get("last")).and_then(f);
+    let live = if mode == "live" { "LIVE " } else { "" };
+    match outcome {
+        Ok(done) => {
+            let full_id = sk(&done.order, "id").unwrap_or_default();
+            let status = sk(&done.order, "status").unwrap_or_else(|| "submitted".into());
+            let mut detail = format!("{live}{symbol} market sell {status} {}", trunc(&full_id, 8));
+            if !done.cancelled.is_empty() {
+                detail.push_str(&format!(" · {} exits cancelled", done.cancelled.len()));
+            }
+            if !done.restored.is_empty() {
+                detail.push_str(&format!(" · {} re-placed for the rest", done.restored.len()));
+            }
+            let journaled = json!({
+                "submitted": true, "order": done.order, "request": done.request, "account": mode, "via": "sell_position",
+                "cancelled": done.cancelled, "restored": done.restored, "restore_failed": done.restore_failed, "replaced": done.replaced,
+            });
+            rt.journal
+                .log_event(Event::new(DESK_ORDER_EVENT).tool("desk").symbol(Some(&symbol)).side(Some("sell")).quantity(Some(done.qty)).price(last).detail(detail).payload(journaled))
+                .map_err(|e| SellFailure::early(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            d.audit(
+                who,
+                "order_submitted",
+                "ok",
+                json!({"symbol": symbol, "side": "sell", "quantity": done.qty, "mode": mode, "destination": "alpaca", "order_id": full_id,
+                       "via": "sell_position", "cancelled": done.cancelled, "restored": done.restored, "restore_failed": done.restore_failed}),
+            );
+            let mut body = done.body();
+            body["account"] = json!(mode);
+            Ok(body)
+        }
+        Err(fail) => {
+            // A refusal before the broker was touched (no position, bad quantity) is not an order.
+            let touched = !fail.cancelled.is_empty() || !fail.restored.is_empty() || !fail.restore_failed.is_empty()
+                || matches!(fail.code, "broker_refused" | "broker_unavailable" | "shares_held");
+            if touched {
+                let mut detail = format!("{live}{symbol} sell rejected: {}", fail.detail);
+                if !fail.restore_failed.is_empty() {
+                    detail.push_str(&format!(" · {} exits could not be put back", fail.restore_failed.len()));
+                }
+                let journaled = json!({
+                    "submitted": false, "skipped_reason": fail.detail, "account": mode, "via": "sell_position",
+                    "cancelled": fail.cancelled, "restored": fail.restored, "restore_failed": fail.restore_failed,
+                });
+                let qty = req.qty.unwrap_or(0.0);
+                if let Err(e) = rt.journal.log_event(Event::new(DESK_ORDER_EVENT).tool("desk").symbol(Some(&symbol)).side(Some("sell")).quantity(req.qty).price(last).detail(detail).payload(journaled)) {
+                    tracing::error!("user {}: journal: {e:#}", rt.user_id);
+                }
+                d.audit(
+                    who,
+                    "order_rejected",
+                    "denied",
+                    json!({"symbol": symbol, "side": "sell", "quantity": qty, "mode": mode, "destination": "alpaca", "order_id": null,
+                           "via": "sell_position", "reason": fail.detail, "cancelled": fail.cancelled, "restored": fail.restored,
+                           "restore_failed": fail.restore_failed}),
+                );
+            }
+            Err(fail)
+        }
+    }
 }
 
 /// Broker order ids are UUIDs; anything else never reaches a broker URL.
@@ -2932,6 +3080,149 @@ mod tests {
         assert_eq!(vb["signals"], json!([]));
         let (_, eb) = t.call(Some(&b.user), Method::GET, "/api/desk/events", None).await;
         assert!(eb.as_array().unwrap().is_empty(), "{eb}");
+    }
+
+    #[tokio::test]
+    async fn equity_answers_the_curve_or_not_connected_and_checks_the_period() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Viewer));
+        let fa = t.set_broker(a.user.id, FakeBroker::open(100.0, Utc::now() + Duration::hours(6)));
+        *fa.history.lock() = Some(json!({"timestamp": [1700000000, 1700000300, 1700000600], "equity": [10000.0, null, 10050.0],
+            "profit_loss": [0.0, null, 50.0], "profit_loss_pct": [0.0, null, 0.005], "base_value": 10000.0, "timeframe": "5Min"}));
+        let (s, v) = t.call(Some(&a.user), Method::GET, "/api/desk/equity", None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["connected"], true);
+        assert_eq!((v["period"].as_str(), v["timeframe"].as_str(), v["base_value"].as_f64()), (Some("1D"), Some("5Min"), Some(10000.0)));
+        assert_eq!(v["points"], json!([{"t": 1700000000, "equity": 10000.0, "profit_loss": 0.0, "profit_loss_pct": 0.0},
+                                       {"t": 1700000600, "equity": 10050.0, "profit_loss": 50.0, "profit_loss_pct": 0.5}]));
+        let (s, v) = t.call(Some(&a.user), Method::GET, "/api/desk/equity?period=3M", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["period"], "3M");
+        assert_eq!(*fa.history_calls.lock(), vec![("1D".to_string(), "5Min".to_string()), ("3M".to_string(), "1D".to_string())]);
+        // Cached per period.
+        t.call(Some(&a.user), Method::GET, "/api/desk/equity?period=1D", None).await;
+        assert_eq!(fa.history_calls.lock().len(), 2);
+        for bad in ["5Y", "1d", "", "1D%20", "ALL"] {
+            let (s, v) = t.call(Some(&a.user), Method::GET, &format!("/api/desk/equity?period={bad}"), None).await;
+            assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {v}");
+        }
+        // A broker without history (any viewer may read): 200, not connected, no points.
+        let (s, v) = t.call(Some(&b.user), Method::GET, "/api/desk/equity?period=1W", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(v["connected"], false);
+        assert!(v["message"].as_str().unwrap().contains("Alpaca unavailable"), "{v}");
+        assert_eq!(v["points"], json!([]));
+    }
+
+    fn holding(symbol: &str, qty: f64) -> FakeBroker {
+        let fb = FakeBroker::open(100.0, Utc::now() + Duration::hours(6));
+        fb.held.lock().insert(symbol.into(), qty);
+        fb
+    }
+
+    fn bracket_legs(id: &str, symbol: &str, qty: f64) -> Value {
+        json!({"id": id, "symbol": symbol, "side": "buy", "type": "market", "status": "filled", "order_class": "bracket",
+               "qty": qty.to_string(), "filled_qty": qty.to_string(), "time_in_force": "day",
+               "legs": [
+                   {"id": format!("{id}-tp"), "side": "sell", "type": "limit", "limit_price": "110", "qty": qty.to_string(), "status": "new"},
+                   {"id": format!("{id}-sl"), "side": "sell", "type": "stop", "stop_price": "95", "qty": qty.to_string(), "status": "held"},
+               ]})
+    }
+
+    #[tokio::test]
+    async fn sell_position_route_sells_restores_and_refreshes_positions() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        let fb = t.set_broker(a.user.id, holding("NVDA", 10.0));
+        fb.open.lock().push(bracket_legs("br", "NVDA", 10.0));
+        // The positions answer says the 10 shares are held by the exits, and is cached.
+        let (_, p) = t.call(Some(&a.user), Method::GET, "/api/desk/positions", None).await;
+        assert_eq!((p["positions"][0]["qty_available"].as_f64(), p["positions"][0]["qty_held"].as_f64()), (Some(0.0), Some(10.0)), "{p}");
+
+        // Quantity checks: nothing touched.
+        for (body, want) in [
+            (json!({"qty": 0}), StatusCode::UNPROCESSABLE_ENTITY),
+            (json!({"qty": -2}), StatusCode::UNPROCESSABLE_ENTITY),
+            (json!({"qty": 11}), StatusCode::UNPROCESSABLE_ENTITY),
+            (json!({"qty": "all"}), StatusCode::UNPROCESSABLE_ENTITY),
+        ] {
+            let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/positions/NVDA/sell", Some(body.clone())).await;
+            assert_eq!(s, want, "{body}: {v}");
+        }
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/positions/AMD/sell", Some(json!({"qty": null}))).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+        assert_eq!((v["code"].as_str(), v["restored"].clone(), v["restore_failed"].clone()), (Some("not_found"), json!([]), json!([])));
+        let (s, _) = t.call(Some(&a.user), Method::POST, "/api/desk/positions/..%2Fv2%2Faccount/sell", Some(json!({}))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST);
+        assert!(fb.orders.lock().is_empty() && fb.cancelled.lock().is_empty());
+
+        // The broker refuses the sell: the bracket comes back as one OCO, and the error says so.
+        fb.submit_script.lock().push_back(Some("{\"code\":40310000,\"message\":\"trading is suspended\"}".into()));
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/positions/NVDA/sell", Some(json!({"qty": 4}))).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+        assert_eq!(v["code"], "broker_refused");
+        assert!(v["detail"].as_str().unwrap().contains("trading is suspended"), "{v}");
+        assert_eq!(v["restored"], json!(["order-1"]));
+        assert_eq!(v["restore_failed"], json!([]));
+        assert_eq!(fb.orders.lock()[0]["order_class"], "oco");
+        assert_eq!(fb.held_by_open("NVDA"), 10.0);
+
+        // Now it goes through: a partial sell, with the OCO re-placed for the 6 left.
+        let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/positions/NVDA/sell", Some(json!({"qty": 4}))).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["qty"], 4.0);
+        assert_eq!(v["cancelled"], json!(["order-1", "order-1-stop"]), "the OCO and its stop leg");
+        assert_eq!(v["restored"], json!(["order-3"]));
+        assert_eq!(v["order"]["id"], "order-2");
+        assert_eq!(v["account"], "paper");
+        assert!(v["message"].as_str().unwrap().contains("stop 95 / target 110 on 6"), "{v}");
+        let orders = fb.orders.lock().clone();
+        assert_eq!((orders[1]["type"].as_str(), orders[1]["qty"].as_str()), (Some("market"), Some("4")));
+        assert_eq!((orders[2]["order_class"].as_str(), orders[2]["qty"].as_str()), (Some("oco"), Some("6")));
+        // The cached positions answer was dropped: the new exits show at once.
+        let (_, p) = t.call(Some(&a.user), Method::GET, "/api/desk/positions", None).await;
+        assert_eq!(p["positions"][0]["qty_held"].as_f64(), Some(6.0), "{p}");
+        // Both attempts are in the user's journal, so open pages hear of them.
+        let rt = t.desk.tenants.get(&a.user).unwrap();
+        assert_eq!(journal_kinds(&rt), vec![DESK_ORDER_EVENT.to_string(), DESK_ORDER_EVENT.to_string()]);
+        let ev = recent_events(&rt.journal, 5);
+        assert!(ev.iter().any(|e| e["type"] == "order_submitted") && ev.iter().any(|e| e["type"] == "order_failed"), "{ev:?}");
+    }
+
+    #[tokio::test]
+    async fn sell_position_is_for_traders_and_not_in_demo_mode() {
+        let t = TestDesk::new();
+        let v = t.user("vera", Role::Viewer);
+        let fb = t.set_broker(v.user.id, holding("NVDA", 10.0));
+        let (s, body) = t.call(Some(&v.user), Method::POST, "/api/desk/positions/NVDA/sell", Some(json!({"qty": null}))).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["code"], "forbidden");
+        assert!(fb.orders.lock().is_empty() && fb.cancelled.lock().is_empty());
+        let (s, _) = t.call(None, Method::POST, "/api/desk/positions/NVDA/sell", Some(json!({"qty": null}))).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), None);
+        let demo_broker = Arc::new(holding("NVDA", 10.0));
+        let db = demo_broker.clone();
+        let factory: BrokerFactory = Arc::new(move |_u: &UserRecord| db.clone() as Arc<dyn Broker>);
+        let opts = DeskOptions { demo_broker: true, ..DeskOptions::for_tests(dir.path()) };
+        let desk = build_with(auth, vault, factory, opts).unwrap();
+        let a = add_user(&desk.auth, "alice", Role::Trader);
+        let mut req = axum::http::Request::post("/api/desk/positions/NVDA/sell").header("content-type", "application/json").body(Body::from("{}")).unwrap();
+        req.extensions_mut().insert(a.user.clone());
+        let resp = api_router(desk.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert!(demo_broker.orders.lock().is_empty() && demo_broker.cancelled.lock().is_empty());
+        let mut req = axum::http::Request::get("/api/desk/equity").body(Body::empty()).unwrap();
+        req.extensions_mut().insert(a.user.clone());
+        let resp = api_router(desk).oneshot(req).await.unwrap();
+        let bytes = http_body_util::BodyExt::collect(resp.into_body()).await.unwrap().to_bytes();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!((v["connected"].as_bool(), v["points"].clone()), (Some(false), json!([])), "{v}");
+        assert!(demo_broker.history_calls.lock().is_empty());
     }
 
     #[tokio::test]

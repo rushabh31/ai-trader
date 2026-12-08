@@ -2,7 +2,8 @@
  * /admin: create users (temporary password shown once), role, disable and enable, reset password
  * (which deletes the user's stored keys), sign a user out everywhere, and the audit log with filters.
  * There is no live grant: live trading is each user's own switch, behind the server's ALPACA_LIVE_TRADING.
- * Users and the audit log are cards on a phone and tables from 768 px; confirms are sheets.
+ * Users and the audit log are rows on a phone and tables from 768 px; confirms are sheets. v2
+ * "Clear Signal": every button that sends a request shows a spinner (.is-loading) until it answers.
  */
 (() => {
   'use strict';
@@ -15,6 +16,9 @@
   const STATUS = { active: ['Active', 'pill-ok'], disabled: ['Disabled', 'pill-bad'], pending: ['Pending', 'pill-warn'] };
   const msg = (text) => { $('new-msg').textContent = text || ''; };
   $('users-refresh').insertAdjacentHTML('afterbegin', UI.icon('refresh'));
+  $('users-note').querySelector('.admin-note-ico').innerHTML = UI.icon('info');
+  /** Spinner on, label hidden, no second press, until the request answers. */
+  const busy = (b, on) => { if (!b) return; b.classList.toggle('is-loading', on); b.disabled = on; b.setAttribute('aria-busy', String(on)); };
 
   /* ═══ temporary password, shown once ═══ */
   function showPassword(username, password, what) {
@@ -50,7 +54,7 @@
     const role = $('new-role').value;
     if (!USERNAME.test(name)) { msg('Use 3 to 32 characters: lowercase letters, digits, dot, dash or underscore, starting with a letter or digit.'); $('new-name').setAttribute('aria-invalid', 'true'); $('new-name').focus(); return; }
     $('new-name').removeAttribute('aria-invalid');
-    $('new-go').disabled = true;
+    busy($('new-go'), true);
     msg('');
     try {
       const r = await API.adminCreateUser(name, role);
@@ -61,7 +65,7 @@
     } catch (err) {
       if (!err.redirecting) msg(err.status === 409 ? `The username ${name} is taken.` : err.message);
     } finally {
-      $('new-go').disabled = false;
+      busy($('new-go'), false);
     }
   });
 
@@ -88,11 +92,11 @@
     if (!self && u.active_sessions > 0) acts.push(`<button class="btn btn-sm" type="button" data-act="revoke">Sign out${who}</button>`);
     return {
       role,
-      pills: `${u.is_owner ? '<span class="pill pill-paper">Owner</span>' : ''}${self ? '<span class="pill pill-demo">You</span>' : ''}<span class="pill ${kind}">${esc(st)}</span>${lock}${u.must_change_password ? '<span class="pill pill-warn" title="Signs in with a temporary password">Temporary password</span>' : ''}`,
+      pills: `${u.is_owner ? '<span class="pill pill-info">Owner</span>' : ''}${self ? '<span class="pill">You</span>' : ''}<span class="pill ${kind}">${esc(st)}</span>${lock}${u.must_change_password ? '<span class="pill pill-warn" title="Signs in with a temporary password">Temporary password</span>' : ''}`,
       seen: u.last_login_at ? fmt.ago(u.last_login_at) : 'Never',
       sessions: u.active_sessions ?? 0,
       acts: acts.join('') || (fixed ? '<span class="admin-fixed">Managed from the command line</span>' : ''),
-      avatar: `<span class="admin-avatar" aria-hidden="true">${esc((u.username || '?').slice(0, 1).toUpperCase())}</span>`,
+      avatar: `<span class="ag admin-avatar" aria-hidden="true">${esc((u.username || '?').slice(0, 1).toUpperCase())}</span>`,
     };
   }
   function card(u) {
@@ -127,7 +131,11 @@
     S.byId = new Map(S.users.map((u) => [u.id, u]));
     renderUsers();
   }
-  $('users-refresh').addEventListener('click', () => loadUsers().catch((err) => UI.toast(err.message, { kind: 'bad' })));
+  $('users-refresh').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    busy(b, true);
+    try { await loadUsers(); } catch (err) { if (!err.redirecting) UI.toast(err.message, { kind: 'bad' }); } finally { busy(b, false); }
+  });
 
   async function act(u, what, el) {
     try {
@@ -139,6 +147,7 @@
           if (!ok) { el.value = u.role; return; }
         }
         el.disabled = true;
+        el.setAttribute('aria-busy', 'true');
         await API.adminUpdateUser(u.id, { role });
         UI.toast(`${u.username} is now ${role === 'admin' ? 'an admin' : `a ${role}`}. Their autopilot was stopped.`, { kind: 'ok' });
         if (self && role !== 'admin') { location.assign('/'); return; }
@@ -148,9 +157,11 @@
           html: '<ul class="admin-warn"><li>Signs them out everywhere and blocks sign-in.</li><li>Stops their autopilot.</li><li><b>Does not close their positions</b> at their broker; open orders and positions stay as they are.</li></ul>',
         });
         if (!ok) return;
+        busy(el, true);
         await API.adminUpdateUser(u.id, { status: 'disabled' });
         UI.toast(`${u.username} is disabled`, { kind: 'ok' });
       } else if (what === 'enable') {
+        busy(el, true);
         await API.adminUpdateUser(u.id, { status: 'active' });
         UI.toast(`${u.username} can sign in again`, { kind: 'ok' });
       } else if (what === 'reset') {
@@ -160,11 +171,13 @@
             <ul class="admin-warn"><li>Signs them out everywhere and stops their autopilot.</li><li>Gives them a temporary password, shown once, that they must change at sign-in.</li><li>Their journal, portfolios and open positions are not touched.</li></ul>`,
         });
         if (!ok) return;
+        busy(el, true);
         const r = await API.adminResetPassword(u.id);
         showPassword(u.username, r.temporary_password, 'New temporary password');
       } else if (what === 'revoke') {
         const ok = await UI.confirm({ title: `Sign ${u.username} out everywhere?`, text: 'Every session they have is ended. They can sign in again with their password.', ok: 'Sign out', danger: true });
         if (!ok) return;
+        busy(el, true);
         const r = await API.adminRevokeSessions(u.id);
         UI.toast(`Signed out ${r?.revoked ?? 0} session${r?.revoked === 1 ? '' : 's'} of ${u.username}`, { kind: 'ok' });
       }
@@ -196,7 +209,7 @@
   function auditItem(a) {
     const who = a.username || nameOf(a.user_id) || 'unknown user';
     const by = a.actor_id === null || a.actor_id === undefined || a.actor_id === a.user_id ? 'self' : nameOf(a.actor_id);
-    return { when: fmt.when(a.ts), who, by, what: UI.actionLabel(a.action), outcome: UI.outcomePill(a.outcome), ip: a.ip || '—', detail: UI.auditDetail(a.detail) };
+    return { when: fmt.when(a.ts), who, by, what: UI.actionLabel(a.action), outcome: UI.outcomePill(a.outcome), ip: a.ip || 'Unknown', detail: UI.auditDetail(a.detail) };
   }
   function auditHtml(rows) {
     const items = rows.map(auditItem);
@@ -216,7 +229,11 @@
   }
   $('au-form').addEventListener('submit', (e) => { e.preventDefault(); loadAudit().catch((err) => UI.toast(err.message, { kind: 'bad' })); });
   ['au-user', 'au-action', 'au-limit'].forEach((id) => $(id).addEventListener('change', () => loadAudit().catch((err) => UI.toast(err.message, { kind: 'bad' }))));
-  $('au-more').addEventListener('click', () => loadAudit(true).catch((err) => UI.toast(err.message, { kind: 'bad' })));
+  $('au-more').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    busy(b, true);
+    try { await loadAudit(true); } catch (err) { if (!err.redirecting) UI.toast(err.message, { kind: 'bad' }); } finally { busy(b, false); }
+  });
 
   /* ═══ boot ═══ */
   UI.boot(async () => {

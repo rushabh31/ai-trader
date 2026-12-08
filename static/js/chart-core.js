@@ -32,6 +32,16 @@
  *     opts.ohlcEl             an element outside the chart to write the OHLC readout into (Trade puts
  *                             it on its own line above the plot, so it never covers a candle)
  *     ChartCore.LINE_TOKENS   {sma20, ema9, vwap}: the colour token of each indicator line (for a key)
+ *
+ * v2 "Clear Signal" additions (Trade):
+ *     opts.lanes              {count, height}: reserve a band of `count` lanes, `height` px each, between
+ *                             the candles and the volume bars. The candles keep the top of the pane, the
+ *                             lanes sit right under them and the volume bars at the bottom, above the
+ *                             time axis. Margins are worked out in px and kept on every resize.
+ *     opts.axisWidth()        px: the price scale's minimum width (room for the axis tags)
+ *     core.geometry()         {plotH, axisH, priceBottom, laneTop, laneH, lanes, volTop, volH} in px from
+ *                             the pane's top: where the candles end, the lanes and the volume begin
+ *     With opts.lanes the series' own last-price label is off: the overlay draws it as an axis tag.
  */
 const ChartCore = (() => {
   'use strict';
@@ -110,16 +120,19 @@ const ChartCore = (() => {
     let bars = [];
     let shownKey = null;
     let forming = false;
+    const lanes = opts.lanes && opts.lanes.count > 0 ? { count: opts.lanes.count, height: opts.lanes.height || 30 } : null;
+    const axisWidth = typeof opts.axisWidth === 'function' ? opts.axisWidth : null;
     const listeners = new Set();
     const toChartTime = (ts) => (tf === '1Day' ? ts : ts + etOffset(ts));
 
-    const scale = () => ({ scaleMargins: indicators.volume ? { top: 0.1, bottom: 0.24 } : { top: 0.1, bottom: 0.1 } });
+    const scale = () => (lanes ? {} : { scaleMargins: indicators.volume ? { top: 0.1, bottom: 0.24 } : { top: 0.1, bottom: 0.1 } });
+    const candleLook = () => ({ ...(window.Theme && Theme.candleOptions ? Theme.candleOptions() : {}), ...(lanes ? { lastValueVisible: false } : {}) });
     const chartOpts = () => ({
       ...(window.Theme && Theme.chartOptions ? Theme.chartOptions({ timeScale: { rightOffset: 6 }, rightPriceScale: scale() }) : {}),
       localization: { locale: 'en-US' },
     });
     const chart = LC.createChart(el, { autoSize: true, ...chartOpts() });
-    const candles = chart.addCandlestickSeries(window.Theme && Theme.candleOptions ? Theme.candleOptions() : {});
+    const candles = chart.addCandlestickSeries(candleLook());
     const volume = chart.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     const line = (key) => chart.addLineSeries({ color: color(...LINE[key]), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
@@ -144,7 +157,7 @@ const ChartCore = (() => {
       const dir = bar.close >= bar.open ? 'up' : 'down';
       ohlc.innerHTML = `<span>O <b>${px(bar.open)}</b></span><span>H <b>${px(bar.high)}</b></span><span>L <b>${px(bar.low)}</b></span>`
         + `<span>C <b class="${dir}">${px(bar.close)}</b></span>${indicators.volume ? `<span>Vol <b>${vol(bar.volume)}</b></span>` : ''}`
-        + (forming && bar === bars[bars.length - 1] ? '<span class="cc-forming">candle forming</span>' : '');
+        + (forming && bar === bars[bars.length - 1] ? '<span class="cc-forming"><i class="cc-forming-dot" aria-hidden="true"></i>Candle forming</span>' : '');
     }
     chart.subscribeCrosshairMove((param) => {
       if (param && param.time !== undefined && param.seriesData) {
@@ -156,6 +169,40 @@ const ChartCore = (() => {
     });
 
     const emit = () => { for (const fn of listeners) { try { fn(); } catch (e) { console.error(e); } } };
+
+    // Where the candles end, the lanes and the volume begin, in px from the pane's top.
+    function geometry() {
+      const H = el.clientHeight || 0;
+      let axisH = 0;
+      try { axisH = chart.timeScale().height(); } catch { axisH = 0; }
+      if (!axisH) axisH = 28;
+      const plotH = Math.max(0, H - axisH);
+      const n = lanes ? lanes.count : 0;
+      const laneH = lanes ? lanes.height : 0;
+      const volH = indicators.volume ? Math.round(Math.max(24, Math.min(56, plotH * 0.11))) : 0;
+      const band = n ? 10 + n * laneH + (volH ? 8 : 4) : 0;
+      const priceBottom = Math.max(60, plotH - volH - band);
+      return { plotH, axisH, priceBottom, laneTop: priceBottom + (n ? 10 : 0), laneH, lanes: n, volTop: plotH - volH, volH };
+    }
+    let geoKey = '';
+    function applyGeometry(force = false) {
+      if (!lanes) return false;
+      const g = geometry();
+      if (g.plotH < 40) return false;
+      const bottom = Math.min(0.8, (g.plotH - g.priceBottom + 6) / g.plotH);
+      const volTop = g.volH ? (g.plotH - g.volH) / g.plotH : 0.99;
+      const minW = axisWidth ? Math.round(axisWidth()) : 0;
+      const key = `${bottom.toFixed(4)}|${volTop.toFixed(4)}|${minW}`;
+      if (!force && key === geoKey) return false;
+      geoKey = key;
+      chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom }, ...(minW ? { minimumWidth: minW } : {}) });
+      chart.priceScale('vol').applyOptions({ scaleMargins: { top: volTop, bottom: 0 } });
+      return true;
+    }
+    const ro = lanes && typeof ResizeObserver === 'function' ? new ResizeObserver(() => { if (applyGeometry()) emit(); }) : null;
+    if (ro) ro.observe(el);
+    const onAxisSize = () => { if (applyGeometry()) emit(); };
+    if (lanes) chart.timeScale().subscribeSizeChange(onAxisSize);
     const volumeColor = (b) => color(b.close >= b.open ? 'up' : 'down', 0.35);
     const periodEnd = (b) => b.time + (TF_SECONDS[tf] || 300);
     const nowSec = () => Math.floor((window.API && API.now ? API.now() : Date.now()) / 1000);
@@ -201,6 +248,7 @@ const ChartCore = (() => {
       candles.setData(bars.map((b, i) => candlePoint(b, forming && i === bars.length - 1)));
       drawStudies();
       readout(last);
+      applyGeometry();
       const n = bars.length;
       if (n) {
         if (!keep || !keep.lr) {
@@ -254,7 +302,7 @@ const ChartCore = (() => {
 
     function setIndicators(o) {
       indicators = { ...indicators, ...(o || {}) };
-      chart.applyOptions({ rightPriceScale: scale() });
+      if (lanes) applyGeometry(); else chart.applyOptions({ rightPriceScale: scale() });
       drawStudies();
       readout(bars[bars.length - 1]);
       emit();
@@ -266,13 +314,17 @@ const ChartCore = (() => {
 
     function repaint() {
       chart.applyOptions(chartOpts());
-      if (window.Theme && Theme.candleOptions) candles.applyOptions(Theme.candleOptions());
+      candles.applyOptions(candleLook());
+      applyGeometry(true);
       for (const k of Object.keys(lines)) lines[k].applyOptions({ color: color(...LINE[k]) });
       if (bars.length) candles.setData(bars.map((b, i) => candlePoint(b, forming && i === bars.length - 1)));
       drawStudies();
       emit();
     }
     window.addEventListener('themechange', repaint);
+
+    // The pane may have no size until the first frame: lay the bands out once it has.
+    if (lanes) requestAnimationFrame(() => { if (applyGeometry(true)) emit(); });
 
     // The forming bar turns final when its period ends, even with no new quote.
     const formingTimer = setInterval(() => {
@@ -293,6 +345,7 @@ const ChartCore = (() => {
       get indicators() { return { ...indicators }; },
       get forming() { return forming; },
       toChartTime,
+      geometry,
       setBars,
       updateBar,
       applyQuote,
@@ -302,6 +355,8 @@ const ChartCore = (() => {
       destroy() {
         clearInterval(formingTimer);
         window.removeEventListener('themechange', repaint);
+        if (ro) ro.disconnect();
+        if (lanes) { try { chart.timeScale().unsubscribeSizeChange(onAxisSize); } catch { /* gone */ } }
         listeners.clear();
         if (ohlc && ownOhlc) ohlc.remove(); else if (ohlc) ohlc.textContent = '';
         chart.remove();

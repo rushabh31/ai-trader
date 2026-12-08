@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Portfolio · DeskPilot</title>
-  <meta name="description" content="DeskPilot portfolio: Positions, open orders and history.">
+  <meta name="description" content="DeskPilot portfolio: what you hold, what is waiting at the broker, and what happened.">
   <meta name="theme-color" content="#F4F5F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
@@ -22,7 +22,10 @@
   <main id="main">
     <div class="pf" id="pf-root" data-tab="positions">
       <div class="page-head pf-head">
-        <h1 class="page-h1">Portfolio</h1>
+        <div class="pf-title">
+          <h1 class="page-h1">Portfolio</h1>
+          <p class="pf-lede">What you hold, what is waiting, and what happened</p>
+        </div>
         <div class="pf-tools">
           <label class="field-label pf-src-label" for="src">Account</label>
           <select class="field-input pf-src" id="src"></select>
@@ -30,11 +33,17 @@
         </div>
       </div>
 
-      <section class="card pf-sum" id="sum" aria-label="Account summary">
-        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
-        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
-        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
-        <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+      <section class="card pf-sum" id="sum" aria-label="Account summary" aria-busy="true">
+        <div class="pf-hero">
+          <span class="skeleton pf-sk-label"></span>
+          <span class="skeleton pf-sk-hero"></span>
+          <span class="skeleton pf-sk-delta"></span>
+        </div>
+        <div class="pf-stats">
+          <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+          <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+          <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+        </div>
       </section>
 
       <p class="notice pf-note" id="note" role="status" hidden></p>
@@ -50,7 +59,12 @@
           <h2 class="card-title" id="h-positions">Positions</h2>
           <span class="pill" id="pos-count" hidden></span>
         </div>
-        <div id="pos-body"><span class="skeleton pf-sk"></span></div>
+        <div id="pos-body" aria-busy="true">
+          <div class="pf-sk-rows" aria-hidden="true">
+            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+          </div>
+        </div>
       </section>
 
       <section class="card pf-sec" id="open" data-sec="open" aria-labelledby="h-open">
@@ -58,8 +72,14 @@
           <h2 class="card-title" id="h-open">Open orders</h2>
           <span class="pill" id="open-count" hidden></span>
           <span class="pf-sec-sub" id="open-sub">Waiting at the broker</span>
+          <button type="button" class="btn btn-sm pf-several" id="open-several" aria-pressed="false" hidden>Cancel several…</button>
         </div>
-        <div id="open-body"><span class="skeleton pf-sk"></span></div>
+        <div id="open-body" aria-busy="true">
+          <div class="pf-sk-rows" aria-hidden="true">
+            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+          </div>
+        </div>
       </section>
 
       <section class="card pf-sec" id="history" data-sec="history" aria-labelledby="h-history">
@@ -67,7 +87,13 @@
           <h2 class="card-title" id="h-history">History</h2>
           <span class="pf-sec-sub" id="hist-sub">Newest first · times in ET</span>
         </div>
-        <div id="hist-body"><span class="skeleton pf-sk"></span></div>
+        <div id="hist-body" aria-busy="true">
+          <div class="pf-sk-rows" aria-hidden="true">
+            <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+          </div>
+        </div>
       </section>
     </div>
   </main>

@@ -24,41 +24,54 @@
         <p class="admin-lede">Create accounts, set roles, reset passwords and see who did what. Admins cannot see anyone else's journal, P&amp;L, portfolios or keys.</p></div>
     </div>
 
-    <div class="grid">
-      <section class="card col-4" aria-labelledby="new-h">
-        <div class="card-h"><h2 class="card-title" id="new-h">Add a user</h2></div>
-        <form class="stack" id="new-form" novalidate>
-          <div class="field"><label class="field-label" for="new-name">Username</label>
-            <input class="field-input" id="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="new-hint new-msg">
-            <span class="field-hint" id="new-hint">3 to 32 characters: lowercase letters, digits, dot, dash, underscore</span></div>
-          <div class="field"><label class="field-label" for="new-role">Role</label>
-            <select class="field-input" id="new-role">
-              <option value="trader" selected>Trader: trades their own account</option>
-              <option value="viewer">Viewer: read-only</option>
-              <option value="admin">Admin: trader who also manages users</option>
-            </select></div>
-          <p class="field-hint">They get a temporary password and must change it at first sign-in.</p>
-          <p class="field-error" id="new-msg" role="alert"></p>
-          <button class="btn btn-go btn-block" id="new-go" type="submit">Create user</button>
-        </form>
+    <div class="grid admin-grid">
+      <section class="admin-group admin-new col-4" aria-labelledby="new-h">
+        <h2 class="admin-group-h" id="new-h">Add a user</h2>
+        <p class="admin-group-sub">They get a temporary password, shown once.</p>
+        <div class="card admin-card">
+          <form class="stack" id="new-form" novalidate>
+            <div class="field"><label class="field-label" for="new-name">Username</label>
+              <input class="field-input" id="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="new-hint new-msg">
+              <span class="field-hint" id="new-hint">3 to 32 characters: lowercase letters, digits, dot, dash, underscore</span></div>
+            <div class="field"><label class="field-label" for="new-role">Role</label>
+              <select class="field-input" id="new-role">
+                <option value="trader" selected>Trader: trades their own account</option>
+                <option value="viewer">Viewer: read-only</option>
+                <option value="admin">Admin: trader who also manages users</option>
+              </select></div>
+            <p class="field-hint">They must choose a new password the first time they sign in.</p>
+            <p class="field-error" id="new-msg" role="alert"></p>
+            <button class="btn btn-go btn-block" id="new-go" type="submit">Create user</button>
+          </form>
+        </div>
       </section>
 
-      <section class="card col-8" aria-labelledby="users-h">
-        <div class="card-h"><h2 class="card-title" id="users-h">Users <span class="pill admin-count" id="users-sub"></span></h2>
-          <button class="btn btn-quiet btn-sm" id="users-refresh" type="button">Refresh</button></div>
-        <div id="users-list" aria-live="polite"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
-        <p class="notice admin-note">Disabling a user signs them out and stops their autopilot. It does <b>not</b> close their positions at their broker. The owner account is managed from the server's command line (<code>adt user</code>).</p>
+      <section class="admin-group admin-users col-8" aria-labelledby="users-h">
+        <div class="admin-group-row">
+          <div><h2 class="admin-group-h" id="users-h">Users <span class="pill admin-count" id="users-sub"></span></h2>
+            <p class="admin-group-sub">Roles, sign-in status and sessions.</p></div>
+          <button class="btn btn-quiet btn-sm" id="users-refresh" type="button">Refresh</button>
+        </div>
+        <div class="card admin-card admin-card-flush">
+          <div id="users-list" aria-live="polite"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
+        </div>
+        <p class="admin-note" id="users-note"><span class="admin-note-ico" aria-hidden="true"></span><span>Disabling a user signs them out and stops their autopilot. It does <b>not</b> close their positions at their broker. The owner account is managed from the server's command line (<code>adt user</code>).</span></p>
       </section>
 
-      <section class="card col-12" aria-labelledby="au-h">
-        <div class="card-h"><h2 class="card-title" id="au-h">Audit log</h2><span class="dim small">Newest first, in your time zone</span></div>
-        <form class="admin-filters" id="au-form">
-          <div class="field"><label class="field-label" for="au-user">User</label><select class="field-input" id="au-user"><option value="">Everyone</option></select></div>
-          <div class="field"><label class="field-label" for="au-action">Action</label><select class="field-input" id="au-action"><option value="">Every action</option></select></div>
-          <div class="field"><label class="field-label" for="au-limit">Rows</label><select class="field-input" id="au-limit"><option>50</option><option selected>100</option><option>250</option></select></div>
-        </form>
-        <div id="au-body"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
-        <div class="card-foot"><button class="btn btn-quiet btn-block" id="au-more" type="button" hidden>Show older</button></div>
+      <section class="admin-group admin-audit col-12" aria-labelledby="au-h">
+        <div class="admin-group-row">
+          <div><h2 class="admin-group-h" id="au-h">Audit log</h2>
+            <p class="admin-group-sub">Newest first, in your time zone.</p></div>
+        </div>
+        <div class="card admin-card">
+          <form class="admin-filters" id="au-form">
+            <div class="field"><label class="field-label" for="au-user">User</label><select class="field-input" id="au-user"><option value="">Everyone</option></select></div>
+            <div class="field"><label class="field-label" for="au-action">Action</label><select class="field-input" id="au-action"><option value="">Every action</option></select></div>
+            <div class="field"><label class="field-label" for="au-limit">Rows</label><select class="field-input" id="au-limit"><option>50</option><option selected>100</option><option>250</option></select></div>
+          </form>
+          <div id="au-body"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
+          <div class="card-foot"><button class="btn btn-quiet btn-block" id="au-more" type="button" hidden>Show older</button></div>
+        </div>
       </section>
     </div>
   </main>

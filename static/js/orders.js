@@ -1,11 +1,20 @@
 /**
- * Portfolio (/portfolio): "What do I hold, what is working, what happened?"
- * A summary strip, then Positions (stop, target and who opened them), Open orders and History as
- * full-width tables, for the Alpaca account or a local portfolio. Spec: design canvas Portfolio.
+ * Portfolio (/portfolio): "What do I hold, what is waiting, what happened?"
+ * v2 "Clear Signal". Spec: design board Portfolio, WhatChanged rows 10 and 11.
  *
- * "Close…" and "Cancel…" are quiet buttons that only open a confirmation sheet. The sheet states
- * the order that would be sent, the estimated result and the open orders that go with it; the
- * solid red button exists only there. LIVE keeps the typed confirmation.
+ *   Summary    the portfolio value as the one hero figure, with the open profit beside it (arrow and
+ *              sign). Booked profit is its own figure and is never added to the open one.
+ *   Positions  shares (free to sell / held by exit orders), entry, last, value, open profit, and a
+ *              stop-to-target track; "N lots" opens each lot's own stop and target.
+ *   Open       exit orders grouped as pairs under their position, in plain words ("Sell if it rises
+ *              to", "Sell if it falls to"); orders that do not pair stand on their own. "Cancel
+ *              several" selects pairs and orders and cancels them one by one with progress.
+ *   History    finished broker orders, or a local portfolio's recorded trades.
+ *
+ * Close position (broker, long): a sheet that says what is sold, roughly what you get and what
+ * happens to the exits, then shows each step while API.sellPosition runs, then the booked result.
+ * Local ("record") portfolios and short positions keep the order-based close they always had.
+ * LIVE keeps the typed confirmation.
  */
 (() => {
   'use strict';
@@ -21,6 +30,7 @@
   const S = {
     user: null, config: null, source: 'alpaca', tab: 'positions', account: null, lots: null, portfolio: null, portfolios: [],
     quotes: {}, booked: null, flash: null, shown: PAGE, loaded: false, lotsOpen: new Set(),
+    selecting: false, selected: new Set(), selIndex: new Map(), batching: false, lastPx: {},
   };
 
   const isViewer = () => S.user?.role === 'viewer';
@@ -30,10 +40,14 @@
   const later = (fn, ms) => { let t = null; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const locked = () => (isViewer() ? ` disabled title="${esc(VIEW_ONLY)}"` : '');
-  const shares = (n) => `${n.toLocaleString('en-US')} share${n === 1 ? '' : 's'}`;
+  const shares = (n) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 6 })} share${Number(n) === 1 ? '' : 's'}`;
   const qtyText = (v) => { const n = fmt.num(v); return n === null ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: 6 }); };
   const listText = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
   const dash = '<span class="pf-quiet">—</span>';
+  const symTile = (s) => `<span class="sym" aria-hidden="true">${esc(String(s).slice(0, 4))}</span>`;
+  const NOT_LISTED = 'The broker’s order list does not give this stop’s price. It is drawn on the chart.';
 
   /* ═══ Small renderers ═══ */
   const etDay = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'short', day: 'numeric' });
@@ -45,6 +59,7 @@
     const label = day === today ? 'Today' : day.slice(-4) === today.slice(-4) ? day.replace(/,? \d{4}$/, '') : day;
     return `${label} ${fmt.etTime(t)}`;
   }
+  const clockEt = (t) => `${new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', second: '2-digit' })} ET`;
   function by(agent) {
     if (!agent) return dash;
     const known = Object.prototype.hasOwnProperty.call(UI.AGENTS, agent);
@@ -56,7 +71,8 @@
     const s = String(st || '').toLowerCase();
     const kind = s === 'filled' ? 'pill-ok' : ['canceled', 'cancelled', 'expired', 'rejected'].includes(s) ? 'pill-bad' : OPEN.has(s) ? 'pill-warn' : '';
     const text = s.replace(/_/g, ' ').replace('canceled', 'cancelled') || '—';
-    return `<span class="pill ${kind}">${esc(text.charAt(0).toUpperCase() + text.slice(1))}</span>`;
+    const ico = s === 'filled' ? UI.icon('check', 'icon-sm') : kind === 'pill-bad' ? UI.icon('x', 'icon-sm') : '';
+    return `<span class="pill ${kind}">${ico}${esc(cap(text))}</span>`;
   }
   function money(v, pct) {
     const n = fmt.num(v);
@@ -64,20 +80,38 @@
     const p = fmt.num(pct);
     return UI.delta(n, `${fmt.money(n, true)}${p === null ? '' : ` (${fmt.pct(p)})`}`);
   }
+  /** A price with the direction it waits for: arrow plus figure, never colour alone. */
+  const pxDir = (v, dir) => `<span class="pf-px pf-px-${dir}">${UI.arrow(dir)}${esc(fmt.px(v))}</span>`;
+
   /**
-   * One table. cols: [{label, cls?, sr?}] (sr: the heading is for screen readers only);
-   * rows: [[cell html, ...]]. On a phone the CSS stacks each row as a card and shows data-label
-   * before each cell, so the explicit roles keep the table semantics there.
+   * One table. cols: [{label, cls?, sr?}] (sr: the heading is for screen readers only).
+   * rows: arrays of cell html, or {cells, attrs, cls, after} where `after` is a whole extra <tr>
+   * (a lots panel, say) and a cell may be {html, span, cls, label}. On a phone the CSS stacks each
+   * row as a card and shows data-label before each cell, so the explicit roles keep the table
+   * semantics there.
    */
   function table(kind, cols, rows) {
     const head = cols.map((c) => `<th scope="col" role="columnheader"${c.cls ? ` class="${c.cls}"` : ''}>${c.sr ? `<span class="sr-only">${esc(c.label)}</span>` : esc(c.label)}</th>`).join('');
-    const body = rows.map((r) => `<tr role="row">${r.map((cell, i) => `<td role="cell" data-label="${esc(cols[i].label)}"${cols[i].cls ? ` class="${cols[i].cls}"` : ''}>${cell}</td>`).join('')}</tr>`).join('');
+    const body = rows.map((r) => {
+      const row = Array.isArray(r) ? { cells: r } : r;
+      let ci = 0;
+      const tds = row.cells.map((cell) => {
+        const c = cell && typeof cell === 'object' ? cell : { html: cell };
+        const col = cols[ci] || {};
+        ci += c.span || 1;
+        // A cell that spans columns takes none of the column's own classes (alignment, width).
+        const cls = [c.span ? '' : col.cls, c.cls].filter(Boolean).join(' ');
+        return `<td role="cell" data-label="${esc(c.label ?? col.label ?? '')}"${c.span ? ` colspan="${c.span}"` : ''}${cls ? ` class="${cls}"` : ''}>${c.html}</td>`;
+      }).join('');
+      return `<tr role="row"${row.cls ? ` class="${row.cls}"` : ''}${row.attrs || ''}>${tds}</tr>${row.after || ''}`;
+    }).join('');
     return `<div class="table-wrap pf-wrap"><table class="table pf-table pf-table-${kind}" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${body}</tbody></table></div>`;
   }
-  /** Repaint a region without losing keyboard focus on one of its buttons. */
+  /** Repaint a region without losing keyboard focus on one of its controls. */
   function swap(node, html) {
     const key = node.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     node.innerHTML = html;
+    node.removeAttribute('aria-busy');
     if (key) node.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
 
@@ -97,6 +131,8 @@
     S.portfolio = null;
     S.flash = null;
     S.shown = PAGE;
+    S.selecting = false;
+    S.selected.clear();
     paintSources();
     refresh();
   }
@@ -112,12 +148,6 @@
     history.replaceState(null, '', `${location.pathname}${location.search}#${S.tab}`);
   });
   $('src').addEventListener('change', (e) => setSource(e.target.value));
-  // The toggle event does not bubble; capture it so an opened "N lots" survives the next repaint.
-  $('pos-body').addEventListener('toggle', (e) => {
-    const sym = e.target.dataset && e.target.dataset.lots;
-    if (!sym) return;
-    if (e.target.open) S.lotsOpen.add(sym); else S.lotsOpen.delete(sym);
-  }, true);
 
   /* ═══ Data ═══ */
   async function refresh() {
@@ -136,7 +166,7 @@
     } catch (err) {
       if (err.redirecting) return;
       if (err.status === 404 && !onBroker()) { UI.toast(`The portfolio ${S.source} no longer exists.`, { kind: 'warn' }); await loadPortfolios(); setSource(brokerMode() ? 'alpaca' : S.portfolios[0] || 'default'); return; }
-      problem = { kind: 'bad', text: err.network ? "Can't reach the server. This page tries again by itself." : `Could not load (${err.message}).` };
+      problem = { kind: 'bad', text: err.network ? "Can't reach the server. This page tries again by itself." : `Could not load: ${UI.brokerReason(err.message)}.` };
     }
     note.hidden = !problem;
     if (problem) { note.className = `notice notice-${problem.kind} pf-note`; note.textContent = problem.text; }
@@ -148,12 +178,18 @@
     try { S.portfolios = (await API.getPortfolios()).map((p) => p.name); } catch (err) { if (err.redirecting) throw err; }
   }
 
-  /* ═══ Model ═══ */
+  /* ═══ Model: positions ═══ */
   function positions() {
     if (onBroker()) {
       const snap = S.account?.connected ? S.account.positions || [] : [];
       const lots = new Map((S.lots || []).map((p) => [p.symbol, p]));
-      return snap.map((p) => ({ ...p, lots: lots.get(p.symbol)?.lots || [], unattributed_qty: lots.get(p.symbol)?.unattributed_qty || 0 }));
+      return snap.map((p) => {
+        const lp = lots.get(p.symbol) || {};
+        return {
+          ...p, lots: lp.lots || [], unattributed_qty: lp.unattributed_qty || 0,
+          qty_available: p.qty_available ?? lp.qty_available, qty_held: p.qty_held ?? lp.qty_held,
+        };
+      });
     }
     const fills = S.portfolio?.fills || [];
     return (S.portfolio?.positions || []).map((p) => {
@@ -181,6 +217,15 @@
       pct: fresh && entry ? (last / entry - 1) * 100 * Math.sign(qty || 1) : fmt.num(p.unrealized_plpc),
     };
   }
+  /** Shares free to sell and shares held by open orders. Without the broker's split, all are free. */
+  function freeHeld(p) {
+    const qty = Math.abs(fmt.num(p.qty) || 0);
+    let free = fmt.num(p.qty_available), held = fmt.num(p.qty_held);
+    if (free === null && held === null) return { qty, free: qty, held: 0, known: false };
+    if (free === null) free = Math.max(0, qty - Math.abs(held));
+    if (held === null) held = Math.max(0, qty - Math.abs(free));
+    return { qty, free: Math.abs(free), held: Math.abs(held), known: true };
+  }
   /** The one stop and target every lot shares, or null when lots differ or have none. */
   function sharedLevels(p) {
     const lots = (p.lots || []).filter((l) => l.stop || l.take_profit);
@@ -188,50 +233,144 @@
     if (!lots.every((l) => l.stop === lots[0].stop && l.take_profit === lots[0].take_profit)) return null;
     return { stop: fmt.num(lots[0].stop), target: fmt.num(lots[0].take_profit) };
   }
-  /** Stop, range and target. With several lots it shows the stop and target nearest the price. */
+  /** Stop, track and target. With several lots it shows the stop and target nearest the price. */
   function levelsCell(p, f) {
     const lots = (p.lots || []).filter((l) => l.stop || l.take_profit);
     if (!lots.length) return '<span class="pf-quiet">None set</span>';
     const all = UI.lotLevels(lots);
     const lv = sharedLevels(p) || { stop: all.stop, target: all.target };
     if (lv.stop === null || lv.target === null || !(lv.target > lv.stop)) {
-      return `<span class="pf-levels">${lv.stop !== null ? `Stop ${esc(fmt.px(lv.stop))}` : ''}${lv.target !== null ? `Target ${esc(fmt.px(lv.target))}` : ''}</span>`;
+      return `<span class="pf-levels">${lv.stop !== null ? `<span><span class="sr-only">Stop </span>${pxDir(lv.stop, 'down')}</span>` : ''}${lv.target !== null ? `<span><span class="sr-only">Target </span>${pxDir(lv.target, 'up')}</span>` : ''}</span>`;
     }
-    const at = (v) => Math.max(0, Math.min(100, ((v - lv.stop) / (lv.target - lv.stop)) * 100)).toFixed(1);
+    const at = (v) => Math.max(0, Math.min(100, ((v - lv.stop) / (lv.target - lv.stop)) * 100));
     const dir = f.last !== null && f.entry !== null ? (f.last >= f.entry ? 'up' : 'down') : '';
-    return `<span class="pf-levels"><span><span class="sr-only">Stop </span>${esc(fmt.px(lv.stop))}</span>`
-      + `<span class="pf-range" aria-hidden="true">${f.entry !== null ? `<i class="pf-range-entry" data-at="${at(f.entry)}"></i>` : ''}${f.last !== null ? `<i class="pf-range-now ${dir}" data-at="${at(f.last)}"></i>` : ''}</span>`
-      + `<span><span class="sr-only">target </span>${esc(fmt.px(lv.target))}</span></span>`;
+    let marks = '';
+    if (f.entry !== null && f.last !== null) {
+      const a = Math.min(at(f.entry), at(f.last)), b = Math.max(at(f.entry), at(f.last));
+      marks += `<em class="${dir}" data-at="${a.toFixed(1)}" data-w="${(b - a).toFixed(1)}"></em>`;
+    }
+    if (f.entry !== null) marks += `<i data-at="${at(f.entry).toFixed(1)}"></i>`;
+    if (f.last !== null) marks += `<b class="${dir}" data-at="${at(f.last).toFixed(1)}"></b>`;
+    const where = f.last === null ? '' : f.last <= lv.stop ? 'at or below the stop' : f.last >= lv.target ? 'at or above the target' : `${Math.round(at(f.last))}% of the way from stop to target`;
+    return `<span class="pf-levels"><span><span class="sr-only">Stop </span>${pxDir(lv.stop, 'down')}</span>`
+      + `<span class="pf-trk" aria-hidden="true">${marks}</span>`
+      + `<span><span class="sr-only">target </span>${pxDir(lv.target, 'up')}</span>${where ? `<span class="sr-only">, price ${esc(where)}</span>` : ''}</span>`;
   }
-  /** "3 lots": every lot's own stop and target, kept open across repaints. */
-  function lotsCell(p) {
+  /** "4 lots": opens a panel under the row with each lot's own stop and target. */
+  function lotsButton(p) {
     const all = UI.lotLevels((p.lots || []).filter((l) => l.stop || l.take_profit));
     if (all.count < 2 || all.same) return '';
-    const items = all.rows.map((l) => `<li>${esc(`${l.qty === null ? '' : `${shares(l.qty)}: `}stop ${l.stop === null ? 'none' : fmt.px(l.stop)}, target ${l.target === null ? 'none' : fmt.px(l.target)}`)}</li>`).join('');
-    return `<details class="pf-lots" data-lots="${esc(p.symbol)}"${S.lotsOpen.has(p.symbol) ? ' open' : ''}><summary data-key="lots-${esc(p.symbol)}" title="The stop and target nearest the price are shown. Open for each lot.">${all.count} lots<span class="sr-only">: the nearest stop and target are shown. Show each lot</span></summary><ul class="pf-lots-list">${items}</ul></details>`;
+    const open = S.lotsOpen.has(p.symbol), sym = esc(p.symbol);
+    return `<button type="button" class="pf-lots-btn" data-lots="${sym}" data-key="lots-${sym}" aria-expanded="${open}" aria-controls="lots-${sym}">`
+      + `${all.count} lots${UI.icon('chevD', 'icon-sm')}<span class="sr-only">: the nearest stop and target are shown. Show each lot</span></button>`;
   }
-  /** CSP forbids style attributes in markup, so the range marks are placed through the CSSOM. */
-  function placeMarks(root) { root.querySelectorAll('[data-at]').forEach((n) => { n.style.left = `${n.dataset.at}%`; }); }
+  function lotsPanel(p, f, span) {
+    const lots = (p.lots || []).filter((l) => l.stop || l.take_profit);
+    const all = UI.lotLevels(lots);
+    if (all.count < 2 || all.same) return '';
+    const sym = esc(p.symbol);
+    const rows = lots.map((l, i) => {
+      const q = fmt.num(l.qty), e = fmt.num(l.entry_price);
+      const now = f.last !== null && e !== null && q !== null ? (f.last - e) * q : null;
+      return `<tr><th scope="row">Lot ${i + 1}</th><td>${esc(whenEt(l.opened_at))}</td><td class="r">${esc(qtyText(q))}</td><td class="r">${esc(fmt.px(e))}</td>`
+        + `<td class="r">${l.stop ? pxDir(l.stop, 'down') : dash}</td><td class="r">${l.take_profit ? pxDir(l.take_profit, 'up') : dash}</td><td class="r">${money(now)}</td></tr>`;
+    }).join('');
+    return `<tr class="pf-lots-tr" id="lots-${sym}" role="row"${S.lotsOpen.has(p.symbol) ? '' : ' hidden'}><td role="cell" colspan="${span}"><div class="pf-lots">`
+      + `<div class="pf-lots-scroll"><table class="table pf-lots-table"><caption class="sr-only">Each ${sym} lot</caption><thead><tr><th scope="col">${sym} lots</th><th scope="col">Bought</th><th scope="col" class="r">Shares</th><th scope="col" class="r">Entry</th><th scope="col" class="r">Stop</th><th scope="col" class="r">Target</th><th scope="col" class="r">Now</th></tr></thead>`
+      + `<tbody>${rows}</tbody></table></div><p class="pf-lots-note">The ${sym} row shows the nearest stop and the nearest target across the ${all.count} lots.</p></div></td></tr>`;
+  }
+  /** CSP forbids style attributes in markup, so track marks are placed through custom properties. */
+  function placeMarks(root) {
+    root.querySelectorAll('[data-at]').forEach((n) => {
+      n.style.setProperty('--at', `${n.dataset.at}%`);
+      if (n.dataset.w !== undefined) n.style.setProperty('--w', `${n.dataset.w}%`);
+    });
+  }
 
+  /* ═══ Model: open orders ═══ */
   const openOrders = () => (onBroker() ? (S.account?.orders || []).filter((o) => OPEN.has(String(o.status))) : []);
   const lotsOf = (symbol) => (S.lots || []).find((p) => p.symbol === symbol)?.lots || [];
+  const typeOf = (o) => String(o.type || o.order_type || 'market').toLowerCase();
+  const isTarget = (o) => o.side === 'sell' && typeOf(o) === 'limit';
+  const isStop = (o) => o.side === 'sell' && typeOf(o).startsWith('stop');
+  /**
+   * The stop and target order ids a lot links to, when the positions answer carries them. Several
+   * spellings are read so the page keeps working as the server answer grows.
+   */
+  function lotLinks(l) {
+    const id = (v) => (v === null || v === undefined || v === '' ? null : String(v));
+    const ex = l.exit_orders || l.exits || {};
+    let stop = id(l.stop_order_id ?? l.stop_id ?? ex.stop ?? ex.stop_order_id);
+    let target = id(l.take_profit_order_id ?? l.target_order_id ?? l.tp_order_id ?? l.take_profit_id ?? ex.take_profit ?? ex.target ?? ex.take_profit_order_id);
+    for (const leg of Array.isArray(l.legs) ? l.legs : []) {
+      const t = String(leg.type || leg.order_type || leg.kind || '').toLowerCase();
+      if (!stop && (t.startsWith('stop') || t === 'stop_loss')) stop = id(leg.id);
+      if (!target && (t === 'limit' || t === 'take_profit' || t === 'target')) target = id(leg.id);
+    }
+    return { stop, target };
+  }
   /** The lots an exit order can belong to: for a stop, the lots of the target placed with it. */
   function lotsForLeg(o) {
-    const lots = lotsOf(o.symbol), qty = fmt.num(o.qty), type = String(o.type || '').toLowerCase();
+    const lots = lotsOf(o.symbol), qty = fmt.num(o.qty), type = typeOf(o);
     if (o.side !== 'sell' || !lots.length) return [];
+    const linked = lots.filter((l) => { const k = lotLinks(l); return k.stop === String(o.id) || k.target === String(o.id); });
+    if (linked.length) return linked;
     const sameQty = lots.filter((l) => fmt.num(l.qty) === qty);
     if (type === 'limit') return sameQty.filter((l) => fmt.num(l.take_profit) === fmt.num(o.limit_price));
     if (!type.startsWith('stop')) return [];
     const sp = fmt.num(o.stop_price);
     if (sp !== null) { const byStop = sameQty.filter((l) => fmt.num(l.stop) === sp); if (byStop.length) return byStop; }
     // A bracket's stop and target are sent together: same symbol, size and time.
-    const twins = openOrders().filter((x) => x !== o && x.symbol === o.symbol && x.side === 'sell' && String(x.type).toLowerCase() === 'limit'
+    const twins = openOrders().filter((x) => x !== o && x.symbol === o.symbol && isTarget(x)
       && fmt.num(x.qty) === qty && x.submitted_at && x.submitted_at === o.submitted_at);
     if (twins.length === 1) {
       const viaTwin = sameQty.filter((l) => l.stop && fmt.num(l.take_profit) === fmt.num(twins[0].limit_price));
       if (viaTwin.length) return viaTwin;
     }
     return sameQty.filter((l) => l.stop);
+  }
+  /**
+   * Open orders grouped by symbol: exit pairs (one stop and one target that go together) and the
+   * orders that do not pair. Pairs come from the lot links first, then from a bracket's two legs
+   * sent at the same moment, then from a lot whose stop and target match both prices.
+   */
+  function orderGroups() {
+    const list = openOrders();
+    const left = new Set(list);
+    const byId = new Map(list.map((o) => [String(o.id), o]));
+    const pairs = [];
+    const take = (t, s, lot) => {
+      left.delete(t); left.delete(s);
+      pairs.push({ key: `p:${t.id}:${s.id}`, symbol: t.symbol, target: t, stop: s, lot: lot || null, qty: fmt.num(t.qty), placed: [t.submitted_at, s.submitted_at].filter(Boolean).sort()[0] || null });
+    };
+    for (const p of S.lots || []) {
+      for (const l of p.lots || []) {
+        const k = lotLinks(l);
+        const t = k.target && byId.get(k.target), s = k.stop && byId.get(k.stop);
+        if (t && s && left.has(t) && left.has(s)) take(t, s, l);
+      }
+    }
+    const targets = () => [...left].filter(isTarget);
+    const stops = () => [...left].filter(isStop);
+    for (const t of targets()) {
+      const twins = stops().filter((s) => s.symbol === t.symbol && fmt.num(s.qty) === fmt.num(t.qty) && t.submitted_at && s.submitted_at === t.submitted_at);
+      if (twins.length === 1) take(t, twins[0], lotsForLeg(t)[0]);
+    }
+    for (const t of targets()) {
+      const lot = lotsOf(t.symbol).find((l) => fmt.num(l.qty) === fmt.num(t.qty) && fmt.num(l.take_profit) === fmt.num(t.limit_price) && l.stop);
+      if (!lot) continue;
+      const cands = stops().filter((s) => s.symbol === t.symbol && fmt.num(s.qty) === fmt.num(t.qty)
+        && (fmt.num(s.stop_price) === null || fmt.num(s.stop_price) === fmt.num(lot.stop)));
+      if (cands.length === 1) take(t, cands[0], lot);
+    }
+    const held = new Set(positions().map((p) => p.symbol));
+    const syms = [...new Set(list.map((o) => o.symbol))].sort((a, b) => (Number(held.has(b)) - Number(held.has(a))) || String(a).localeCompare(String(b)));
+    const newest = (a, b) => String(b.placed || b.submitted_at || '').localeCompare(String(a.placed || a.submitted_at || ''));
+    return syms.map((symbol) => ({
+      symbol,
+      pairs: pairs.filter((p) => p.symbol === symbol).sort(newest),
+      singles: list.filter((o) => o.symbol === symbol && left.has(o)).sort(newest),
+    }));
   }
   /** Who an order is from. An exit leg carries no agent of its own, so it takes its lot's when the lots agree. */
   function orderAgent(o) {
@@ -244,7 +383,7 @@
   /** "Autopilot, automatic exit"; an exit whose buy can't be found says so instead of a bare "Other". */
   function orderBy(o) {
     const a = orderAgent(o);
-    const type = String(o.type || '').toLowerCase();
+    const type = typeOf(o);
     const exit = o.side === 'sell' && (type === 'limit' || type.startsWith('stop') || type === 'trailing_stop');
     if (a.leg) return `<span class="pf-by-wrap">${by(a.agent)}<span class="pf-by-note">automatic exit</span></span>`;
     if (a.agent === 'other') {
@@ -264,11 +403,11 @@
     return pick.length && pick.every((l) => l.stop === pick[0].stop) ? fmt.num(pick[0].stop) : null;
   }
   function orderKind(o) {
-    const type = String(o.type || 'market').toLowerCase(), sell = o.side === 'sell';
-    if (type.startsWith('stop')) return { word: 'Stop', hint: sell ? 'sell if it falls to' : 'buy if it rises to', price: stopPrice(o) ?? (type === 'stop_limit' ? fmt.num(o.limit_price) : null), stop: true };
-    if (type === 'limit') return { word: 'Limit', hint: sell ? 'sell if it rises to' : 'buy if it falls to', price: fmt.num(o.limit_price) };
+    const type = typeOf(o), sell = o.side === 'sell';
+    if (type.startsWith('stop')) return { word: 'Stop', hint: sell ? 'sell if it falls to' : 'buy if it rises to', dir: sell ? 'down' : 'up', price: stopPrice(o) ?? (type === 'stop_limit' ? fmt.num(o.limit_price) : null), stop: true };
+    if (type === 'limit') return { word: 'Limit', hint: sell ? 'sell if it rises to' : 'buy if it falls to', dir: sell ? 'up' : 'down', price: fmt.num(o.limit_price) };
     if (type === 'trailing_stop') return { word: 'Trailing stop', hint: 'follows the price', price: null, stop: true };
-    return { word: type === 'market' ? 'Market' : type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), hint: 'at the next price', price: null };
+    return { word: type === 'market' ? 'Market' : cap(type.replace(/_/g, ' ')), hint: 'at the next price', price: null };
   }
   /** "stop at 350.31", "target at 364.99", "limit buy at 120.00": how a sheet names an order. */
   function orderName(o) {
@@ -276,52 +415,88 @@
     const word = k.stop ? 'stop' : k.word === 'Limit' && o.side === 'sell' ? 'target' : `${k.word.toLowerCase()} ${o.side}`;
     return k.price === null ? `${word} order` : `${word} at ${fmt.px(k.price)}`;
   }
+  /** One order in plain words: "Sell if it falls to 340.00", "Buy at the next price". */
+  function orderWords(o) {
+    const k = orderKind(o), verb = o.side === 'sell' ? 'Sell' : 'Buy';
+    if (k.word === 'Trailing stop') return `<span class="pf-words">${verb} on a trailing stop <small>follows the price</small></span>`;
+    if (k.price === null && k.stop) return `<span class="pf-words">${verb} if it ${o.side === 'sell' ? 'falls' : 'rises'} to its stop <small title="${esc(NOT_LISTED)}">price not listed</small></span>`;
+    if (k.price === null) return `<span class="pf-words">${verb} ${esc(k.hint)}</span>`;
+    return `<span class="pf-words">${verb} if it ${k.dir === 'up' ? 'rises' : 'falls'} to ${pxDir(k.price, k.dir)}</span>`;
+  }
 
-  /* ═══ Rendering ═══ */
+  /* ═══ Rendering: summary ═══ */
   const stat = (label, html) => `<div class="pf-stat"><span class="pf-stat-l">${esc(label)}</span>${html}</div>`;
   const figure = (v) => `<span class="pf-stat-v">${esc(fmt.money(v))}</span>`;
   function paintSummary() {
+    const box = $('sum');
+    if (!S.loaded) return;
+    box.removeAttribute('aria-busy');
     const list = positions();
-    const open = list.length ? list.reduce((sum, p) => sum + (figures(p).upl || 0), 0) : 0;
-    let html;
+    let open = 0, cost = 0;
+    for (const p of list) { const f = figures(p); open += f.upl || 0; if (f.entry !== null) cost += Math.abs(f.entry * f.qty); }
+    const openPct = cost ? (open / cost) * 100 : null;
+    let value, pill, ready, stats;
     if (onBroker()) {
-      const a = S.account?.connected ? S.account.account || {} : {};
-      html = stat('Equity', figure(a.equity)) + stat('Today', money(a.day_pl, a.day_pl_pct))
-        + stat('Open P&L', S.account?.connected ? money(open) : dash)
-        + stat('Booked, last 24 hours', money(S.booked)) + stat('Buying power', figure(a.buying_power));
+      ready = !!S.account?.connected;
+      const a = ready ? S.account.account || {} : {};
+      value = fmt.num(a.equity);
+      pill = live() ? '<span class="pill pill-live">Alpaca LIVE</span>' : '<span class="pill pill-paper">Alpaca paper</span>';
+      stats = stat('Today', ready ? money(a.day_pl, a.day_pl_pct) : dash) + stat('Booked profit, last 24 hours', money(S.booked)) + stat('Buying power', ready ? figure(a.buying_power) : dash);
     } else {
       const p = S.portfolio || {};
-      html = stat('Equity', figure(p.equity)) + stat('Cash', figure(p.cash))
-        + stat('Open P&L', S.portfolio ? money(open) : dash)
-        + stat('Booked, all time', money(p.realized_pl))
+      ready = !!S.portfolio;
+      value = fmt.num(p.equity);
+      pill = '<span class="pill">Recorded only</span>';
+      stats = stat('Cash', ready ? figure(p.cash) : dash) + stat('Booked profit, all time', money(p.realized_pl))
         + stat('Total return', fmt.num(p.total_return_pct) === null ? dash : UI.delta(p.total_return_pct, fmt.pct(p.total_return_pct)));
     }
-    $('sum').innerHTML = html;
+    const openLine = !ready ? '<span class="pf-quiet">Not available right now</span>'
+      : list.length ? `${money(open, openPct)}<span class="pf-hero-word">open profit on ${plural(list.length, 'position')}</span>`
+        : '<span class="pf-hero-word">Nothing open, so no open profit</span>';
+    box.innerHTML = `<div class="pf-hero"><div class="pf-hero-l"><span class="pf-hero-label">Portfolio value</span>${pill}</div>`
+      + `<div class="hero pf-hero-v">${value === null ? '—' : esc(fmt.money(value))}</div><div class="pf-hero-sub">${openLine}</div></div>`
+      + `<div class="pf-stats">${stats}</div>`;
   }
 
+  /* ═══ Rendering: positions ═══ */
   function flashHtml() {
     if (!S.flash) return '';
     return `<div class="notice notice-ok pf-flash" role="status">${UI.icon('check')}<div><b>${esc(S.flash.title)}</b><span class="pf-flash-body">${esc(S.flash.body)}</span></div></div>`;
   }
-  function positionRow(p) {
-    const f = figures(p), sym = esc(p.symbol);
-    return [
-      `<b class="pf-sym">${sym}</b>`,
-      esc(qtyText(p.qty)),
-      esc(fmt.px(f.entry)),
-      `<span data-f="last">${esc(fmt.px(f.last))}</span>`,
-      `<span data-f="value">${esc(fmt.money(f.value))}</span>`,
-      `<span data-f="upl">${money(f.upl, f.pct)}</span>`,
-      `<span class="pf-lv"><span data-f="levels">${levelsCell(p, f)}</span>${lotsCell(p)}</span>`,
-      by(who(p)),
-      `<span class="pf-acts"><a class="btn btn-sm" href="/trade/${encodeURIComponent(p.symbol)}" data-key="chart-${sym}">${UI.icon('chart', 'icon-md')}Chart<span class="sr-only"> ${sym}</span></a>`
-        + `<button type="button" class="btn btn-stop btn-sm" data-close="${sym}" data-key="close-${sym}"${locked()}>Close…<span class="sr-only"> ${sym} position</span></button></span>`,
-    ];
+  function sharesCell(p) {
+    const fh = freeHeld(p);
+    let sub = '';
+    if (fh.known && fh.qty > 0) {
+      if (fh.held <= 1e-9) sub = 'all free to sell';
+      else if (fh.free <= 1e-9) sub = 'all held by exits';
+      else sub = `${qtyText(fh.free)} free · ${qtyText(fh.held)} held`;
+    }
+    const title = fh.known && fh.held > 0 ? ` title="${esc(`${qtyText(fh.held)} held by open stop and target orders, ${qtyText(fh.free)} free to sell`)}"` : '';
+    return `<span class="pf-qty"${title}><b>${esc(qtyText(p.qty))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
   }
   const POS_COLS = [
-    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Qty', cls: 'r' }, { label: 'Entry', cls: 'r' }, { label: 'Last', cls: 'r' }, { label: 'Value', cls: 'r' },
-    { label: 'Open P&L', cls: 'r' }, { label: 'Stop → target' }, { label: 'Opened by' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
+    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Shares', cls: 'r' }, { label: 'Entry', cls: 'r' }, { label: 'Last', cls: 'r' }, { label: 'Value', cls: 'r' },
+    { label: 'Open profit', cls: 'r' }, { label: 'Stop to target', cls: 'pf-c-lv' }, { label: 'Opened by' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
   ];
+  function positionRow(p) {
+    const f = figures(p), sym = esc(p.symbol);
+    return {
+      attrs: ` data-sym="${sym}"`,
+      cells: [
+        `<span class="pf-symcell">${symTile(p.symbol)}<b class="pf-sym">${sym}</b></span>`,
+        sharesCell(p),
+        esc(fmt.px(f.entry)),
+        `<span data-f="last" class="pf-last">${esc(fmt.px(f.last))}</span>`,
+        `<span data-f="value">${esc(fmt.money(f.value))}</span>`,
+        `<span data-f="upl">${money(f.upl, f.pct)}</span>`,
+        `<span class="pf-lv"><span data-f="levels">${levelsCell(p, f)}</span>${lotsButton(p)}</span>`,
+        by(who(p)),
+        `<span class="pf-acts"><a class="btn btn-sm" href="/trade/${encodeURIComponent(p.symbol)}" data-key="chart-${sym}">${UI.icon('chart', 'icon-md')}Chart<span class="sr-only"> ${sym}</span></a>`
+          + `<button type="button" class="btn btn-stop btn-sm" data-close="${sym}" data-key="close-${sym}"${locked()}>Close…<span class="sr-only"> ${sym} position</span></button></span>`,
+      ],
+      after: lotsPanel(p, f, POS_COLS.length),
+    };
+  }
   function paintPositions() {
     const list = positions();
     const count = $('pos-count');
@@ -330,61 +505,144 @@
     $('tabn-positions').textContent = S.loaded ? String(list.length) : '';
     const body = $('pos-body');
     if (!list.length) {
-      const text = onBroker() ? 'When you or an agent buys a stock, it shows up here with its stop and target.' : 'Trades recorded in this portfolio show up here.';
+      const text = onBroker() ? 'Buys show up here with their stop and target, whether you or an agent placed them.' : 'Trades recorded in this portfolio show up here.';
       swap(body, `${flashHtml()}<div class="pf-empty">${UI.empty({ icon: 'portfolio', title: 'No open positions', body: text })}<a class="btn" href="/trade" data-key="go-trade">Go to Trade</a></div>`);
       return;
     }
+    list.forEach((p) => { S.lastPx[p.symbol] = figures(p).last; });
     swap(body, flashHtml() + table('pos', POS_COLS, list.map(positionRow)));
-    body.querySelectorAll('tbody tr').forEach((tr, i) => { tr.dataset.sym = list[i].symbol; });
     placeMarks(body);
   }
   /** New prices change four cells of a row; the row itself, and focus inside it, stay put. */
   function patchPositions() {
     const list = positions();
-    const rows = [...$('pos-body').querySelectorAll('tbody tr')];
+    const rows = [...$('pos-body').querySelectorAll('tbody tr[data-sym]')];
     if (rows.length !== list.length || rows.some((tr, i) => tr.dataset.sym !== list[i].symbol)) { paintPositions(); paintSummary(); return; }
     rows.forEach((tr, i) => {
-      const f = figures(list[i]);
-      const set = (key, html) => { const n = tr.querySelector(`[data-f="${key}"]`); if (n && n.innerHTML !== html) n.innerHTML = html; };
-      set('last', esc(fmt.px(f.last)));
+      const p = list[i], f = figures(p);
+      const set = (key, html) => { const n = tr.querySelector(`[data-f="${key}"]`); if (n && n.innerHTML !== html) n.innerHTML = html; return n; };
+      const lastNode = set('last', esc(fmt.px(f.last)));
+      const before = S.lastPx[p.symbol];
+      if (lastNode && f.last !== null && before !== null && before !== undefined && f.last !== before) {
+        lastNode.classList.remove('tick-up', 'tick-down');
+        void lastNode.offsetWidth; // restart the flash
+        lastNode.classList.add(f.last > before ? 'tick-up' : 'tick-down');
+      }
+      S.lastPx[p.symbol] = f.last;
       set('value', esc(fmt.money(f.value)));
       set('upl', money(f.upl, f.pct));
-      set('levels', levelsCell(list[i], f));
+      set('levels', levelsCell(p, f));
       placeMarks(tr);
     });
     paintSummary();
   }
 
-  const ORD_COLS = [
-    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Side' }, { label: 'Type' }, { label: 'Qty', cls: 'r' }, { label: 'Price', cls: 'r' },
-    { label: 'Placed' }, { label: 'By' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
-  ];
+  /* ═══ Rendering: open orders ═══ */
+  const pairIds = (pair) => [String(pair.target.id), String(pair.stop.id)];
+  function selBox(key, label) {
+    if (!S.selecting) return null;
+    return { html: `<label class="pf-check"><input type="checkbox" data-sel="${esc(key)}" data-key="sel-${esc(key)}"${S.selected.has(key) ? ' checked' : ''}${S.batching ? ' disabled' : ''}><span class="sr-only">Select ${esc(label)}</span></label>`, cls: 'pf-c-sel', label: '' };
+  }
+  function openCols() {
+    const cols = [
+      { label: 'Shares', cls: 'r pf-c-qty' }, { label: 'Sell if it rises to', cls: 'r' }, { label: 'Sell if it falls to', cls: 'r' },
+      { label: 'Placed' }, { label: 'By' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
+    ];
+    return S.selecting ? [{ label: 'Select', cls: 'pf-c-sel', sr: true }, ...cols] : cols;
+  }
   function paintOpen() {
-    const body = $('open-body'), count = $('open-count');
+    const body = $('open-body'), count = $('open-count'), several = $('open-several');
     const list = openOrders();
     count.hidden = !S.loaded || !onBroker();
     count.textContent = String(list.length);
     $('tabn-open').textContent = S.loaded && onBroker() ? String(list.length) : '';
-    $('open-sub').textContent = onBroker() ? 'Waiting at the broker' : '';
-    if (!onBroker()) { swap(body, UI.empty({ icon: 'clock', title: 'Nothing waits here', body: 'Local portfolios fill at the last price at once, so they never have open orders.' })); return; }
-    if (!list.length) { swap(body, UI.empty({ icon: 'clock', title: 'No open orders', body: 'Stops, targets and orders that are still working show up here.' })); return; }
-    swap(body, table('ord', ORD_COLS, list.map((o) => {
-      const k = orderKind(o), filled = fmt.num(o.filled_qty) || 0, id = esc(o.id);
-      return [
-        `<b class="pf-sym">${esc(o.symbol)}</b>`,
-        sideChip(o.side),
-        `<span class="pf-type">${esc(k.word)} <small>${esc(k.hint)}</small></span>`,
-        esc(filled > 0 ? `${qtyText(filled)} of ${qtyText(o.qty)} filled` : qtyText(o.qty)),
-        k.price === null ? (k.stop ? '<span class="pf-quiet" title="The broker\u2019s order list does not give this stop\u2019s price. It is drawn on the chart.">Not listed</span>' : dash) : esc(fmt.px(k.price)),
-        esc(whenEt(o.submitted_at)),
-        orderBy(o),
-        `<span class="pf-acts"><button type="button" class="btn btn-stop btn-sm" data-cancel="${id}" data-key="cancel-${id}"${locked()}>Cancel…<span class="sr-only"> ${esc(orderName(o))} for ${esc(o.symbol)}</span></button></span>`,
-      ];
-    })));
+    several.hidden = !onBroker() || list.length < 2 || isViewer();
+    if (!onBroker()) {
+      $('open-sub').textContent = '';
+      S.selecting = false; S.selected.clear();
+      swap(body, UI.empty({ icon: 'clock', title: 'Nothing waits here', body: 'Local portfolios fill at the last price at once, so they never have open orders.' }));
+      return;
+    }
+    if (!list.length) {
+      $('open-sub').textContent = 'Waiting at the broker';
+      S.selecting = false; S.selected.clear();
+      several.setAttribute('aria-pressed', 'false');
+      swap(body, UI.empty({ icon: 'clock', title: 'No open orders', body: 'Stops, targets and orders that are still working show up here.' }));
+      return;
+    }
+    if (several.hidden) { S.selecting = false; S.selected.clear(); }
+    const groups = orderGroups();
+    const nPairs = groups.reduce((n, g) => n + g.pairs.length, 0), nSingles = groups.reduce((n, g) => n + g.singles.length, 0);
+    $('open-sub').textContent = nPairs
+      ? `${plural(nPairs, 'exit pair')} waiting at the broker. Each pair is one stop and one target; when one fills, the other is cancelled.${nSingles ? ` ${plural(nSingles, 'other order')} ${nSingles === 1 ? 'stands on its' : 'stand on their'} own.` : ''}`
+      : 'Waiting at the broker';
+    several.setAttribute('aria-pressed', String(S.selecting));
+    several.textContent = S.selecting ? 'Done selecting' : 'Cancel several…';
+
+    // Selection survives repaints only for pairs and orders that are still open.
+    S.selIndex = new Map();
+    const cols = openCols(), span = cols.length;
+    const held = new Map(positions().map((p) => [p.symbol, p]));
+    const rows = [];
+    for (const g of groups) {
+      const p = held.get(g.symbol);
+      const what = [g.pairs.length ? plural(g.pairs.length, 'exit pair') : '', g.singles.length ? plural(g.singles.length, g.pairs.length ? 'other order' : 'order') : ''].filter(Boolean).join(' · ');
+      rows.push({
+        cls: 'pf-grp',
+        cells: [{ html: `<span class="pf-grp-h">${symTile(g.symbol)}<b class="pf-sym">${esc(g.symbol)}</b><span class="pf-grp-sub">${esc(p ? `${shares(Math.abs(fmt.num(p.qty) || 0))} held` : 'No position')} · ${esc(what)}</span></span>`, span, label: '', cls: 'pf-c-grp' }],
+      });
+      for (const pair of g.pairs) {
+        const sp = stopPrice(pair.stop), tp = fmt.num(pair.target.limit_price);
+        const filled = (fmt.num(pair.target.filled_qty) || 0) + (fmt.num(pair.stop.filled_qty) || 0);
+        const label = `${g.symbol} exit pair: sell ${qtyText(pair.qty)} if it rises to ${fmt.px(tp)} or falls to ${sp === null ? 'its stop' : fmt.px(sp)}`;
+        S.selIndex.set(pair.key, { ids: pairIds(pair), label, pair, symbol: g.symbol });
+        const box = selBox(pair.key, label);
+        rows.push({
+          cls: `pf-pair${S.selected.has(pair.key) ? ' is-selected' : ''}`,
+          cells: [
+            ...(box ? [box] : []),
+            esc(filled > 0 ? `${qtyText(pair.qty)} (${qtyText(filled)} filled)` : qtyText(pair.qty)),
+            pxDir(tp, 'up'),
+            sp === null ? `<span class="pf-quiet" title="${esc(NOT_LISTED)}">Not listed</span>` : pxDir(sp, 'down'),
+            esc(whenEt(pair.placed)),
+            orderBy(pair.target),
+            S.selecting ? '' : `<span class="pf-acts"><button type="button" class="btn btn-ghost btn-sm pf-cancel" data-cancel-pair="${esc(pair.key)}" data-key="cp-${esc(pair.key)}"${locked()}>Cancel…<span class="sr-only"> ${esc(g.symbol)} exit pair at ${esc(fmt.px(tp))}</span></button></span>`,
+          ],
+        });
+      }
+      for (const o of g.singles) {
+        const key = `o:${o.id}`, id = esc(o.id), filled = fmt.num(o.filled_qty) || 0;
+        S.selIndex.set(key, { ids: [String(o.id)], label: `${o.symbol} ${orderName(o)}`, order: o, symbol: g.symbol });
+        const box = selBox(key, `the ${o.symbol} ${orderName(o)}`);
+        rows.push({
+          cls: `pf-single${S.selected.has(key) ? ' is-selected' : ''}`,
+          cells: [
+            ...(box ? [box] : []),
+            esc(filled > 0 ? `${qtyText(filled)} of ${qtyText(o.qty)} filled` : qtyText(o.qty)),
+            { html: orderWords(o), span: 2, label: 'Order', cls: 'pf-c-words' },
+            esc(whenEt(o.submitted_at)),
+            orderBy(o),
+            S.selecting ? '' : `<span class="pf-acts"><button type="button" class="btn btn-ghost btn-sm pf-cancel" data-cancel="${id}" data-key="cancel-${id}"${locked()}>Cancel…<span class="sr-only"> ${esc(orderName(o))} for ${esc(o.symbol)}</span></button></span>`,
+          ],
+        });
+      }
+    }
+    for (const k of [...S.selected]) if (!S.selIndex.has(k)) S.selected.delete(k);
+    swap(body, table('ord', cols, rows) + selBar());
+  }
+  function selBar() {
+    if (!S.selecting) return '';
+    const keys = [...S.selected], ids = keys.flatMap((k) => S.selIndex.get(k)?.ids || []);
+    const all = S.selIndex.size > 0 && keys.length === S.selIndex.size;
+    const text = keys.length ? `${plural(keys.length, 'item')} selected · ${plural(ids.length, 'order')}` : 'Select the pairs and orders to cancel';
+    return `<div class="pf-selbar" role="group" aria-label="Cancel several"><span class="pf-selbar-t" aria-live="polite">${esc(text)}</span>`
+      + `<button type="button" class="btn btn-quiet btn-sm" data-sel-all data-key="sel-all"${S.batching ? ' disabled' : ''}>${all ? 'Clear all' : 'Select all'}</button>`
+      + `<button type="button" class="btn btn-stop btn-sm" data-sel-cancel data-key="sel-cancel"${keys.length && !S.batching ? '' : ' disabled'}>Cancel selected…</button></div>`;
   }
 
+  /* ═══ Rendering: history ═══ */
   const HIS_COLS = [
-    { label: 'When', cls: 'pf-c-when' }, { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Side' }, { label: 'Qty', cls: 'r' }, { label: 'Price', cls: 'r' }, { label: 'Result' }, { label: 'By' },
+    { label: 'When', cls: 'pf-c-when' }, { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Side' }, { label: 'Shares', cls: 'r' }, { label: 'Price', cls: 'r' }, { label: 'Result' }, { label: 'By' },
   ];
   function paintHistory() {
     const body = $('hist-body');
@@ -392,7 +650,7 @@
     if (onBroker()) {
       const list = (S.account?.orders || []).filter((o) => !OPEN.has(String(o.status)));
       $('hist-sub').textContent = 'Finished orders, newest first · times in ET';
-      if (!list.length) { swap(body, UI.empty({ icon: 'clock', title: 'No orders yet', body: 'Filled, cancelled and rejected orders show up here.' })); return; }
+      if (!list.length) { swap(body, UI.empty({ icon: 'clock', title: 'No orders yet', body: 'Filled, cancelled and refused orders show up here.' })); return; }
       rows = list.map((o) => {
         const filled = fmt.num(o.filled_qty) || 0, qty = fmt.num(o.qty);
         return [
@@ -421,9 +679,172 @@
     paintSources(); paintSummary(); paintPositions(); paintOpen(); paintHistory();
     UI.socket.watch('orders', positions().map((p) => p.symbol));
   }
+  function showHistory() {
+    setTab('history');
+    history.replaceState(null, '', `${location.pathname}${location.search}#history`);
+    $('history').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
 
-  /* ═══ Close a position: quiet button, then a sheet that says exactly what happens ═══ */
+  /* ═══ Close a broker position in one server step ═══ */
+  /** The exit orders on a symbol, counted the way the sheet says them: "4 exit pairs and 1 other exit order". */
+  function exitsOf(symbol) {
+    const g = orderGroups().find((x) => x.symbol === symbol) || { pairs: [], singles: [] };
+    const singles = g.singles.filter((o) => o.side === 'sell');
+    const ids = [...g.pairs.flatMap(pairIds), ...singles.map((o) => String(o.id))];
+    const words = [g.pairs.length ? plural(g.pairs.length, 'exit pair') : '', singles.length ? plural(singles.length, g.pairs.length ? 'other exit order' : 'exit order') : ''].filter(Boolean);
+    return { pairs: g.pairs.length, singles: singles.length, ids, text: listText(words) };
+  }
   function askClose(symbol) {
+    const p = positions().find((x) => x.symbol === symbol);
+    if (!p) return;
+    const f = figures(p);
+    if (!onBroker() || f.qty < 0) { closeByOrder(symbol); return; }
+    const isLive = live();
+    const qty = Math.abs(f.qty);
+    const ex = exitsOf(symbol);
+    const fh = freeHeld(p);
+    const about = f.last === null ? null : f.last * qty;
+    const result = f.last === null || f.entry === null ? null : (f.last - f.entry) * qty;
+    const fact = (k, v) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
+    const box = document.createElement('div');
+    box.className = 'pf-cs';
+    let closed = false, busy = false;
+    const sh = UI.sheet({ title: `Close ${symbol} position`, body: box, danger: true, onClose: () => { closed = true; } });
+    sh.el.classList.add('pf-close-sheet');
+
+    function confirmView() {
+      const where = isLive ? 'LIVE account, real money.' : 'Paper account, pretend money.';
+      let exitNote;
+      if (ex.ids.length) {
+        const verb = ex.pairs + ex.singles === 1 ? 'is' : 'are';
+        exitNote = `<b>${esc(cap(ex.text))} ${verb} cancelled first</b>, so all ${esc(shares(qty))} are free to sell. If the sell does not go through, your stops and targets are put back.`;
+      } else if (fh.known && fh.held > 0) {
+        exitNote = `<b>${esc(qtyText(fh.held))} of these shares are held by open orders.</b> Those orders are cancelled first, and put back if the sell does not go through.`;
+      } else {
+        exitNote = 'Any stop or target order that holds these shares is cancelled first, and put back if the sell does not go through.';
+      }
+      box.innerHTML = `<p class="pf-cs-lead">${esc(`Sell all ${shares(qty)} at market`)}</p><p class="pf-cs-sub">${esc(where)} The order is sent when you press Close position.</p>`
+        + `<dl class="confirm-facts">${fact('Estimated proceeds', about === null ? 'Unknown until it fills' : `<span class="num">${esc(fmt.money(about))}</span>`)}`
+        + `${fact(f.last === null ? 'Estimated result' : `Result near ${fmt.px(f.last)}`, result === null ? 'Unknown until it fills' : money(result, f.pct))}`
+        + `${fact('Account', esc(isLive ? 'Alpaca LIVE (real money)' : 'Alpaca paper (pretend money)'))}</dl>`
+        + `<div class="notice notice-info pf-cs-note">${UI.icon('info', 'icon-md')}<span>${exitNote}</span></div>`
+        + (isLive ? `<div class="notice notice-warn pf-cs-note"><span><b>REAL MONEY.</b> This order goes to your LIVE Alpaca account.</span></div>
+          <div class="field"><label class="field-label" for="pf-live">Type LIVE to send it</label>
+          <input class="field-input" id="pf-live" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="pf-close-err"></div>` : '')
+        + '<p class="field-error" id="pf-close-err" role="alert"></p>'
+        + `<div class="sheet-foot"><button type="button" class="btn" data-x>Keep position</button>`
+        + `<button type="button" class="btn btn-danger" data-go${isLive ? ' disabled' : ''}>${isLive ? 'Close LIVE position' : 'Close position'}</button></div>`;
+      const go = box.querySelector('[data-go]'), liveIn = box.querySelector('#pf-live');
+      const typed = () => !isLive || liveIn.value.trim().toUpperCase() === 'LIVE';
+      if (liveIn) { liveIn.addEventListener('input', () => { go.disabled = !typed(); }); liveIn.focus(); } else box.querySelector('[data-x]').focus();
+      box.querySelector('[data-x]').addEventListener('click', () => sh.close());
+      go.addEventListener('click', () => {
+        if (!typed()) { box.querySelector('#pf-close-err').textContent = 'Type LIVE to send a real-money order.'; return; }
+        run();
+      });
+    }
+
+    const STEP_ICON = { done: UI.icon('check'), now: '<span class="pf-spin" aria-hidden="true"></span>', next: UI.icon('clock') };
+    const STEP_SR = { done: ' (done)', now: ' (in progress)', next: '' };
+    function steps(list) {
+      return `<ol class="pf-steps">${list.map(([state, text]) => `<li class="pf-step is-${state}"><span class="pf-step-i">${STEP_ICON[state]}</span><span class="pf-step-t">${esc(text)}<span class="sr-only">${STEP_SR[state]}</span></span></li>`).join('')}</ol>`;
+    }
+    function workingView(list) {
+      if (closed) return;
+      box.innerHTML = `<div role="status" aria-live="polite"><p class="pf-cs-lead">Closing your position</p><p class="pf-cs-sub">This usually takes a second or two. You can leave this open.</p>`
+        + `${steps(list)}<div class="pf-prog" aria-hidden="true"></div></div>`;
+    }
+
+    async function run() {
+      if (busy) return;
+      busy = true;
+      const s1 = ex.ids.length ? `Cancelling ${plural(ex.ids.length, 'exit order')}` : 'Freeing shares held by exit orders';
+      const s2 = `Selling ${qtyText(qty)} ${symbol} at market`;
+      workingView([['now', s1], ['next', s2], ['next', 'Booking the result']]);
+      // One server step: the cancels come first, so after a moment the sell is what is running.
+      const tick = setTimeout(() => { if (busy) workingView([['done', s1], ['now', s2], ['next', 'Booking the result']]); }, 700);
+      let res;
+      try {
+        res = await API.sellPosition(symbol, null);
+      } catch (err) {
+        clearTimeout(tick);
+        busy = false;
+        if (err.redirecting) return;
+        failed(err);
+        refreshSoon();
+        return;
+      }
+      clearTimeout(tick);
+      const cancelled = Array.isArray(res?.cancelled) ? res.cancelled.length : 0;
+      const soldQty = fmt.num(res?.qty) ?? qty;
+      const s1done = cancelled ? `Cancelled ${plural(cancelled, 'exit order')}` : 'No exit orders needed cancelling';
+      workingView([['done', s1done], ['done', `Sell order sent for ${qtyText(soldQty)} ${symbol}`], ['now', 'Booking the result']]);
+      const fill = await findFill(res?.order);
+      busy = false;
+      done({ cancelled, soldQty, fill });
+      refresh();
+      refreshSoon();
+    }
+    /** The fill of the market sell: from the answer, or from the account a moment later. */
+    async function findFill(order) {
+      const id = order && String(order.id || '');
+      const read = (o) => (o && fmt.num(o.filled_avg_price) !== null && (fmt.num(o.filled_qty) || 0) > 0 ? { price: fmt.num(o.filled_avg_price), qty: fmt.num(o.filled_qty), at: o.filled_at || null } : null);
+      let got = read(order);
+      for (let i = 0; !got && id && i < 3; i += 1) {
+        await sleep(900);
+        try {
+          const acct = await API.getDeskAccount();
+          if (acct?.connected) { S.account = acct; got = read((acct.orders || []).find((o) => String(o.id) === id)); }
+        } catch (err) { if (err.redirecting) return null; }
+      }
+      return got;
+    }
+    function done({ cancelled, soldQty, fill }) {
+      const booked = fill && f.entry !== null ? (fill.price - f.entry) * fill.qty : null;
+      const bookedPct = fill && f.entry ? (fill.price / f.entry - 1) * 100 : null;
+      const estimate = !fill && result !== null;
+      const msg = fill ? `Sold ${qtyText(fill.qty)} ${symbol} at ${fmt.px(fill.price)}${booked === null ? '' : `, booked ${fmt.money(booked, true)}`}`
+        : `Sell order sent for ${qtyText(soldQty)} ${symbol}. The fill shows in History.`;
+      if (closed) { UI.toast(msg, { kind: 'ok', action: { label: 'View history', onClick: showHistory } }); return; }
+      const when = fill?.at ? Date.parse(fill.at) : API.now();
+      box.innerHTML = `<div class="pf-cs-done" role="status"><span class="pf-bigic is-ok">${UI.icon('check', 'icon-lg')}</span>`
+        + `<h3 class="pf-cs-h">${esc(fill ? `${symbol} position closed` : `Sell order sent for ${symbol}`)}</h3>`
+        + `<p class="pf-cs-sub">${esc(fill ? `Sold ${shares(fill.qty)} at ${fmt.px(fill.price)} · ${clockEt(when)}` : `Market sell for ${shares(soldQty)} · waiting for the fill`)}</p></div>`
+        + `<dl class="confirm-facts">${fact(estimate ? 'Booked, estimated' : 'Booked', booked !== null ? money(booked, bookedPct) : estimate ? money(result, f.pct) : 'Shows in History once it fills')}`
+        + `${fact('Proceeds', fill ? `<span class="num">${esc(fmt.money(fill.price * fill.qty))}</span>` : about === null ? 'Unknown until it fills' : `About <span class="num">${esc(fmt.money(about))}</span>`)}`
+        + `${fact('Exit orders', esc(cancelled ? `${cancelled} cancelled` : 'None to cancel'))}</dl>`
+        + `<div class="sheet-foot"><button type="button" class="btn" data-hist>${UI.icon('clock', 'icon-md')}View in history</button><button type="button" class="btn btn-go" data-x>Done</button></div>`;
+      box.querySelector('[data-x]').addEventListener('click', () => sh.close());
+      box.querySelector('[data-hist]').addEventListener('click', () => { sh.close(); showHistory(); });
+      box.querySelector('[data-x]').focus();
+    }
+    function failed(err) {
+      const b = err.body && typeof err.body === 'object' ? err.body : {};
+      const restored = Array.isArray(b.restored) ? b.restored.length : 0;
+      const lost = Array.isArray(b.restore_failed) ? b.restore_failed.length : 0;
+      const reason = err.network
+        ? 'Lost the connection to the server, so the sell may or may not have gone through. Check Positions and Open orders before trying again.'
+        : `${cap(UI.brokerReason(err.message || b.detail) || 'the broker refused the sell')}.`;
+      let exits = '';
+      if (lost) exits += `<div class="notice notice-bad pf-cs-note">${UI.icon('alert', 'icon-md')}<span><b>${esc(cap(plural(lost, 'exit order')))} could not be put back.</b> Those shares have no automatic exit now. Set a stop and target again on <a href="/trade/${encodeURIComponent(symbol)}">Trade</a>.</span></div>`;
+      if (restored) exits += `<div class="notice notice-ok pf-cs-note">${UI.icon('check', 'icon-md')}<span>${esc(cap(plural(restored, 'exit order')))} ${restored === 1 ? 'was' : 'were'} put back, so your ${lost ? 'other ' : ''}stops and targets still stand.</span></div>`;
+      if (!lost && !restored && !err.network) exits = '<p class="pf-cs-sub">No exit orders were changed.</p>';
+      const raw = String(b.detail || err.message || '').trim();
+      const msg = `${symbol} was not sold: ${reason}`;
+      if (closed) { UI.toast(lost ? `${msg} ${cap(plural(lost, 'exit order'))} could not be put back.` : msg, { kind: 'bad', ms: 9000 }); return; }
+      box.innerHTML = `<div class="pf-cs-done" role="alert"><span class="pf-bigic is-bad">${UI.icon('alert', 'icon-lg')}</span><h3 class="pf-cs-h">${esc(`${symbol} was not sold`)}</h3><p class="pf-cs-why">${esc(reason)}</p></div>`
+        + exits
+        + (raw && !err.network ? `<details class="raw-reply"><summary>What the broker said</summary><pre>${esc(raw)}</pre></details>` : '')
+        + `<div class="sheet-foot"><button type="button" class="btn" data-x>Keep position</button><button type="button" class="btn btn-go" data-again>Try again</button></div>`;
+      box.querySelector('[data-x]').addEventListener('click', () => sh.close());
+      box.querySelector('[data-again]').addEventListener('click', confirmView);
+      box.querySelector('[data-again]').focus();
+    }
+    confirmView();
+  }
+
+  /* ═══ Close by order: local ("record") portfolios and short broker positions, as before ═══ */
+  function closeByOrder(symbol) {
     const p = positions().find((x) => x.symbol === symbol);
     if (!p) return;
     const f = figures(p), broker = onBroker(), isLive = broker && live();
@@ -450,10 +871,10 @@
           ${fact('Order', esc(`${verb} ${whole.toLocaleString('en-US')} ${symbol} ${broker ? 'at market' : 'at the last price'}`))}
           ${fact('About', about === null ? 'Unknown until it fills' : `<span class="num">${esc(fmt.money(about))}</span>`)}
           ${fact('Estimated result', result === null ? 'Unknown until it fills' : money(result, f.pct))}
-          ${broker ? fact('Also cancels', esc(exitNames.length ? listText(exitNames).replace(/^./, (c) => c.toUpperCase()) : 'No open orders')) : ''}
+          ${broker ? fact('Also cancels', esc(exitNames.length ? cap(listText(exitNames)) : 'No open orders')) : ''}
           ${fact('Account', esc(account))}
         </dl>
-        ${broker && !exits.length && working ? '<p class="notice pf-close-warn">This position has a stop or target that is not in the recent orders list. If the broker refuses the sale, cancel it under Open orders first.</p>' : ''}
+        ${broker && !exits.length && working ? '<p class="notice pf-close-warn">This position has a stop or target that is not in the recent orders list. If the broker refuses the order, cancel it under Open orders first.</p>' : ''}
         ${isLive ? `<div class="notice notice-warn"><p><b>REAL MONEY.</b> This order goes to your LIVE Alpaca account.</p></div>
           <div class="field"><label class="field-label" for="pf-live">Type LIVE to send it</label>
           <input class="field-input" id="pf-live" autocomplete="off" autocapitalize="characters" spellcheck="false" data-autofocus aria-describedby="pf-close-err"></div>` : ''}
@@ -475,10 +896,10 @@
       if (busy) return;
       if (!typed()) { err.textContent = 'Type LIVE to send a real-money order.'; return; }
       busy = true;
-      const label = go.textContent;
-      go.disabled = true; go.textContent = 'Closing…';
+      go.disabled = true; go.classList.add('is-loading'); go.setAttribute('aria-busy', 'true');
       err.textContent = '';
       let cancelled = 0;
+      const stop = () => { go.disabled = !typed(); go.classList.remove('is-loading'); go.removeAttribute('aria-busy'); };
       try {
         // The exit orders hold the shares, so they go first; a pair's second leg may already be gone.
         const done = await Promise.allSettled(exits.map((o) => API.cancelOrder(o.id)));
@@ -491,8 +912,8 @@
           await sleep(700);
         }
         if (!res || !res.submitted) {
-          err.textContent = `${res?.skipped_reason || 'The order was not sent.'}${cancelled ? ` The ${listText(exitNames)} ${exitNames.length === 1 ? 'was' : 'were'} cancelled first, so this position now has no automatic exit.` : ''}`;
-          go.disabled = !typed(); go.textContent = label;
+          err.textContent = `${cap(UI.brokerReason(res?.skipped_reason) || 'The order was not sent')}.${cancelled ? ` The ${listText(exitNames)} ${exitNames.length === 1 ? 'was' : 'were'} cancelled first, so this position now has no automatic exit.` : ''}`;
+          stop();
           refreshSoon();
           return;
         }
@@ -505,13 +926,14 @@
         refreshSoon();
       } catch (e2) {
         if (e2.redirecting) return;
-        err.textContent = `${e2.network ? 'Lost the connection to the server, so this order may or may not have been sent. Check the tables before sending it again.' : e2.message || 'The order was refused.'}${cancelled ? ' Its exit orders were already cancelled.' : ''}`;
-        go.disabled = !typed(); go.textContent = label;
+        err.textContent = `${e2.network ? 'Lost the connection to the server, so this order may or may not have been sent. Check the tables before sending it again.' : `${cap(UI.brokerReason(e2.message) || 'The order was refused')}.`}${cancelled ? ' Its exit orders were already cancelled.' : ''}`;
+        stop();
         refreshSoon();
       } finally { busy = false; }
     });
   }
 
+  /* ═══ Cancel one order, one pair, or several ═══ */
   async function askCancel(id, btn) {
     const o = (S.account?.orders || []).find((x) => String(x.id) === id);
     const name = o ? orderName(o) : 'order';
@@ -523,26 +945,131 @@
     else text += ' Shares already filled stay filled.';
     if (o && ['bracket', 'oco', 'oto'].includes(String(o.order_class))) text += ' If it is one of a stop and target pair, the broker cancels the other one too.';
     if (!(await UI.confirm({ title: `Cancel this ${accountWord()} order?`, text, ok: 'Cancel order', cancel: 'Keep order', danger: true }))) return;
-    if (btn.isConnected) btn.disabled = true;
+    if (btn.isConnected) { btn.disabled = true; btn.classList.add('is-loading'); }
     try {
       await API.cancelOrder(id);
       UI.toast(o ? `Cancel sent for the ${name} on ${o.symbol}` : 'Cancel sent', { kind: 'ok' });
       refreshSoon();
     } catch (err) {
-      if (!err.redirecting) UI.toast(err.message, { kind: 'bad', ms: 7000 });
-      if (btn.isConnected) btn.disabled = false;
+      if (!err.redirecting) UI.toast(`Not cancelled: ${UI.brokerReason(err.message)}.`, { kind: 'bad', ms: 7000 });
+      if (btn.isConnected) { btn.disabled = false; btn.classList.remove('is-loading'); }
     }
+  }
+  /**
+   * Cancel pairs and orders one by one with the same API.cancelOrder, showing progress in the sheet.
+   * Cancelling one leg of a pair can make the broker cancel the other; a leg that then fails is
+   * checked against the account and counted as cancelled when it is no longer open.
+   */
+  function cancelMany(keys) {
+    const picked = keys.map((k) => [k, S.selIndex.get(k)]).filter(([, it]) => it);
+    if (!picked.length) return;
+    const items = picked.map(([, it]) => it);
+    const ids = [...new Set(items.flatMap((i) => i.ids))];
+    const nPairs = items.filter((i) => i.pair).length, nSingles = items.length - nPairs;
+    const what = listText([nPairs ? plural(nPairs, 'exit pair') : '', nSingles ? plural(nSingles, 'order') : ''].filter(Boolean));
+    const syms = [...new Set(items.map((i) => i.symbol))];
+    const heldSyms = syms.filter((s) => positions().some((p) => p.symbol === s));
+    const box = document.createElement('div');
+    box.className = 'pf-cs';
+    let closed = false, started = false;
+    const title = items.length === 1 && nPairs ? `Cancel this ${syms[0]} exit pair?` : `Cancel ${what}?`;
+    const sh = UI.sheet({ title, body: box, danger: true, onClose: () => { closed = true; } });
+    const listHtml = items.slice(0, 8).map((i) => `<li>${esc(cap(i.label))}</li>`).join('') + (items.length > 8 ? `<li>and ${items.length - 8} more</li>` : '');
+    box.innerHTML = `<p>${esc(`${ids.length === 1 ? 'This order is' : `These ${ids.length} orders are`} cancelled at the broker, one by one, when you press Cancel:`)}</p><ul class="pf-cs-list">${listHtml}</ul>`
+      + (heldSyms.length ? `<div class="notice notice-warn pf-cs-note">${UI.icon('alert', 'icon-md')}<span>Your ${esc(listText(heldSyms))} shares stay, but the shares these orders covered would have no automatic stop or target.</span></div>` : '')
+      + `<div class="sheet-foot"><button type="button" class="btn" data-x>Keep ${items.length === 1 ? 'it' : 'them'}</button><button type="button" class="btn btn-danger" data-go>Cancel ${esc(plural(ids.length, 'order'))}</button></div>`;
+    box.querySelector('[data-x]').addEventListener('click', () => sh.close());
+    box.querySelector('[data-x]').focus();
+    box.querySelector('[data-go]').addEventListener('click', async () => {
+      if (started) return;
+      started = true;
+      S.batching = true;
+      if (S.selecting) paintOpen();
+      const ok = new Set(), bad = new Map();
+      const progress = (i) => {
+        if (closed) return;
+        box.innerHTML = `<div role="status" aria-live="polite"><p class="pf-cs-lead">Cancelling ${esc(what)}</p>`
+          + `<p class="pf-cs-sub">${esc(i < ids.length ? `Order ${i + 1} of ${ids.length}` : 'Checking what the broker did')}</p>`
+          + `<div class="pf-meter" role="progressbar" aria-label="Orders cancelled" aria-valuemin="0" aria-valuemax="${ids.length}" aria-valuenow="${i}"><span data-at="0" data-w="${((i / ids.length) * 100).toFixed(1)}"></span></div></div>`;
+        placeMarks(box);
+      };
+      for (let i = 0; i < ids.length; i += 1) {
+        progress(i);
+        try { await API.cancelOrder(ids[i]); ok.add(ids[i]); } catch (err) {
+          if (err.redirecting) { S.batching = false; return; }
+          bad.set(ids[i], err);
+        }
+      }
+      if (bad.size) {
+        progress(ids.length);
+        await sleep(600);
+        try {
+          const acct = await API.getDeskAccount();
+          if (acct?.connected) {
+            S.account = acct;
+            const still = new Set((acct.orders || []).filter((o) => OPEN.has(String(o.status))).map((o) => String(o.id)));
+            for (const id of [...bad.keys()]) if (!still.has(id)) { bad.delete(id); ok.add(id); }
+          }
+        } catch (err) { if (err.redirecting) { S.batching = false; return; } }
+      }
+      S.batching = false;
+      for (const [k, it] of picked) if (it.ids.every((id) => ok.has(id))) S.selected.delete(k);
+      if (!S.selected.size) S.selecting = false;
+      if (!closed) sh.close();
+      if (!bad.size) UI.toast(`Cancelled ${plural(ok.size, 'order')}${nPairs ? ` (${what})` : ''}`, { kind: 'ok' });
+      else {
+        const first = [...bad.values()][0];
+        const why = first.network ? 'the connection dropped' : UI.brokerReason(first.message) || 'the broker refused';
+        UI.toast(`Cancelled ${ok.size} of ${plural(ids.length, 'order')}. ${cap(plural(bad.size, 'order'))} ${bad.size === 1 ? 'was' : 'were'} not cancelled: ${why}.`, { kind: ok.size ? 'warn' : 'bad', ms: 9000 });
+      }
+      paint();
+      refreshSoon();
+    });
   }
 
   $('main').addEventListener('click', (e) => {
     const close = e.target.closest('[data-close]');
     const cancel = e.target.closest('[data-cancel]');
-    if (close || cancel) {
+    const pair = e.target.closest('[data-cancel-pair]');
+    if (close || cancel || pair) {
       if (isViewer()) { UI.toast(VIEW_ONLY, { kind: 'warn' }); return; }
-      if (close) askClose(close.dataset.close); else askCancel(cancel.dataset.cancel, cancel);
+      if (close) askClose(close.dataset.close);
+      else if (pair) cancelMany([pair.dataset.cancelPair]);
+      else askCancel(cancel.dataset.cancel, cancel);
       return;
     }
+    const lots = e.target.closest('[data-lots]');
+    if (lots) {
+      const sym = lots.dataset.lots, open = !S.lotsOpen.has(sym);
+      if (open) S.lotsOpen.add(sym); else S.lotsOpen.delete(sym);
+      lots.setAttribute('aria-expanded', String(open));
+      const panel = document.getElementById(`lots-${sym}`);
+      if (panel) panel.hidden = !open;
+      return;
+    }
+    if (e.target.closest('#open-several')) {
+      if (isViewer()) { UI.toast(VIEW_ONLY, { kind: 'warn' }); return; }
+      S.selecting = !S.selecting;
+      if (!S.selecting) S.selected.clear();
+      paintOpen();
+      if (S.selecting) $('open-body').querySelector('[data-sel]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (e.target.closest('[data-sel-all]')) {
+      if (S.selected.size === S.selIndex.size) S.selected.clear(); else S.selIndex.forEach((_, k) => S.selected.add(k));
+      paintOpen();
+      return;
+    }
+    if (e.target.closest('[data-sel-cancel]')) { cancelMany([...S.selected]); return; }
     if (e.target.closest('[data-older]')) { S.shown += PAGE; paintHistory(); }
+  });
+  $('open-body').addEventListener('change', (e) => {
+    const box = e.target.closest('[data-sel]');
+    if (!box) return;
+    if (box.checked) S.selected.add(box.dataset.sel); else S.selected.delete(box.dataset.sel);
+    box.closest('tr')?.classList.toggle('is-selected', box.checked);
+    const bar = $('open-body').querySelector('.pf-selbar');
+    if (bar) bar.outerHTML = selBar();
   });
 
   /* ═══ New portfolio ═══ */
@@ -566,21 +1093,21 @@
       if (!/^[A-Za-z0-9 ._-]{1,40}$/.test(name)) { err.textContent = 'Give it a name: letters, digits, space, dot, dash or underscore.'; form.querySelector('#pf-name').focus(); return; }
       if (!(cash > 0)) { err.textContent = 'Starting cash must be more than zero.'; form.querySelector('#pf-cash').focus(); return; }
       const btn = form.querySelector('[type=submit]');
-      btn.disabled = true;
+      btn.disabled = true; btn.classList.add('is-loading');
       try {
         await API.createPortfolio(name, cash);
         sh.close();
         UI.toast(`Portfolio ${name} created with ${fmt.money(cash)}`, { kind: 'ok' });
         await loadPortfolios();
         setSource(name);
-      } catch (e2) { err.textContent = e2.message; btn.disabled = false; }
+      } catch (e2) { err.textContent = e2.message; btn.disabled = false; btn.classList.remove('is-loading'); }
     });
   });
 
   /* ═══ Live updates ═══ */
   const patchSoon = later(patchPositions, 1500);
   function wireSocket() {
-    UI.socket.on('account', (d) => { if (onBroker() && d) { S.account = d; paint(); } });
+    UI.socket.on('account', (d) => { if (onBroker() && d && !S.batching) { S.account = d; paint(); } });
     UI.socket.on('event', (ev) => { if (ev && /^order_|^flatten/.test(ev.type)) refreshSoon(); });
     UI.socket.on('quotes', (data) => {
       Object.assign(S.quotes, data || {});

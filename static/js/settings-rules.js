@@ -21,18 +21,24 @@
   const { el, esc, msg, fmt } = Settings;
 
   const SECTIONS = { when: 'When to trade', size: 'How much', exits: 'When to get out', universe: 'What to trade', run: 'How it runs', newsbot: 'News bot' };
+  // One line under each group heading (Settings board): what the group decides.
   const SECTION_NOTES = {
+    when: 'How sure, how often.',
+    size: 'The size of each trade.',
+    exits: 'Day trades do not stay open overnight.',
+    universe: 'Which stocks the agents look at.',
     run: 'Starting values for the autopilot. They apply the next time it starts.',
     newsbot: 'When your news bot acts on a headline. Whether it places orders is set on the server.',
   };
+  const ic = Settings.icon;
   const F = {
     min_confidence: ['Minimum confidence', 'Agents only act on a signal at least this sure.'],
     max_trades_per_day: ['Most entries per day', 'A buy that opens a position counts as one entry. 0 means no orders.'],
-    cooldown_minutes: ['Wait between trades in one stock'],
+    cooldown_minutes: ['Wait between trades in one stock', 'Stops the same stock being bought again straight away.'],
     min_price: ['Lowest share price', 'Skips stocks cheaper than this.'],
     entry_start_minutes: ['First buy after the open', 'Skips the noisy first minutes.'],
     entry_cutoff_minutes: ['Last buy before the close'],
-    flatten_minutes: ['Close everything before the bell', 'Sells open positions ahead of the market close.'],
+    flatten_minutes: ['Close everything before the bell', 'Open positions are sold this long before the market closes at 4:00 PM ET.'],
     max_open_positions: ['Most open positions'],
     sentiment_threshold: ['News sentiment needed to count'],
     long_only: ['Long only', 'Short selling is not supported.'],
@@ -40,7 +46,7 @@
     min_position_pct: ['Smallest position', 'A weak signal gets this much.'],
     max_position_pct: ['Largest position', 'Caps the size of any single position.'],
     fixed_usd: ['Dollars per trade'],
-    risk_per_trade_pct: ['Risk per trade', 'The most one trade may lose if its stop is hit.'],
+    risk_per_trade_pct: ['Risk per trade', 'The most you can lose on one trade if its stop is hit.'],
     max_position_usd: ['Most dollars in one position'],
     max_symbol_pct: ['Most in one stock', 'What you hold plus a new buy stays under this share of equity.'],
     exit_method: ['Stop and target'],
@@ -77,7 +83,7 @@
     timeframe: { '1Min': '1 minute', '5Min': '5 minutes', '15Min': '15 minutes', '30Min': '30 minutes', '1Hour': '1 hour', '1Day': '1 day' },
   };
   const UNIT = { percent: '%', fraction: '%', minutes: 'minutes', seconds: 'seconds', multiplier: '× range', count: '', usd: '' };
-  const UNIT_WORD = { max_trades_per_day: 'entries', nb_max_trades_per_day: 'trades', max_open_positions: 'positions', max_symbols: 'stocks', nb_max_symbols_per_headline: 'stocks' };
+  const UNIT_WORD = { risk_per_trade_pct: '% of equity', min_position_pct: '% of equity', max_position_pct: '% of equity', max_symbol_pct: '% of equity', max_trades_per_day: 'entries', nb_max_trades_per_day: 'trades', max_open_positions: 'positions', max_symbols: 'stocks', nb_max_symbols_per_headline: 'stocks' };
   // When a field matters (others are hidden, still sent unchanged). Unknown fields always show.
   const RELEVANT = {
     min_position_pct: (d) => d.sizing_method === 'confidence',
@@ -89,7 +95,7 @@
   const PRESET_LABEL = { conservative: 'Conservative', balanced: 'Balanced', aggressive: 'Aggressive' };
   const RUN_FIELDS = (b) => Object.keys(b).filter((k) => b[k].section === 'run');
 
-  const R = { root: null, data: null, draft: {}, presetBase: null, presetClean: false, busy: false, stale: false, restartNote: false };
+  const R = { root: null, data: null, draft: {}, presetBase: null, presetClean: false, busy: false, stale: false, restartNote: false, undo: null, savedTimer: 0 };
 
   const human = (k) => { const s = String(k).replace(/^nb_/, '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
   const labelOf = (k) => (F[k] ? F[k][0] : human(k));
@@ -129,7 +135,9 @@
   /* ═══ build the form from the GET answer ═══ */
   function mount(root) {
     R.root = root;
-    root.innerHTML = '<p class="st-loading">Loading your rules…</p>';
+    root.innerHTML = `<div class="card rl-presets" aria-hidden="true"><span class="skeleton st-skel-a"></span><span class="skeleton rl-skel-seg"></span><span class="skeleton st-skel-b"></span></div>
+      <p class="sr-only" role="status">Loading your rules…</p>
+      <div class="st-group"><span class="skeleton rl-skel-h"></span><div class="card cx-cards">${Settings.skeleton(3)}</div></div>`;
     window.addEventListener('beforeunload', (e) => { if (changes().length) { e.preventDefault(); e.returnValue = ''; } });
     Settings.on('settings_changed', (data) => {
       if (!R.data || (data && data.what && data.what !== 'trade_params')) return;
@@ -144,7 +152,11 @@
       setData(d);
     } catch (err) {
       if (err.redirecting) return;
-      R.root.innerHTML = `<div class="notice ${Settings.unavailable(err) ? 'notice-info' : 'notice-bad'}" role="alert">${Settings.unavailable(err) ? 'Trading rules need a newer DeskPilot server. Until then the autopilot uses the server defaults.' : esc(Settings.errText(err))}</div>`;
+      R.root.innerHTML = Settings.unavailable(err)
+        ? '<div class="notice notice-info" role="alert">Trading rules need a newer DeskPilot server. Until then the autopilot uses the server defaults.</div>'
+        : `<div class="notice notice-bad" role="alert"><b>Your rules could not load.</b> ${esc(Settings.sentence(Settings.errText(err)))} <button type="button" class="btn btn-sm rl-retry" data-r="retry">${ic('refresh')}Try again</button></div>`;
+      const retry = R.root.querySelector('[data-r="retry"]');
+      if (retry) retry.addEventListener('click', () => { Settings.busy(retry, true); load(); });
     }
   }
 
@@ -181,19 +193,27 @@
       </div>
       <form class="rl-form" data-r="form" novalidate>
         <div class="rl-groups">${groups.map((sec, gi) => `
-          <details class="card rl-group" data-sec="${esc(sec)}"${openAll || gi === 0 ? ' open' : ''}>
-            <summary class="rl-group-h"><h3 class="card-title">${esc(SECTIONS[sec] || human(sec))}</h3><span class="pill pill-info rl-group-count" data-count="${esc(sec)}" hidden></span><span class="rl-chev" aria-hidden="true">${UI.icon('chevD')}</span></summary>
-            ${SECTION_NOTES[sec] ? `<p class="st-small rl-sec-note">${esc(SECTION_NOTES[sec])}</p>` : ''}
-            <div class="rl-fields">${visible.filter((k) => (bounds[k].section || 'other') === sec).map(fieldHtml).join('')}</div>
-            ${sec === 'when' ? '<p class="rl-derived" data-r="window"></p>' : ''}
-            ${sec === 'exits' ? '<p class="rl-derived" data-r="rr"></p>' : ''}
+          <details class="st-group rl-group" data-sec="${esc(sec)}"${openAll || gi === 0 ? ' open' : ''}>
+            <summary class="rl-group-h"><h3 class="st-group-h rl-group-name">${esc(SECTIONS[sec] || human(sec))}</h3><span class="pill pill-info rl-group-count" data-count="${esc(sec)}" hidden></span><span class="rl-chev" aria-hidden="true">${ic('chevD')}</span>${SECTION_NOTES[sec] ? `<span class="st-group-sub rl-group-desc">${esc(SECTION_NOTES[sec])}</span>` : ''}</summary>
+            <div class="card rl-card">
+              <div class="rl-fields">${visible.filter((k) => (bounds[k].section || 'other') === sec).map(fieldHtml).join('')}</div>
+              ${sec === 'when' ? '<p class="rl-derived" data-r="window"></p>' : ''}
+              ${sec === 'exits' ? '<p class="rl-derived" data-r="rr"></p>' : ''}
+            </div>
           </details>`).join('')}
         </div>
-        ${w ? `<div class="card rl-bar" data-r="bar">
-          <span class="rl-bar-count" data-r="count" role="status">No changes.</span>
-          <span class="rl-bar-btns"><button type="button" class="btn btn-quiet" data-r="reset">Reset to server defaults</button><button type="button" class="btn" data-r="discard" hidden>Discard</button><button type="submit" class="btn btn-go" data-r="save" hidden>Save rules</button></span>
+        ${w ? `<div class="rl-reset"><button type="button" class="btn btn-quiet btn-sm" data-r="reset">${ic('undo')}Reset every rule to the server default</button></div>` : ''}
+        <div class="st-msg" data-r="msg" role="status"></div>
+        ${w ? `<div class="st-savebar" data-r="bar" hidden>
+          <span class="st-savebar-ico" aria-hidden="true">${ic('info')}</span>
+          <div class="st-savebar-text"><b data-r="count" role="status">You have unsaved changes</b><span class="st-savebar-sub" data-r="bar-sub"></span></div>
+          <div class="st-savebar-btns"><button type="button" class="btn btn-quiet btn-sm" data-r="discard">Discard</button><button type="submit" class="btn btn-go btn-sm" data-r="save">Save rules</button></div>
+        </div>
+        <div class="st-savebar st-savebar-ok" data-r="saved" role="status" hidden>
+          <span class="st-savebar-ico" aria-hidden="true">${ic('check')}</span>
+          <div class="st-savebar-text"><b>Rules saved</b><span class="st-savebar-sub" data-r="saved-sub"></span></div>
+          <div class="st-savebar-btns"><button type="button" class="btn btn-quiet btn-sm" data-r="undo">${ic('undo')}Undo</button></div>
         </div>` : ''}
-        <p class="st-msg" data-r="msg" role="status"></p>
       </form>`;
     const form = R.root.querySelector('[data-r="form"]');
     form.addEventListener('input', onInput);
@@ -205,6 +225,8 @@
     if (reset) reset.addEventListener('click', resetAll);
     const discard = R.root.querySelector('[data-r="discard"]');
     if (discard) discard.addEventListener('click', () => { setData(R.data); msg(R.root.querySelector('[data-r="msg"]'), 'Changes discarded.'); });
+    const undo = R.root.querySelector('[data-r="undo"]');
+    if (undo) undo.addEventListener('click', () => undoSave(undo));
     for (const k of visible) writeField(k);
     refreshDerived();
   }
@@ -222,7 +244,7 @@
     if (b.unit === 'choice') {
       kind = 'wide';
       const choices = b.choices && b.choices.length ? b.choices : [R.draft[k]].filter((x) => x !== null && x !== undefined);
-      control = `<select class="field-input" id="${id}" data-k="${esc(k)}" aria-describedby="${desc}"${dis}>${choices.map((c) => `<option value="${esc(c)}">${esc(choiceText(k, c))}</option>`).join('')}</select>`;
+      control = `<span class="st-sel"><select class="field-input" id="${id}" data-k="${esc(k)}" aria-describedby="${desc}"${dis}>${choices.map((c) => `<option value="${esc(c)}">${esc(choiceText(k, c))}</option>`).join('')}</select>${ic('chevD')}</span>`;
     } else if (b.unit === 'flag') {
       kind = 'flag';
       control = `<label class="switch rl-switch" for="${id}"><input class="switch-input" type="checkbox" role="switch" id="${id}" data-k="${esc(k)}" aria-describedby="${desc}"${dis}><span class="switch-track" aria-hidden="true"></span><span class="rl-switch-text">${b.locked ? 'Always on' : 'On'}</span></label>`;
@@ -244,7 +266,7 @@
         <label class="rl-label" for="${id}">${esc(labelOf(k))}<span class="sr-only">${esc(unitWord)}</span></label>
         <p class="rl-help" id="${id}-hint">${help ? `${esc(help)} ` : ''}<span data-hint="${esc(k)}"></span></p>
         <span class="field-error" id="${id}-err" role="alert"></span>
-        <button type="button" class="btn btn-ghost btn-sm rl-default" data-default="${esc(k)}" hidden>Use server default</button>
+        <button type="button" class="btn btn-quiet btn-sm rl-default" data-default="${esc(k)}" hidden>${ic('undo')}Use server default</button>
       </div>
       <div class="rl-ctl">${control}</div>
     </div>`;
@@ -436,12 +458,12 @@
       const hint = node.querySelector(`[data-hint="${CSS.escape(k)}"]`);
       const def = R.data.defaults ? R.data.defaults[k] : undefined;
       const bits = [];
-      if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Default ${words(k, def)}`);
+      if (def !== undefined && !R.data.bounds[k].locked) bits.push(`Server default ${words(k, def)}.`);
       if (k in live && live[k] !== null && live[k] !== undefined) {
         const v = d[k];
-        if (typeof v !== 'symbol' && (v === null || (Number.isFinite(+v) && +live[k] < +v))) bits.push(`real-money orders are capped at ${words(k, live[k])}`);
+        if (typeof v !== 'symbol' && (v === null || (Number.isFinite(+v) && +live[k] < +v))) bits.push(`Real-money orders are capped at ${words(k, live[k])}.`);
       }
-      if (hint) hint.textContent = bits.join(' · ');
+      if (hint) hint.textContent = bits.join(' ');
       const out = node.querySelector(`[data-out="${CSS.escape(k)}"]`);
       if (out) out.textContent = typeof d[k] === 'symbol' || d[k] === null ? '' : words(k, d[k]);
       const btn = node.querySelector(`[data-default="${CSS.escape(k)}"]`);
@@ -452,15 +474,18 @@
     const bySec = {};
     for (const [k] of ch) { const s = R.data.bounds[k].section || 'other'; bySec[s] = (bySec[s] || 0) + 1; }
     R.root.querySelectorAll('[data-count]').forEach((p) => { const n = bySec[p.dataset.count] || 0; p.hidden = !n; p.textContent = `${n} changed`; });
+    // The save bar: it appears with the first unsaved change and stays in reach until Save or Discard.
     const count = R.root.querySelector('[data-r="count"]');
-    const savedName = R.data.preset ? PRESET_LABEL[R.data.preset] || human(R.data.preset) : '';
-    if (count) count.textContent = ch.length ? `You have ${ch.length} change${ch.length === 1 ? '' : 's'} that ${ch.length === 1 ? 'is' : 'are'} not saved yet.` : `No changes.${savedName ? ` Saved preset: ${savedName}.` : ''}`;
+    if (count) count.textContent = ch.length === 1 ? 'You have 1 unsaved change' : `You have ${ch.length} unsaved changes`;
+    const sub = R.root.querySelector('[data-r="bar-sub"]');
+    if (sub) sub.textContent = R.data.autopilot_running ? 'Your autopilot is running. Saved rules apply from the next stock it checks.' : 'Nothing changes until you save. The autopilot uses saved rules the next time it runs.';
     const bar = R.root.querySelector('[data-r="bar"]');
-    if (bar) bar.classList.toggle('rl-bar-dirty', ch.length > 0);
+    if (bar) bar.hidden = !ch.length && !R.busy;
+    if (ch.length) hideSaved();
     const saveBtn = R.root.querySelector('[data-r="save"]');
-    if (saveBtn) { saveBtn.disabled = R.busy || !ch.length; saveBtn.hidden = !ch.length; }
+    if (saveBtn && !R.busy) saveBtn.disabled = !ch.length;
     const discard = R.root.querySelector('[data-r="discard"]');
-    if (discard) { discard.disabled = R.busy || !ch.length; discard.hidden = !ch.length; }
+    if (discard) discard.disabled = R.busy || !ch.length;
     // the preset state
     R.root.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(R.presetClean && b.dataset.preset === R.presetBase)));
     const ps = R.root.querySelector('[data-r="preset"]');
@@ -476,14 +501,13 @@
     if (!box) return;
     const n = [];
     if (!Settings.canWrite()) n.push('<div class="notice notice-info">You have view-only access, so you cannot change trading rules.</div>');
-    if (R.data.autopilot_running) n.push('<div class="notice notice-info">Your autopilot is running. Saved rules apply from the next stock it checks.</div>');
-    if (R.stale) n.push('<div class="notice notice-warn" role="alert">These rules were changed somewhere else. Reloading drops your unsaved changes. <button type="button" class="btn btn-sm" data-r="reload">Reload rules</button></div>');
-    if (R.restartNote) n.push('<div class="notice notice-info rl-restart">The new start settings apply the next time the autopilot starts. <button type="button" class="btn btn-go btn-sm" data-r="restart">Restart now</button></div>');
+    if (R.stale) n.push(`<div class="notice notice-warn" role="alert">These rules were changed somewhere else. Reloading drops your unsaved changes. <button type="button" class="btn btn-sm" data-r="reload">${ic('refresh')}Reload rules</button></div>`);
+    if (R.restartNote) n.push(`<div class="notice notice-info rl-restart">The new start settings apply the next time the autopilot starts. <button type="button" class="btn btn-sm" data-r="restart">${ic('refresh')}Restart now</button></div>`);
     box.innerHTML = n.join('');
     const rl = box.querySelector('[data-r="reload"]');
-    if (rl) rl.addEventListener('click', load);
+    if (rl) rl.addEventListener('click', () => { Settings.busy(rl, true); load(); });
     const rs = box.querySelector('[data-r="restart"]');
-    if (rs) rs.addEventListener('click', restart);
+    if (rs) rs.addEventListener('click', () => restart(rs));
   }
 
   /* ═══ save, reset, restart ═══ */
@@ -517,16 +541,26 @@
       overrides[k] = def !== undefined && same(v, def) ? null : v;
     }
     const runChanged = ch.some(([k]) => RUN_FIELDS(R.data.bounds).includes(k));
+    // What the server held before, so the saved bar can put it back in one press.
+    const before = {};
+    for (const [k] of ch) {
+      const cur = R.data.params && k in R.data.params ? R.data.params[k] : (R.data.defaults || {})[k] ?? null;
+      const def = R.data.defaults ? R.data.defaults[k] : undefined;
+      before[k] = def !== undefined && same(cur, def) ? null : cur;
+    }
+    const beforePreset = R.data.preset || null;
+    const saveBtn = R.root.querySelector('[data-r="save"]');
     R.busy = true;
+    Settings.busy(saveBtn, true);
     refreshDerived();
-    msg(out, 'Saving…');
+    msg(out, '');
     try {
       const d = await API.saveTradeParams(R.data.version, overrides, R.presetClean ? R.presetBase : null);
       setData(d);
       R.restartNote = !!(d.autopilot_running && runChanged);
+      R.undo = { overrides: before, preset: beforePreset };
       renderNotices();
-      msg(R.root.querySelector('[data-r="msg"]'), d.autopilot_running ? 'Saved. The running autopilot uses the new rules from the next stock it checks.' : 'Saved. The autopilot uses these rules the next time it runs.', 'ok');
-      UI.toast('Trading rules saved', { kind: 'ok' });
+      showSaved(d.autopilot_running ? 'In use from the next stock the autopilot checks.' : 'The autopilot uses these rules the next time it runs.');
     } catch (err) {
       if (err.redirecting) return;
       if (err.status === 409) { R.stale = true; renderNotices(); msg(out, 'Not saved: these rules were changed somewhere else. Reload them, then make your change again.', 'bad'); return; }
@@ -538,28 +572,67 @@
         msg(out, `Not saved. ${labelOf(err.field)}: ${err.message}`, 'bad');
         return;
       }
-      msg(out, `Not saved. ${Settings.errText(err)}`, 'bad');
+      msg(out, `Not saved. ${Settings.sentence(Settings.errText(err))}`, 'bad');
     } finally {
       R.busy = false;
+      const b = R.root.querySelector('[data-r="save"]');
+      if (b) Settings.busy(b, false);
       refreshDerived();
+    }
+  }
+
+  function showSaved(text) {
+    const box = R.root.querySelector('[data-r="saved"]');
+    if (!box) return;
+    box.querySelector('[data-r="saved-sub"]').textContent = text;
+    box.querySelector('[data-r="undo"]').hidden = !R.undo;
+    box.hidden = false;
+    clearTimeout(R.savedTimer);
+    R.savedTimer = setTimeout(hideSaved, 12000);
+  }
+  function hideSaved() {
+    clearTimeout(R.savedTimer);
+    const box = R.root && R.root.querySelector('[data-r="saved"]');
+    if (box) box.hidden = true;
+  }
+
+  /** Put back what the server held before the last save: the same save call, the old values. */
+  async function undoSave(btn) {
+    if (!R.undo || !R.data) return;
+    const out = R.root.querySelector('[data-r="msg"]');
+    Settings.busy(btn, true);
+    try {
+      const d = await API.saveTradeParams(R.data.version, R.undo.overrides, R.undo.preset);
+      R.undo = null;
+      setData(d);
+      msg(R.root.querySelector('[data-r="msg"]'), 'Your earlier rules are back.', 'ok');
+    } catch (err) {
+      if (err.redirecting) return;
+      Settings.busy(btn, false);
+      if (err.status === 409) { R.stale = true; renderNotices(); }
+      msg(out, `Not undone. ${Settings.sentence(Settings.errText(err))}`, 'bad');
     }
   }
 
   async function resetAll() {
     const ok = await Settings.confirm({ title: 'Reset every rule?', text: 'All your trading rules go back to the server defaults. A running autopilot uses them from the next stock it checks.', ok: 'Reset rules', danger: true });
     if (!ok) return;
+    const btn = R.root.querySelector('[data-r="reset"]');
+    Settings.busy(btn, true);
     try {
       setData(await API.resetTradeParams());
+      R.undo = null;
       msg(R.root.querySelector('[data-r="msg"]'), 'Every rule is back to the server default.', 'ok');
       UI.toast('Trading rules reset', { kind: 'ok' });
     } catch (err) {
-      if (!err.redirecting) msg(R.root.querySelector('[data-r="msg"]'), Settings.errText(err), 'bad');
+      Settings.busy(btn, false);
+      if (!err.redirecting) msg(R.root.querySelector('[data-r="msg"]'), Settings.sentence(Settings.errText(err)), 'bad');
     }
   }
 
   // Stop, then start with the saved defaults. Never live from here: live is started from Agents
   // with its typed confirmation, each time.
-  async function restart() {
+  async function restart(btn) {
     const out = R.root.querySelector('[data-r="msg"]');
     let st;
     try { st = await API.getAutopilot(); } catch (err) { if (!err.redirecting) msg(out, Settings.errText(err), 'bad'); return; }
@@ -574,6 +647,7 @@
     };
     const ok = await Settings.confirm({ title: 'Restart the autopilot?', text: `It stops, then starts again in ${choiceText('mode', cfg.mode).split(':')[0].toLowerCase()} mode, watching ${cfg.symbols.join(', ')} every ${cfg.interval_seconds} s.`, ok: 'Restart' });
     if (!ok) return;
+    Settings.busy(btn, true);
     try {
       await API.stopAutopilot();
       await API.startAutopilot(cfg);
@@ -581,7 +655,8 @@
       renderNotices();
       msg(out, 'The autopilot restarted with the new settings.', 'ok');
     } catch (err) {
-      if (!err.redirecting) msg(out, `Restart failed: ${Settings.errText(err)} Start it from Agents.`, 'bad');
+      Settings.busy(btn, false);
+      if (!err.redirecting) msg(out, `Restart failed. ${Settings.sentence(Settings.errText(err))} Start it from Agents.`, 'bad');
     }
   }
 

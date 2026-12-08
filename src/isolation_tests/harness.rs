@@ -757,6 +757,15 @@ impl Broker for Probe {
     async fn cancel_order(&self, _id: &str) -> Result<()> {
         self.refuse("cancel_order")
     }
+    async fn position(&self, _symbol: &str) -> Result<Option<Value>> {
+        self.refuse("position")
+    }
+    async fn open_orders_for(&self, _symbol: &str) -> Result<Vec<Value>> {
+        self.refuse("open_orders_for")
+    }
+    async fn portfolio_history(&self, _period: &str, _timeframe: &str) -> Result<Value> {
+        self.refuse("portfolio_history")
+    }
 }
 
 // --- the harness's own checks ------------------------------------------------------------------

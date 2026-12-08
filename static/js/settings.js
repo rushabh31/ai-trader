@@ -5,8 +5,8 @@
  * settings-connections.js, settings-rules.js and settings-security.js, which register their
  * sections here. No inline script or style (CSP, 5.9).
  *
- * Sections are URL hashes: #connections, #rules, #live, #security, #activity, and #password
- * (Security with the password form focused). On a phone /settings is a list of sections and a
+ * Sections are URL hashes: #connections, #rules, #live, #security, #appearance, #activity, and
+ * #password (Security with the password form focused). On a phone /settings is a list of sections and a
  * section opens as its own view with a back link; from 768 px the list is a sticky card on the
  * left (offset by --sticky-top) and the open section sits on the right (no hash = Connections).
  *
@@ -25,12 +25,36 @@
  *   Settings.go(id)               open a section
  *   Settings.fmt.{when, ago, browser, usd, num, pct}, Settings.el, Settings.esc, Settings.msg,
  *   Settings.errText(err), Settings.unavailable(err)
+ *   Settings.reason(err, fallback) -> {text, raw}   a provider or broker error as one plain
+ *                                 sentence (UI.brokerReason), with the raw reply when it differs
+ *   Settings.rawReply(raw, who)   the raw reply folded in <details class="raw-reply">
+ *   Settings.busy(btn, on)        a button's running state (is-loading, disabled, aria-busy)
+ *   Settings.skeleton(n, cls)     n skeleton rows in the shape of a settings row
+ *   Settings.icon(name, cls)      UI.icon plus the few glyphs this page needs (undo, arrowR, up,
+ *                                 down, history, contrast, sliders)
+ *
+ * Shared pieces built here because app.css/ui.js lack them: the section-nav row with an icon and
+ * an ink rail (.st-nav-link), group headings over a card (.st-group), the floating save bar
+ * (.st-savebar) and the skeleton row (.st-skel-row). All are in settings.css.
  */
 const Settings = (() => {
   'use strict';
   const esc = UI.esc;
-  const SECTIONS = ['connections', 'rules', 'live', 'security', 'activity'];
-  const LABELS = { connections: 'Connections', rules: 'Trading rules', live: 'Live trading', security: 'Security', activity: 'Activity' };
+  const SECTIONS = ['connections', 'rules', 'live', 'security', 'appearance', 'activity'];
+  const LABELS = { connections: 'Connections', rules: 'Trading rules', live: 'Live trading', security: 'Security', appearance: 'Appearance', activity: 'Activity' };
+  // Glyphs this page needs that ui.js does not draw (same 24px grid and stroke).
+  const ICONS = {
+    undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
+    arrowR: 'M5 12h14M13 6l6 6-6 6',
+    up: 'M12 19V5M6 11l6-6 6 6',
+    down: 'M12 5v14M6 13l6 6 6-6',
+    history: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 8v4l3 2',
+    contrast: 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 3v18M12 8h4.5M12 12h6M12 16h4.5',
+    sliders: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+  };
+  const icon = (name, cls = '') => (ICONS[name]
+    ? `<svg class="icon${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`
+    : UI.icon(name, cls));
   const wide = window.matchMedia('(min-width: 768px)');
   const modules = new Map();
   const mounted = new Set();
@@ -60,6 +84,35 @@ const Settings = (() => {
     if (err.status === 503) return 'This server cannot store keys yet. The person who runs it can fix that with: adt auth keygen';
     if (err.status === 403 && err.code === 'forbidden' && S.user && S.user.role === 'viewer') return 'You have view-only access, so you cannot change this.';
     return err.message || fallback;
+  }
+  const sentence = (t) => {
+    const x = String(t || '').trim();
+    if (!x) return '';
+    const y = x.charAt(0).toUpperCase() + x.slice(1);
+    return /[.!?)]$/.test(y) ? y : `${y}.`;
+  };
+  /** A provider or broker reply in plain words; the raw reply only when the plain words differ. */
+  function reason(err, fallback = 'The check failed.') {
+    const raw = String((err && (err.message || (err.body && err.body.detail))) || '').trim();
+    const base = errText(err, fallback);
+    if (raw && base !== raw) return { text: sentence(base), raw: '' }; // a status we word ourselves
+    if (!raw) return { text: sentence(base), raw: '' };
+    const plain = UI.brokerReason(raw);
+    return { text: sentence(plain || fallback), raw: plain && plain !== raw ? raw : '' };
+  }
+  function rawReply(raw, who = 'the broker') {
+    return raw ? `<details class="raw-reply"><summary>What ${esc(who)} said</summary><pre>${esc(raw)}</pre></details>` : '';
+  }
+  /** Every press answers: the spinner replaces the label and a second press does nothing. */
+  function busy(btn, on) {
+    if (!btn) return;
+    btn.classList.toggle('is-loading', !!on);
+    btn.disabled = !!on;
+    if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+  }
+  /** Loading rows in the shape of a settings row: a title, a line of help, a control. */
+  function skeleton(n = 3, cls = '') {
+    return `<div class="st-skel${cls ? ` ${cls}` : ''}" aria-hidden="true">${Array.from({ length: n }, () => '<div class="st-skel-row"><div class="st-skel-text"><span class="skeleton st-skel-a"></span><span class="skeleton st-skel-b"></span></div><span class="skeleton st-skel-c"></span></div>').join('')}</div>`;
   }
 
   // Dates, ages and browser names are the shared ones (UI.fmt, UI.browser); Settings' numbers
@@ -91,6 +144,9 @@ const Settings = (() => {
         S.cx = d;
         if (d && d.selection && typeof d.selection === 'object' && Array.isArray(d.selection.judge_chain)) S.sel = d.selection;
         if (S.shell) { S.shell.setDemo(!!d.demo_mode); S.shell.setLive(d.active_env === 'live'); }
+        // The nav says what Live trading is right now: locked unless the server allows it.
+        const sub = document.getElementById('st-live-sub');
+        if (sub) sub.textContent = d.live_allowed && d.live_allowed.server ? (d.active_env === 'live' ? 'Real money: orders use your live account' : 'Paper or real money, live limits') : 'Locked on this server';
         emit('connections', d);
         return d;
       }).finally(() => { S.cxLoad = null; });
@@ -198,6 +254,7 @@ const Settings = (() => {
 
   const api = {
     register, on, emit, go, confirm, connections, selection, setSelection, msg, el, esc, fmt, errText, unavailable, LABELS,
+    reason, rawReply, busy, skeleton, icon, sentence,
     get user() { return S.user; },
     get restricted() { return S.restricted; },
     canWrite: () => !!S.user && S.user.role !== 'viewer',

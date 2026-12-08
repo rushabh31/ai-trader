@@ -21,6 +21,7 @@ mod clients;
 mod config;
 mod db;
 mod desk;
+mod desk_v2;
 mod dividends;
 mod guard;
 mod http;

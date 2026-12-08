@@ -1,7 +1,7 @@
 /**
- * Settings → Live trading, Security and Activity (docs/design/v5.md 5.3 items 3 to 5).
+ * Settings → Live trading, Security, Appearance and Activity (docs/design/v5.md 5.3 items 3 to 5).
  *
- * Owner: workstream F. Registers the sections `live`, `security` and `activity` with Settings
+ * Owner: workstream F. Registers the sections `live`, `security`, `appearance` and `activity` with Settings
  * (settings.js) and provides Settings.liveSwitch(), the switch-to-live step-up dialog that the
  * Connections section also opens from the Alpaca Live card.
  *
@@ -12,6 +12,7 @@
 (() => {
   'use strict';
   const { el, esc, msg, fmt } = Settings;
+  const ic = Settings.icon;
 
   /* ═══ Live trading ═══ */
   const LIMITS = [
@@ -41,57 +42,74 @@
   function mountLive(root) {
     live.root = root;
     root.innerHTML = `
-      <div class="card st-card lv-status" data-l="status">
-        <span data-l="badge"></span>
-        <div class="lv-status-text"><p class="lv-status-title" data-l="active"></p><p class="st-small" data-l="note"></p></div>
-        <button type="button" class="btn" data-l="to-paper" hidden>Switch to paper</button>
+      <div class="lv-lock" data-l="lock" hidden>
+        <span class="lv-lock-chip">${ic('lock')}Live</span>
+        <p class="lv-lock-text"><b>Locked.</b> Live trading is switched off on this server, so nothing on this page can turn it on. Only the person who runs this DeskPilot server can change that.</p>
       </div>
-      <p class="st-msg" data-l="msg" role="status"></p>
-      <div class="card st-card lv-unlock">
-        <h3 class="card-title lv-h">What unlocks live trading</h3>
-        <ol class="lv-steps" data-l="steps"></ol>
-        <div class="lv-go">
-          <button type="button" class="btn btn-go" data-l="to-live" aria-describedby="lv-why">${UI.icon('lock')}Switch to live</button>
-          <span class="st-small" id="lv-why" data-l="why"></span>
+      <section class="st-group st-group-first" aria-labelledby="lv-h-where">
+        <h3 class="st-group-h" id="lv-h-where">Where orders go</h3>
+        <p class="st-group-sub">The account every order from DeskPilot and your autopilot uses.</p>
+        <div class="card st-card lv-status" data-l="status">
+          <span data-l="badge"><span class="skeleton lv-skel-badge"></span></span>
+          <div class="lv-status-text"><p class="lv-status-title" data-l="active"><span class="skeleton st-skel-a"></span></p><p class="st-small" data-l="note"></p></div>
+          <button type="button" class="btn btn-sm" data-l="to-paper" hidden>${ic('paper')}Switch to paper</button>
         </div>
-      </div>
-      <form class="card st-card" data-l="limits" novalidate>
-        <h3 class="card-title">Live limits</h3>
-        <p class="st-note" data-l="lead"></p>
-        <div class="st-fields lv-limits">${LIMITS.map((l) => `
-          <div class="field">
-            <label class="field-label" for="lim-${l.name}">${esc(l.label)}${l.unit === 'USD' ? ' (USD)' : ''}</label>
-            <input class="field-input" id="lim-${l.name}" name="${l.name}" inputmode="${l.int ? 'numeric' : 'decimal'}" autocomplete="off" aria-describedby="lim-${l.name}-hint">
-            <span class="field-hint" id="lim-${l.name}-hint"></span>
-          </div>`).join('')}
+        <div class="st-msg" data-l="msg" role="status"></div>
+      </section>
+      <section class="st-group" aria-labelledby="lv-h-unlock">
+        <h3 class="st-group-h" id="lv-h-unlock">What unlocks live trading</h3>
+        <p class="st-group-sub">All three, every time. Paper needs none of them.</p>
+        <div class="card st-card lv-unlock">
+          <ol class="lv-steps" data-l="steps">${Settings.skeleton(3, 'st-skel-flat')}</ol>
+          <div class="lv-go">
+            <button type="button" class="btn btn-locked" data-l="to-live" aria-disabled="true" aria-describedby="lv-why">${ic('lock')}Switch to live</button>
+            <span class="st-small" id="lv-why" data-l="why"></span>
+          </div>
         </div>
-        <div class="st-actions"><button type="submit" class="btn" data-l="lim-save">Save limits</button></div>
-        <p class="st-msg" data-l="lim-msg" role="status"></p>
-      </form>
-      <div class="card st-card lv-preview" data-l="preview" hidden>
-        <div class="lv-preview-h">${UI.modeBadge('live')}<h3 class="card-title">Preview: the confirmation you will see</h3></div>
-        <p class="st-note" data-l="preview-text"></p>
-        <div class="st-fields">
-          <div class="field"><label class="field-label" for="lv-prev-pass">Your password</label><input class="field-input" id="lv-prev-pass" type="password" autocomplete="off" disabled></div>
-          <div class="field"><label class="field-label" for="lv-prev-word">Type LIVE to confirm</label><input class="field-input" id="lv-prev-word" type="text" placeholder="LIVE" autocomplete="off" disabled></div>
+      </section>
+      <section class="st-group" aria-labelledby="lv-h-limits">
+        <h3 class="st-group-h" id="lv-h-limits">Live limits</h3>
+        <p class="st-group-sub" data-l="lead">Ceilings for real-money orders.</p>
+        <form class="card st-card" data-l="limits" novalidate aria-labelledby="lv-h-limits">
+          <div class="lv-limits">${LIMITS.map((l, i) => `
+            <div class="lv-limit${i ? '' : ' lv-limit-first'}">
+              <div class="lv-limit-text"><label class="rl-label" for="lim-${l.name}">${esc(l.label)}</label><span class="rl-help" id="lim-${l.name}-hint"></span></div>
+              <div class="rl-input-row">${l.unit === 'USD' ? '<span class="rl-prefix" aria-hidden="true">$</span>' : ''}<input class="field-input rl-num" id="lim-${l.name}" name="${l.name}" inputmode="${l.int ? 'numeric' : 'decimal'}" autocomplete="off" aria-describedby="lim-${l.name}-hint"><span class="rl-unit" aria-hidden="true">${l.unit === 'USD' ? 'USD' : esc(l.unit)}</span></div>
+            </div>`).join('')}
+          </div>
+          <div class="lv-limits-foot"><span class="st-small">Leave a box empty to use the server's ceiling.</span><button type="submit" class="btn btn-sm" data-l="lim-save">Save limits</button></div>
+          <div class="st-msg" data-l="lim-msg" role="status"></div>
+        </form>
+      </section>
+      <section class="st-group" data-l="preview" aria-labelledby="lv-h-preview" hidden>
+        <h3 class="st-group-h" id="lv-h-preview">Preview: the confirmation you will see</h3>
+        <p class="st-group-sub">Shown each time you switch to live. These boxes do nothing here.</p>
+        <div class="card st-card lv-preview">
+          <div class="lv-preview-h">${UI.modeBadge('live')}<b>Switch to live trading?</b></div>
+          <p class="st-note" data-l="preview-text"></p>
+          <div class="st-fields">
+            <div class="field"><label class="field-label" for="lv-prev-pass">Your password</label><input class="field-input" id="lv-prev-pass" type="password" autocomplete="off" disabled></div>
+            <div class="field"><label class="field-label" for="lv-prev-word">Type LIVE to confirm</label><input class="field-input" id="lv-prev-word" type="text" placeholder="LIVE" autocomplete="off" disabled></div>
+          </div>
         </div>
-      </div>`;
+      </section>`;
     const q = (k) => root.querySelector(`[data-l="${k}"]`);
     // The button stays focusable while locked so its reason can be read; liveSwitch() checks
     // every step again (and so does the server) before anything is asked or sent.
     q('to-live').addEventListener('click', () => Settings.liveSwitch());
     q('to-paper').addEventListener('click', async () => {
       const b = q('to-paper');
-      b.disabled = true;
-      msg(q('msg'), 'Switching…');
+      Settings.busy(b, true);
+      msg(q('msg'), '');
       try {
         await API.setActiveEnv('paper');
-        msg(q('msg'), '');
         UI.toast('Orders now go to your paper account', { kind: 'ok' });
         await Settings.connections(true);
       } catch (err) {
-        b.disabled = false;
-        msg(q('msg'), Settings.errText(err), 'bad');
+        msg(q('msg'), Settings.sentence(Settings.errText(err)), 'bad');
+      } finally {
+        Settings.busy(b, false);
+        b.disabled = !Settings.canWrite();
       }
     });
     q('steps').addEventListener('click', (e) => { if (e.target.closest('[data-l="go-conn"]')) Settings.go('connections'); });
@@ -102,8 +120,8 @@
   /** One row of the checklist: done shows a tick, not done a lock, and the pill says the state in words. */
   function stepRow(n, done, title, pill, pillKind, text, action = '') {
     return `<li class="lv-step${done ? ' lv-step-done' : ''}">
-      <span class="lv-step-ico" aria-hidden="true">${UI.icon(done ? 'check' : 'lock')}</span>
-      <div class="lv-step-main"><div class="lv-step-h"><b>${n}. ${esc(title)}</b><span class="pill ${pillKind}">${esc(pill)}</span><span class="sr-only">${done ? '(done)' : '(not done)'}</span></div>
+      <span class="lv-step-ico" aria-hidden="true">${ic(done ? 'check' : 'lock')}</span>
+      <div class="lv-step-main"><div class="lv-step-h"><b>${n}. ${esc(title)}</b><span class="pill ${pillKind}">${done ? ic('check') : ''}${esc(pill)}</span><span class="sr-only">${done ? '(done)' : '(not done)'}</span></div>
         <p class="st-small">${esc(text)}</p></div>${action}
     </li>`;
   }
@@ -120,7 +138,8 @@
     const why = liveBlocker(d);
 
     q('status').classList.toggle('lv-status-live', isLive && !managed);
-    q('badge').innerHTML = managed ? `<span class="mode-badge lv-badge-server">${UI.icon('layers')}Server</span>` : UI.modeBadge(isLive ? 'live' : 'paper');
+    q('lock').hidden = serverOn || isLive;
+    q('badge').innerHTML = managed ? `<span class="mode-badge lv-badge-server">${ic('layers')}Server</span>` : UI.modeBadge(isLive ? 'live' : 'paper');
     q('active').textContent = managed ? 'Orders go to the Alpaca account set on the server'
       : isLive ? 'Orders go to your live Alpaca account' : 'Orders go to your Alpaca paper account';
     q('note').textContent = managed ? 'Save your own Alpaca keys in Connections to choose paper or live here.'
@@ -134,7 +153,7 @@
         'Only the person who runs this DeskPilot server can turn this on.'),
       stepRow(2, connOk, 'A checked Alpaca live connection', connOk ? 'Checked' : lc ? 'Saved, not checked' : 'Not connected', connOk ? 'pill-ok' : '',
         lc && !connOk ? 'Choose Check again on the Alpaca live card in Connections.' : 'Your live keys are tested with Alpaca before they are saved.',
-        connOk || managed ? '' : `<button type="button" class="btn" data-l="go-conn">${UI.icon('plug')}${lc ? 'Open Connections' : 'Connect'}</button>`),
+        connOk || managed ? '' : `<button type="button" class="btn btn-sm" data-l="go-conn">${ic('plug')}${lc ? 'Open Connections' : 'Connect'}</button>`),
       stepRow(3, false, 'Your password and the word LIVE', 'Asked every time', '',
         'Needed each time you switch. Your autopilot stops when the account switches.'),
     ].join('');
@@ -161,14 +180,14 @@
       const input = live.root.querySelector(`#lim-${l.name}`);
       const ceiling = server[l.name];
       if (document.activeElement !== input) input.value = user[l.name] !== null && user[l.name] !== undefined ? user[l.name] : '';
-      input.placeholder = ceiling !== undefined && ceiling !== null ? l.show(ceiling) : '';
+      input.placeholder = ceiling !== undefined && ceiling !== null ? String(ceiling) : '';
       input.disabled = fixed;
-      live.root.querySelector(`#lim-${l.name}-hint`).textContent = `Server ceiling ${l.show(ceiling)}${eff[l.name] !== ceiling ? ` · in effect ${l.show(eff[l.name])}` : ''}`;
+      live.root.querySelector(`#lim-${l.name}-hint`).textContent = `Server ceiling ${l.show(ceiling)}.${eff[l.name] !== ceiling ? ` In effect: ${l.show(eff[l.name])}.` : ''}`;
     }
     q('lim-save').disabled = fixed;
     q('lead').textContent = managed
       ? 'Ceilings for real-money orders. Yours are the ones set on the server.'
-      : 'Your own ceilings for real-money orders. They can be lower than the server\'s, never higher. Leave a box empty to use the server\'s.';
+      : 'Your own ceilings for real-money orders. They can be lower than the server\'s, never higher.';
     q('preview').hidden = isLive || managed;
     q('preview-text').textContent = `Real money. Every order from DeskPilot and your autopilot will use your live Alpaca account. Limits in effect: at most ${fmt.usd(eff.max_order_usd)} per buy, ${eff.max_orders_per_day ?? '—'} buys per day, and buying stops after a ${fmt.usd(eff.max_daily_loss_usd)} day loss.`;
   }
@@ -188,15 +207,16 @@
       if (Number.isFinite(+ceiling) && ceiling !== null && v > ceiling) { msg(q('lim-msg'), `The limit for ${l.what} can be at most the server ceiling, ${l.show(ceiling)}.`, 'bad'); input.focus(); return; }
       body[l.name] = v;
     }
-    q('lim-save').disabled = true;
-    msg(q('lim-msg'), 'Saving…');
+    Settings.busy(q('lim-save'), true);
+    msg(q('lim-msg'), '');
     try {
       await API.setLiveLimits(body);
       msg(q('lim-msg'), 'Limits saved.', 'ok');
       await Settings.connections(true);
     } catch (err) {
-      msg(q('lim-msg'), Settings.errText(err), 'bad');
+      msg(q('lim-msg'), `Not saved. ${Settings.sentence(Settings.errText(err))}`, 'bad');
     } finally {
+      Settings.busy(q('lim-save'), false);
       q('lim-save').disabled = !live.data || envManagedAccount(live.data) || !Settings.canWrite();
     }
   }
@@ -229,7 +249,7 @@
           <input class="field-input" id="live-word" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="live-err">
         </div>
         <p class="st-msg" id="live-err" role="alert"></p>
-        <div class="st-sheet-actions"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn btn-danger" data-ok disabled>Switch to live</button></div>`;
+        <div class="st-sheet-actions"><button type="button" class="btn btn-quiet" data-cancel>Cancel</button><button type="submit" class="btn btn-danger" data-ok disabled>Switch to live</button></div>`;
       const pass = form.querySelector('#live-pass');
       const word = form.querySelector('#live-word');
       const ok = form.querySelector('[data-ok]');
@@ -244,7 +264,7 @@
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!ready()) { msg(form.querySelector('#live-err'), 'Enter your password and type LIVE in capitals.', 'bad'); return; }
-        ok.disabled = true; ok.textContent = 'Switching…';
+        Settings.busy(ok, true);
         try {
           await API.setActiveEnv('live', pass.value);
           switched = true;
@@ -254,9 +274,9 @@
         } catch (err) {
           pass.value = '';
           const wrongPassword = err.status === 401 || err.code === 'invalid_credentials' || (err.status === 403 && /password/i.test(err.message || ''));
-          msg(form.querySelector('#live-err'), wrongPassword ? 'That password is wrong.' : Settings.errText(err), 'bad');
+          msg(form.querySelector('#live-err'), wrongPassword ? 'That password is wrong.' : Settings.sentence(Settings.errText(err)), 'bad');
           pass.focus();
-          ok.textContent = 'Switch to live';
+          Settings.busy(ok, false);
           ok.disabled = !ready();
         }
       });
@@ -270,7 +290,7 @@
     show() {
       Settings.connections().then(renderLive, (err) => {
         if (err.redirecting) return;
-        msg(live.root.querySelector('[data-l="msg"]'), Settings.errText(err), 'bad');
+        msg(live.root.querySelector('[data-l="msg"]'), `Your account could not load. ${Settings.sentence(Settings.errText(err))}`, 'bad');
       });
     },
   });
@@ -291,8 +311,10 @@
   function mountSecurity(root) {
     sec.root = root;
     root.innerHTML = `
-      <form class="card st-card sc-pw" id="password" data-s="pw-form" novalidate>
-        <h3 class="card-title">Password</h3>
+      <section class="st-group st-group-first" aria-labelledby="sc-h-pw">
+      <h3 class="st-group-h" id="sc-h-pw">Password</h3>
+      <p class="st-group-sub">Changing it signs out every other device.</p>
+      <form class="card st-card sc-pw" id="password" data-s="pw-form" novalidate aria-labelledby="sc-h-pw">
         <input type="text" name="username" autocomplete="username" value="${esc(Settings.user ? Settings.user.username : '')}" hidden>
         <div class="sc-pw-fields">
           <div class="field">
@@ -302,7 +324,7 @@
           <div class="field">
             <label class="field-label" for="pw-new">New password</label>
             <input class="field-input" id="pw-new" type="password" autocomplete="new-password" minlength="12" maxlength="128" required aria-describedby="pw-new-hint">
-            <span class="field-hint" id="pw-new-hint">At least 12 characters, without your username. Other devices are signed out when it changes.</span>
+            <span class="field-hint" id="pw-new-hint">At least 12 characters, without your username.</span>
           </div>
           <div class="field">
             <label class="field-label" for="pw-repeat">New password again</label>
@@ -310,12 +332,14 @@
           </div>
         </div>
         <div class="st-actions"><button type="submit" class="btn btn-go" data-s="pw-save">Change password</button></div>
-        <p class="st-msg" data-s="pw-msg" role="status"></p>
+        <div class="st-msg" data-s="pw-msg" role="status"></div>
       </form>
-      <div class="card st-card" data-s="sessions-card">
-        <div class="card-h sc-dev-h"><h3 class="card-title">Signed-in devices</h3><button type="button" class="btn" data-s="others">Sign out everywhere else…</button></div>
-        <ul class="list st-sessions" data-s="sessions"><li class="list-row st-loading">Loading…</li></ul>
-      </div>`;
+      </section>
+      <section class="st-group" data-s="sessions-card" aria-labelledby="sc-h-dev">
+        <div class="st-group-row"><div><h3 class="st-group-h" id="sc-h-dev">Signed-in devices</h3><p class="st-group-sub">Every browser signed in as you. Sign out any you do not recognise.</p></div>
+          <button type="button" class="btn btn-sm" data-s="others">Sign out everywhere else…</button></div>
+        <div class="card st-card sc-dev-card"><ul class="list st-sessions" data-s="sessions"><li>${Settings.skeleton(2, 'st-skel-flat')}</li></ul></div>
+      </section>`;
     const q = (k) => root.querySelector(`[data-s="${k}"]`);
     q('pw-form').addEventListener('submit', changePassword);
     try {
@@ -326,18 +350,20 @@
     q('sessions').addEventListener('click', async (e) => {
       const b = e.target.closest('[data-revoke]');
       if (!b) return;
-      b.disabled = true;
+      Settings.busy(b, true);
       try { await API.revokeSession(b.dataset.revoke); UI.toast('That device is signed out', { kind: 'ok' }); } catch (err) { if (!err.redirecting) UI.toast(Settings.errText(err), { kind: 'bad' }); }
       loadSessions();
     });
     q('others').addEventListener('click', async () => {
       const ok = await Settings.confirm({ title: 'Sign out everywhere else?', text: 'Every other browser and device signed in as you is signed out. This one stays signed in.', ok: 'Sign them out', danger: true });
       if (!ok) return;
+      Settings.busy(q('others'), true);
       try {
         const r = await API.revokeOtherSessions();
         const n = r && Number.isFinite(r.revoked) ? r.revoked : null;
         UI.toast(n === null ? 'Signed out the other devices' : `Signed out ${n} other device${n === 1 ? '' : 's'}`, { kind: 'ok' });
       } catch (err) { if (!err.redirecting) UI.toast(Settings.errText(err), { kind: 'bad' }); }
+      Settings.busy(q('others'), false);
       loadSessions();
     });
   }
@@ -357,8 +383,8 @@
       input.focus();
       return;
     }
-    q('pw-save').disabled = true;
-    msg(q('pw-msg'), 'Saving…');
+    Settings.busy(q('pw-save'), true);
+    msg(q('pw-msg'), '');
     try {
       await API.changePassword(cur, next);
       ids.forEach((id) => { root.querySelector(`#${id}`).value = ''; });
@@ -373,9 +399,9 @@
     } catch (err) {
       root.querySelector('#pw-current').value = '';
       if (err.code === 'invalid_credentials' || err.status === 401) msg(q('pw-msg'), 'Your current password is wrong.', 'bad');
-      else msg(q('pw-msg'), Settings.errText(err), 'bad');
+      else msg(q('pw-msg'), Settings.sentence(Settings.errText(err)), 'bad');
     } finally {
-      q('pw-save').disabled = false;
+      Settings.busy(q('pw-save'), false);
     }
   }
 
@@ -389,9 +415,10 @@
     }
     sec.root.querySelector('[data-s="others"]').disabled = !rows.some((r) => !r.current);
     list.innerHTML = rows.length ? rows.map((r) => `<li class="list-row st-session">
-        <div class="list-row-main"><span class="list-row-title" title="${esc(r.user_agent || '')}">${esc(fmt.browser(r.user_agent))}</span>${r.current ? ' <span class="pill pill-ok">This device</span>' : ''}
+        <span class="sc-dev-ico" aria-hidden="true">${ic('globe')}</span>
+        <div class="list-row-main"><span class="list-row-title" title="${esc(r.user_agent || '')}">${esc(fmt.browser(r.user_agent))}</span>${r.current ? ` <span class="pill pill-ok">${ic('check')}This device</span>` : ''}
           <div class="list-row-meta">Signed in ${esc(fmt.when(r.created_at))} · last active ${esc(fmt.ago(r.last_seen_at))} · ${esc(r.ip || 'unknown address')}</div></div>
-        ${r.current ? '' : `<button type="button" class="btn" data-revoke="${esc(r.id)}" aria-label="Sign out ${esc(fmt.browser(r.user_agent))}">Sign out</button>`}
+        ${r.current ? '' : `<button type="button" class="btn btn-sm" data-revoke="${esc(r.id)}" aria-label="Sign out ${esc(fmt.browser(r.user_agent))}">Sign out</button>`}
       </li>`).join('') : `<li>${UI.empty({ icon: 'shield', title: 'No signed-in devices', body: 'Devices signed in as you are listed here.' })}</li>`;
   }
 
@@ -407,6 +434,62 @@
       }
     },
   });
+
+  /* ═══ Appearance: theme and colour-blind palette (this browser only; Theme in theme.js) ═══ */
+  const look = { root: null };
+  const themeNow = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+  const cbNow = () => document.documentElement.dataset.cb === 'on';
+  function mountAppearance(root) {
+    look.root = root;
+    root.innerHTML = `
+      <section class="st-group st-group-first" aria-labelledby="ap-h-theme">
+        <h3 class="st-group-h" id="ap-h-theme">Theme</h3>
+        <p class="st-group-sub">Dark is the default. Saved in this browser.</p>
+        <div class="card st-card ap-card">
+          <div class="seg ap-seg" role="group" aria-labelledby="ap-h-theme">
+            <button type="button" class="seg-btn" data-theme-pick="dark" aria-pressed="false">${ic('moon')}Dark</button>
+            <button type="button" class="seg-btn" data-theme-pick="light" aria-pressed="false">${ic('sun')}Light</button>
+          </div>
+        </div>
+      </section>
+      <section class="st-group" aria-labelledby="ap-h-cb">
+        <h3 class="st-group-h" id="ap-h-cb">Colours for gains and losses</h3>
+        <p class="st-group-sub">Arrows and signs always say which way a figure moved, so colour is never the only clue.</p>
+        <div class="card st-card ap-card">
+          <div class="ap-row">
+            <div class="ap-row-text"><label class="rl-label" for="ap-cb" id="ap-cb-t">Colour-blind palette</label>
+              <p class="rl-help" id="ap-cb-why">Gains in blue and losses in orange instead of green and red, on every page and chart.</p></div>
+            <label class="switch" for="ap-cb"><input class="switch-input" type="checkbox" role="switch" id="ap-cb" aria-labelledby="ap-cb-t" aria-describedby="ap-cb-why"><span class="switch-track" aria-hidden="true"></span></label>
+          </div>
+          <div class="ap-sample">
+            <span class="st-small">Sample</span>
+            ${UI.delta(1.24, '+1.24%')}
+            ${UI.delta(-0.85, '−0.85%')}
+            ${UI.signalChip('buy', '72%')}
+            ${UI.signalChip('sell', '64%')}
+          </div>
+        </div>
+      </section>`;
+    root.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-theme-pick]');
+      if (!b || b.getAttribute('aria-pressed') === 'true') return;
+      if (window.Theme && Theme.set) Theme.set(b.dataset.themePick);
+      paintAppearance();
+    });
+    root.querySelector('#ap-cb').addEventListener('change', (e) => {
+      if (window.Theme && Theme.setPalette) Theme.setPalette(e.target.checked ? 'colorblind' : 'default');
+      paintAppearance();
+    });
+    // The top bar's theme button and the account menu change the same settings.
+    window.addEventListener('themechange', paintAppearance);
+  }
+  function paintAppearance() {
+    if (!look.root) return;
+    const t = themeNow();
+    look.root.querySelectorAll('[data-theme-pick]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themePick === t)));
+    look.root.querySelector('#ap-cb').checked = cbNow();
+  }
+  Settings.register('appearance', { mount: mountAppearance, show: paintAppearance });
 
   /* ═══ Activity: this account's audit trail ═══ */
   const ACTION = {
@@ -446,15 +529,21 @@
   function mountActivity(root) {
     act.root = root;
     root.innerHTML = `<div class="card st-card ac-card">
-      <ul class="ac-list" data-a="list"><li class="st-loading">Loading…</li></ul>
-      <button type="button" class="btn" data-a="more" hidden>Show older</button></div>`;
-    root.querySelector('[data-a="more"]').addEventListener('click', () => loadActivity(true));
+      <ul class="ac-list" data-a="list"><li>${Settings.skeleton(5, 'st-skel-flat')}</li></ul>
+      <div class="ac-foot"><button type="button" class="btn btn-sm" data-a="more" hidden>Show older</button></div></div>`;
+    root.querySelector('[data-a="more"]').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      Settings.busy(b, true);
+      await loadActivity(true);
+      Settings.busy(b, false);
+    });
   }
   async function loadActivity(more = false) {
     const list = act.root.querySelector('[data-a="list"]');
     let rows;
     try { rows = await API.getMyAudit(act.limit, more ? act.before : undefined); } catch (err) {
-      if (!err.redirecting && !more) list.innerHTML = `<li>${UI.empty({ icon: 'alert', title: 'Activity could not load', body: Settings.errText(err) })}</li>`;
+      if (!err.redirecting && !more) list.innerHTML = `<li>${UI.empty({ icon: 'alert', title: 'Activity could not load', body: Settings.sentence(Settings.errText(err)) })}</li>`;
+      if (!err.redirecting && more) UI.toast(`Older activity could not load. ${Settings.sentence(Settings.errText(err))}`, { kind: 'bad' });
       return;
     }
     const html = rows.map((a) => {

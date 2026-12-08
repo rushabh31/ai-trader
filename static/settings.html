@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Settings · DeskPilot</title>
-  <meta name="description" content="DeskPilot settings: connections, trading rules, live trading, security and activity.">
+  <meta name="description" content="DeskPilot settings: connections, trading rules, live trading, security, appearance and activity.">
   <meta name="theme-color" content="#F4F5F7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
@@ -31,12 +31,13 @@
     <div class="st-layout">
       <nav class="st-nav" id="st-nav" aria-label="Settings sections">
         <ul class="st-nav-list">
-          <li><a class="st-nav-link" href="#connections" data-sec="connections"><span class="st-nav-text"><span class="st-nav-label">Connections</span><span class="st-nav-sub">Broker, AI model and news</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
-          <li><a class="st-nav-link" href="#rules" data-sec="rules"><span class="st-nav-text"><span class="st-nav-label">Trading rules</span><span class="st-nav-sub">When, how much, when to get out</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
-          <li><a class="st-nav-link" href="#live" data-sec="live"><span class="st-nav-text"><span class="st-nav-label">Live trading</span><span class="st-nav-sub">Paper or real money, live limits</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
-          <li><a class="st-nav-link" href="#security" data-sec="security"><span class="st-nav-text"><span class="st-nav-label">Security</span><span class="st-nav-sub">Password and signed-in devices</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
-          <li><a class="st-nav-link" href="#activity" data-sec="activity"><span class="st-nav-text"><span class="st-nav-label">Activity</span><span class="st-nav-sub">What changed on your account</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
-          <li id="st-admin-item" hidden><a class="st-nav-link" href="/admin"><span class="st-nav-text"><span class="st-nav-label">Admin</span><span class="st-nav-sub">Users, roles and the server audit</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li><a class="st-nav-link" href="#connections" data-sec="connections"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Connections</span><span class="st-nav-sub">Broker, AI model and news</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li><a class="st-nav-link" href="#rules" data-sec="rules"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Trading rules</span><span class="st-nav-sub">When, how much, when to get out</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li><a class="st-nav-link" href="#live" data-sec="live"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Live trading</span><span class="st-nav-sub" id="st-live-sub">Paper or real money, live limits</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li><a class="st-nav-link" href="#security" data-sec="security"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9.5 11.5h5v4h-5zM10.5 11.5V10a1.5 1.5 0 0 1 3 0v1.5"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Security</span><span class="st-nav-sub">Password and signed-in devices</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li><a class="st-nav-link" href="#appearance" data-sec="appearance"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 3v18M12 8h4.5M12 12h6M12 16h4.5"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Appearance</span><span class="st-nav-sub">Theme and colour-blind palette</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li><a class="st-nav-link" href="#activity" data-sec="activity"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5M12 8v4l3 2"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Activity</span><span class="st-nav-sub">What changed on your account</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
+          <li id="st-admin-item" hidden><a class="st-nav-link" href="/admin"><span class="st-nav-ico" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/></svg></span><span class="st-nav-text"><span class="st-nav-label">Admin</span><span class="st-nav-sub">Users, roles and the server audit</span></span><span class="st-chev" aria-hidden="true"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6"/></svg></span></a></li>
         </ul>
       </nav>
 
@@ -70,6 +71,14 @@
             <a class="st-back" href="/settings" data-back><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg>Settings</a>
             <h2 class="st-pane-title" id="h-security" tabindex="-1">Security</h2>
             <p class="st-pane-lead">Your password and the devices signed in as you.</p>
+          </div>
+          <div class="st-pane-body" data-root></div>
+        </section>
+        <section class="st-pane" id="appearance" data-pane="appearance" aria-labelledby="h-appearance" hidden>
+          <div class="st-pane-h">
+            <a class="st-back" href="/settings" data-back><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6"/></svg>Settings</a>
+            <h2 class="st-pane-title" id="h-appearance" tabindex="-1">Appearance</h2>
+            <p class="st-pane-lead">How DeskPilot looks in this browser. Nothing here changes your account or your trading.</p>
           </div>
           <div class="st-pane-body" data-root></div>
         </section>

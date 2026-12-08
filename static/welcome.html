@@ -17,37 +17,39 @@
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/welcome.css?v=__ADT_VERSION__">
 </head>
-<body class="app sp ob">
+<body class="ob">
   <a class="app-skip" href="#main">Skip to content</a>
-  <aside class="sp-side ob-side" aria-label="Setup progress">
-    <div class="sp-brand"><svg class="app-logo" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="app-logo-bg" width="28" height="28" rx="8"/><path class="app-logo-line" d="M7 18.5l5-5 3.2 3.2L21 10"/><circle class="app-logo-dot" cx="21" cy="10" r="2"/></svg><span id="ob-brand">DeskPilot</span></div>
+  <aside class="ob-side" aria-label="Setup progress">
+    <div class="ob-brand"><svg class="app-logo" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="app-logo-bg" width="28" height="28" rx="8"/><path class="app-logo-line" d="M7 18.5l5-5 3.2 3.2L21 10"/><circle class="app-logo-dot" cx="21" cy="10" r="2"/></svg><span class="ob-brand-name" id="ob-brand">DeskPilot</span></div>
+    <p class="ob-side-h">Set up your desk</p>
     <p class="ob-pitch">Four short steps. Nothing is ordered until you say so.</p>
-    <ol class="ob-steps" id="ob-steps">
-      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">1</span><div><div class="ob-step-t">Connect a broker</div><div class="ob-step-s">Alpaca paper keys</div></div></li>
-      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">2</span><div><div class="ob-step-t">Pick a model</div><div class="ob-step-s">Optional</div></div></li>
-      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">3</span><div><div class="ob-step-t">Set your risk</div><div class="ob-step-s">Three presets</div></div></li>
-      <li class="ob-step"><span class="ob-step-n" aria-hidden="true">4</span><div><div class="ob-step-t">Start</div><div class="ob-step-s">Signals only or paper</div></div></li>
+    <ol class="ob-rail" id="ob-steps">
+      <li><button type="button" class="ob-rstep" data-step="0"><span class="ob-rstep-n" aria-hidden="true">1</span><span><span class="ob-rstep-t">Connect a broker</span><span class="ob-rstep-s">Alpaca paper keys</span></span></button></li>
+      <li><button type="button" class="ob-rstep" data-step="1"><span class="ob-rstep-n" aria-hidden="true">2</span><span><span class="ob-rstep-t">Pick a model</span><span class="ob-rstep-s">Optional</span></span></button></li>
+      <li><button type="button" class="ob-rstep" data-step="2"><span class="ob-rstep-n" aria-hidden="true">3</span><span><span class="ob-rstep-t">Set your risk</span><span class="ob-rstep-s">Three presets</span></span></button></li>
+      <li><button type="button" class="ob-rstep" data-step="3"><span class="ob-rstep-n" aria-hidden="true">4</span><span><span class="ob-rstep-t">Start</span><span class="ob-rstep-s">Paper or signals only</span></span></button></li>
     </ol>
-    <span class="sp-grow"></span>
-    <p class="ob-keys-note" id="ob-keys-note"></p>
+    <p class="ob-side-note" id="ob-keys-note"></p>
   </aside>
-  <main id="main" class="sp-main ob-main" tabindex="-1">
-    <div class="sp-bar">
+  <main id="main" class="ob-main" tabindex="-1">
+    <div class="ob-top">
       <span class="ob-count" id="ob-count" aria-live="polite">Getting ready…</span>
-      <span class="sp-grow"></span>
+      <span class="ob-grow"></span>
       <button type="button" class="app-icon-btn" id="ob-theme" aria-label="Switch between dark and light theme"></button>
-      <button type="button" class="btn btn-ghost" id="ob-later">Set up later</button>
+      <button type="button" class="btn btn-quiet" id="ob-later">Set up later</button>
     </div>
     <ol class="steps ob-bar" id="ob-bar" aria-hidden="true">
       <li class="step"></li><li class="step"></li><li class="step"></li><li class="step"></li>
     </ol>
-    <div class="sp-center">
+    <div class="ob-center">
       <div class="ob-col">
+        <p class="ob-kicker" id="ob-kicker" aria-hidden="true"></p>
         <span class="ob-done-ico" id="ob-done-ico" hidden></span>
         <h1 class="ob-h1" id="ob-h1" tabindex="-1">Set up your desk</h1>
         <div id="ob-body"><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span></div>
       </div>
     </div>
+    <div class="ob-foot" id="ob-foot"></div>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>

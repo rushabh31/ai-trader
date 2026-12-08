@@ -109,6 +109,8 @@ pub struct UserRuntime {
     /// Closed broker orders keyed by `since` in minutes.
     pub(crate) fills_cache: Mutex<HashMap<i64, FillsEntry>>,
     pub(crate) unrealized_cache: Mutex<Option<(Instant, Option<f64>)>>,
+    /// The broker's equity curve per period (`/api/desk/equity`).
+    pub(crate) equity_cache: Mutex<HashMap<String, (Instant, Value)>>,
     pub(crate) last_event_id: AtomicI64,
     pub(crate) last_decision_id: AtomicI64,
     /// Set by `evict` before the autopilot is stopped.
@@ -271,6 +273,7 @@ impl Tenants {
             positions_cache: Mutex::new(None),
             fills_cache: Mutex::new(HashMap::new()),
             unrealized_cache: Mutex::new(None),
+            equity_cache: Mutex::new(HashMap::new()),
             last_event_id: AtomicI64::new(last_event),
             last_decision_id: AtomicI64::new(last_decision),
             retired: AtomicBool::new(false),

@@ -23,6 +23,7 @@
     <div class="tp-grid">
       <div class="tp-main">
         <header class="tp-head">
+          <span class="sym sym-lg tp-tile" id="tp-tile" aria-hidden="true"></span>
           <h1 class="tp-title" id="tp-h">
             <button type="button" class="tp-symbtn" id="tp-symbtn" aria-expanded="false" aria-haspopup="dialog" aria-controls="tp-switch">
               <span class="tp-sym" id="tp-sym">Trade</span>
@@ -30,11 +31,13 @@
               <span class="tp-symhint">Change symbol</span>
             </button>
           </h1>
-          <p class="tp-quote" id="tp-quote" aria-live="off">
-            <span class="num tp-last" id="tp-last"></span>
-            <span class="tp-chg" id="tp-chg"></span>
-            <span class="num tp-ba" id="tp-ba"></span>
-          </p>
+          <div class="tp-quote" id="tp-quote">
+            <p class="tp-price"><span class="num hero tp-last" id="tp-last"></span><span class="tp-chg" id="tp-chg"></span></p>
+            <p class="tp-qmeta"><span class="fresh" id="tp-fresh"></span><span class="num tp-ba" id="tp-ba"></span></p>
+          </div>
+          <button type="button" class="btn btn-quiet tp-watchbtn" id="tp-watchbtn" aria-pressed="false" hidden>
+            <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg><span id="tp-watchbtn-l">Add to watchlist</span>
+          </button>
           <div class="tp-switch" id="tp-switch" role="dialog" aria-label="Change symbol" hidden>
             <form class="tp-find" id="tp-find" role="search" autocomplete="off">
               <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-3.5-3.5"/></svg>
@@ -47,32 +50,39 @@
           </div>
         </header>
 
-        <section class="card tp-chartcard" aria-label="Price chart">
+        <section class="card tp-chartcard" id="tp-chartcard" aria-label="Price chart">
           <div class="tp-tools">
             <div class="seg tp-tf" id="tp-tf" role="group" aria-label="Candle size"></div>
-            <button type="button" class="btn btn-sm tp-opts-btn" id="tp-opts-btn" aria-expanded="false" aria-controls="tp-opts">
-              <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/></svg>Chart options
-            </button>
-            <div class="tp-opts" id="tp-opts">
-              <div class="tp-group" role="group" aria-labelledby="tp-ind-l">
-                <span class="tgl-label" id="tp-ind-l">Indicators</span>
-                <div class="tp-toggles" id="tp-ind"></div>
-              </div>
-              <div class="tp-group" role="group" aria-labelledby="tp-show-l">
-                <span class="tgl-label" id="tp-show-l">Show</span>
-                <div class="tp-toggles" id="tp-show"></div>
-              </div>
+            <div class="tp-optwrap">
+              <button type="button" class="btn btn-sm tp-opts-btn" id="tp-opts-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="tp-opts" aria-label="Chart options: indicators and markers">
+                <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/></svg><span class="tp-opts-l">Chart options</span><span class="pill tp-opts-n" id="tp-opts-n"></span><svg class="icon tp-opts-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div class="pop menu tp-opts" id="tp-opts" role="menu" aria-label="Chart options" hidden></div>
             </div>
           </div>
-          <div class="tp-ohlc" id="tp-ohlc"></div>
-          <div class="tp-chart" id="tp-chart">
-            <div class="tp-msg" id="tp-msg" role="status" hidden></div>
+          <div class="tp-ohlcrow">
+            <div class="tp-ohlc" id="tp-ohlc"></div>
+            <div class="tp-key-lines" id="tp-key-lines"></div>
+          </div>
+          <div class="tp-chartwrap" id="tp-chartwrap">
+            <div class="tp-chart" id="tp-chart">
+              <div class="tp-msg" id="tp-msg" role="status" hidden></div>
+            </div>
+            <div class="mc" id="tp-card" role="dialog" aria-modal="false" aria-label="Marker details" hidden></div>
           </div>
           <div class="tp-key" id="tp-keybox">
-            <p class="tp-key-row"><span class="cs-keys" id="tp-key"></span><span class="tp-key-lines" id="tp-key-lines"></span></p>
-            <p class="tp-key-note">Press a marker for its details. <span id="tp-src"></span></p>
+            <p class="tp-key-row">
+              <span class="tp-k"><svg class="tp-k-ic tp-k-placed" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><rect x="1" y="1" width="12" height="12" rx="6"/><path d="M7 3.8l3 5.2H4z"/></svg>Order placed</span>
+              <span class="tp-k"><svg class="tp-k-ic tp-k-signal" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><rect x="1" y="1" width="12" height="12" rx="6"/><path d="M7 3.8l3 5.2H4z"/></svg>Signal only</span>
+              <span class="tp-k"><svg class="tp-k-ic tp-k-failed" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><rect x="1" y="1" width="12" height="12" rx="6"/><path d="M7 3.8l3 5.2H4z"/><path class="tp-k-x" d="M2.5 11.5l9-9"/></svg>Order failed</span>
+              <span class="tp-k"><svg class="tp-k-ic tp-k-trade" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5"/></svg>Closed trade</span>
+              <span class="tp-k" id="tp-key-levels"><svg class="tp-k-ic tp-k-levels" viewBox="0 0 18 14" aria-hidden="true" focusable="false"><path d="M1 7h16"/></svg>Stop and target</span>
+            </p>
+            <p class="tp-key-note">Press any marker for details. <span id="tp-src"></span></p>
           </div>
         </section>
+
+        <section class="card tp-pos" id="tp-pos" aria-label="Your position" hidden></section>
 
         <section class="card tp-sum" id="tp-sum" aria-label="Signal summary"></section>
 
@@ -95,7 +105,6 @@
       </div>
 
       <aside class="tp-side" aria-label="Order ticket and signal">
-        <section class="card tp-detail" id="tp-detail" aria-label="Selected marker" hidden></section>
         <section class="card tp-ticket" id="tp-ticket-card" aria-labelledby="tp-ticket-h">
           <div class="card-h"><h2 class="card-title" id="tp-ticket-h">Order ticket</h2><span id="tp-ticket-mode"></span></div>
           <div id="tp-ticket"></div>
@@ -107,7 +116,7 @@
         </section>
       </aside>
     </div>
-    <div class="tp-stick" id="tp-stick">
+    <div class="tp-stick" id="tp-stick" role="group" aria-label="Order">
       <button type="button" class="btn btn-buy" data-side="buy"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Buy</button>
       <button type="button" class="btn btn-sell" data-side="sell"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>Sell</button>
     </div>

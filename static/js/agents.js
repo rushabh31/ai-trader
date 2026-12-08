@@ -1,8 +1,11 @@
-/* Agents page: one results card per agent (the same four numbers on each), the autopilot and
-   news bot controls, the activity feed (agents-feed.js) and booked profit over time.
+/* Agents page (v2 "Clear Signal"): one comparison table (agents as rows, the same numbers as
+   columns, a total underneath, each agent's controls on its row), the autopilot setup and the news
+   bot beside the activity feed (agents-feed.js), and booked profit over time.
    The shell (ui.js) owns the navigation, the mode bar and the one websocket; this file only
    reads the desk API and starts or stops agents through the existing endpoints. Every guard
-   (paper keys, the live switch, the typed LIVE confirmation's server side) stays on the server. */
+   (paper keys, the live switch, the typed LIVE confirmation's server side) stays on the server.
+   /agents?mode=signals|paper (from the shell's mode menu) preselects that mode in the form and
+   brings the form into view; it never starts anything. */
 (() => {
   'use strict';
 
@@ -13,10 +16,10 @@
   const NAMES = { all: 'All agents', autopilot: 'Autopilot', newsbot: 'News bot', desk: 'You' };
   const MODE_PILL = { signals: ['Signals only', ''], record: ['Paper · local', 'pill-paper'], paper: ['Paper', 'pill-paper'], live: ['Live', 'pill-live'] };
   const MODE_NOTE = {
-    signals: 'Signals only: it shows what it would buy or sell. Nothing is ordered.',
-    paper: 'Paper: orders go to your Alpaca paper account, with pretend money.',
-    record: 'Paper: trades are recorded in a local portfolio, with pretend money. Nothing reaches a broker.',
-    live: 'Live: real orders on your live Alpaca account, with real money. Starting asks you to type LIVE.',
+    signals: 'It shows what it would buy or sell. Nothing is ordered.',
+    paper: 'It places orders with pretend money in your Alpaca paper account, each with a stop and a target.',
+    record: 'It records trades with pretend money in a local portfolio. Nothing reaches a broker.',
+    live: 'Real orders on your live Alpaca account, with real money. Starting asks you to type LIVE.',
   };
   const DAY_CHOICES = [1, 3, 5, 10];
   const DAYS_KEY = 'adt_agents_days';
@@ -34,8 +37,10 @@
     user: null, config: null, pnl: null, autopilot: null, newsbot: null, positions: null,
     cx: null,               // GET /account/connections (paper keys checked? live switch on?)
     params: null,           // GET /account/trade-params (for the rules summary)
-    portfolios: [], failures: 0, okAt: 0, pilotBusy: false,
+    portfolios: [], failures: 0, okAt: 0, pilotBusy: false, nbBusy: false,
+    loading: '', nbLoading: '',   // the control whose request is running (autopilot / news bot), shown as is-loading
     mode: 'signals',        // the mode picked in the form: signals | paper | live
+    picked: null,           // the mode that /agents?mode= preselected (until the autopilot starts)
     touched: false,         // the user changed the form since it was last filled from the server
     refreshRules: false,    // settings changed: read connections and trading rules again
   };
@@ -131,47 +136,138 @@
     return sum;
   }
 
-  /* ── agent cards ── */
-  function tagOf(key) {
-    if (key === 'all') return ['Combined', ''];
-    if (key === 'desk') return ['Manual', ''];
-    if (key === 'autopilot') {
-      const a = S.autopilot;
-      if (!a) return ['…', ''];
-      return a.running ? (MODE_PILL[a.config && a.config.mode] || [String(a.config && a.config.mode), '']) : ['Off', ''];
+  /* ── the comparison table (WhatChanged row 9): one row per agent, a total underneath ── */
+  function pilotPill() {
+    const a = S.autopilot;
+    if (!a) return '<span class="pill">…</span>';
+    if (!a.running) return '<span class="pill">Off</span>';
+    return '<span class="pill pill-ok"><span class="dot dot-on" aria-hidden="true"></span>Running</span>';
+  }
+  function newsState() {
+    const b = S.newsbot;
+    if (!b) return { pill: '<span class="pill">…</span>', running: false };
+    const p = b.process || {};
+    const [label, cls] = p.running ? (b.paused ? ['Trading paused', 'pill-warn'] : ['Running', 'pill-ok'])
+      : p.restart_at ? ['Restarting', 'pill-warn'] : p.error ? ['Stopped', 'pill-bad'] : ['Off', ''];
+    const dot = p.running && !b.paused ? '<span class="dot dot-on" aria-hidden="true"></span>' : '';
+    return { pill: `<span class="pill ${cls}">${dot}${esc(label)}</span>`, running: !!p.running, paused: !!b.paused };
+  }
+  // The line under each agent's name: what it does, and for the autopilot its next check.
+  function subOf(key) {
+    if (key === 'desk') return 'Orders you send from the ticket';
+    if (key === 'newsbot') {
+      const b = S.newsbot;
+      const mode = b ? ({ paper: 'Paper', live: 'Live' }[b.execution] || 'Signals only') : '';
+      return `${b && b.process && b.process.running ? `${mode} · ` : ''}Scores headlines with an AI model`;
     }
-    const n = S.newsbot;
-    if (!n) return ['…', ''];
-    if (!n.process || !n.process.running) return ['Off', ''];
-    if (n.paused) return ['Paused', 'pill-warn'];
-    return { paper: ['Paper', 'pill-paper'], live: ['Live', 'pill-live'] }[n.execution] || ['Signals only', ''];
+    const a = S.autopilot;
+    if (!a || !a.running) return esc('Checks the stocks you pick for buy and sell signals');
+    const c = a.config || {};
+    const [mode] = MODE_PILL[c.mode] || [String(c.mode || '')];
+    const syms = (c.symbols || []).map((x) => String(x).toUpperCase());
+    const uni = Array.isArray(a.universe) ? a.universe.length : 0;
+    const what = syms.join(',') === 'AUTO'
+      ? (uni ? `scans the ${uni} most active stocks` : 'scans the most active stocks')
+      : syms.length === 1 ? `watches ${syms[0]}` : `watches ${plural(syms.length, 'stock', 'stocks')}`;
+    const next = a.current_symbol ? ` · checking ${esc(a.current_symbol)} now`
+      : a.next_cycle_at ? ` · next check in <span class="ag-mono" data-cd="${esc(a.next_cycle_at)}">${countdown(a.next_cycle_at)}</span>` : '';
+    return `${esc(mode)} · ${esc(what)}${next}`;
   }
-  let cardsHtml = '';
-  function renderCards() {
-    const box = $('ag-cards');
-    const html = agentsShown().map((key) => {
-      const b = bookedOf(key);
-      const [tag, tcls] = tagOf(key);
-      const head = `<div class="ag-card-h"><h2 class="card-title" id="agc-${key}">${esc(NAMES[key])}</h2><span class="pill ${tcls}">${esc(tag)}</span></div>`
-        + `<div class="ag-l">Booked profit, ${periodLabel()}</div>`;
-      if (!b) {
-        return `<section class="card ag-card" aria-labelledby="agc-${key}" aria-busy="true">${head}<div class="ag-v"><span class="skeleton ag-skel-v"></span></div>`
-          + '<div class="ag-nums"><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span><span class="skeleton"></span></div></section>';
-      }
-      const open = openOf(key);
-      const nums = [
-        ['Entries', esc(entriesText(key))],
-        ['Closed trades', String(b.trades)],
-        ['Won', b.trades ? `${b.wins} of ${b.trades}` : DASH],
-        ['Open now', open === null ? DASH : money(open)],
-      ];
-      return `<section class="card ag-card" aria-labelledby="agc-${key}">${head}`
-        + `<div class="ag-v ${tone(b.booked)}">${b.booked ? UI.arrow(b.booked > 0 ? 'up' : 'down') : ''}${signed(b.booked)}</div>`
-        + `<dl class="ag-nums">${nums.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></section>`;
-    }).join('');
-    if (html !== cardsHtml) { cardsHtml = html; box.innerHTML = html; }
+  // A control whose request is running shows its spinner; every control of that agent waits.
+  const spinning = (act) => S.loading === act || S.nbLoading === act;
+  const ctlAttrs = (act, busy) => `data-act="${act}"${busy ? ' disabled' : ''}${spinning(act) ? ' aria-busy="true"' : ''}`;
+  const loadCls = (act) => (spinning(act) ? ' is-loading' : '');
+  function controlsOf(key) {
+    if (key === 'desk') return `<a class="btn btn-ghost btn-sm" href="/trade">Trade${UI.icon('chevR', 'icon-sm')}</a>`;
+    const set = (label) => `<button type="button" class="btn btn-quiet btn-sm ag-ico-btn" data-act="${key === 'autopilot' ? 'ap-settings' : 'nb-settings'}" aria-label="${label}">${UI.icon('settings', 'icon-md')}</button>`;
+    if (key === 'autopilot') {
+      if (!S.autopilot) return '';
+      if (isViewer()) return set('Autopilot settings');
+      const main = running()
+        ? `<button type="button" class="btn btn-stop btn-sm${loadCls('row-stop')}" ${ctlAttrs('row-stop', S.pilotBusy)}>${UI.icon('stop', 'icon-sm')}Stop<span class="sr-only"> the autopilot</span>…</button>`
+        : `<button type="button" class="btn btn-sm${loadCls('row-start')}" ${ctlAttrs('row-start', S.pilotBusy)}>${UI.icon('play', 'icon-sm')}Start<span class="sr-only"> the autopilot</span></button>`;
+      return main + set('Autopilot settings');
+    }
+    // News bot: its controls are the owner's, as on its card.
+    if (!isOwner() || !S.newsbot) return '';
+    const n = newsState();
+    const run = n.running
+      ? `<button type="button" class="btn btn-stop btn-sm${loadCls('nb-run')}" ${ctlAttrs('nb-run', S.nbBusy)}>${UI.icon('stop', 'icon-sm')}Stop<span class="sr-only"> the news bot</span>…</button>`
+      : `<button type="button" class="btn btn-sm${loadCls('nb-run')}" ${ctlAttrs('nb-run', S.nbBusy)}>${UI.icon('play', 'icon-sm')}Start<span class="sr-only"> the news bot</span></button>`;
+    const pause = n.running
+      ? `<button type="button" class="btn btn-quiet btn-sm ag-ico-btn${loadCls('nb-pause')}" ${ctlAttrs('nb-pause', S.nbBusy)} aria-label="${n.paused ? 'Resume news bot trading' : 'Pause news bot trading'}">${UI.icon(n.paused ? 'play' : 'pause', 'icon-md')}</button>`
+      : '';
+    return run + pause + set('News bot settings');
   }
-
+  function entriesCell(key) {
+    const n = entriesOf(key);
+    const max = dailyMax(key);
+    if (S.days === 1 && max !== null && todayCount(key) !== null) return `<b>${n} of ${max}</b> <span class="ag-t3">today</span>`;
+    return String(n);
+  }
+  const bookedLabel = () => `Booked profit, ${periodLabel()}`;
+  const LABELS = () => [bookedLabel(), 'Entries', 'Closed trades', 'Won', 'Open now'];
+  function cellsOf(key) {
+    const b = bookedOf(key);
+    const L = LABELS();
+    if (!b) return L.map((l) => `<td class="r" data-label="${esc(l)}"><span class="skeleton ag-sk-num"></span></td>`).join('');
+    const open = openOf(key);
+    const vals = [
+      `<span class="ag-booked">${money(b.booked)}</span>`,
+      entriesCell(key),
+      String(b.trades),
+      b.trades ? `${b.wins} of ${b.trades}` : `<span class="ag-t3">${DASH}</span>`,
+      open === null ? `<span class="ag-t3">${DASH}</span>` : money(open),
+    ];
+    return vals.map((v, i) => `<td class="r${i === 0 ? ' ag-c-booked' : ''}" data-label="${esc(L[i])}">${v}</td>`).join('');
+  }
+  function rowOf(key) {
+    const ctl = controlsOf(key);
+    const pill = key === 'autopilot' ? pilotPill() : key === 'newsbot' ? newsState().pill : '<span class="pill pill-demo">Manual</span>';
+    return `<tr class="ag-row ag-row-${key}">`
+      + `<th scope="row" class="ag-who"><span class="ag-who-in">${Theme.glyph(key)}<span class="ag-who-t"><span class="ag-who-name"><span class="ag-name">${esc(NAMES[key])}</span>${pill}</span>`
+      + `<span class="ag-who-sub">${subOf(key)}</span></span></span></th>`
+      + cellsOf(key)
+      + `<td class="ag-ctl">${ctl ? `<span class="ag-ctl-in">${ctl}</span>` : ''}</td></tr>`;
+  }
+  let tableHtml = '';
+  function renderTable() {
+    $('ag-th-booked').textContent = bookedLabel();
+    const rows = agentsShown().filter((k) => k !== 'all').map(rowOf).join('');
+    const total = `<tr class="ag-row ag-total"><th scope="row" class="ag-who"><span class="ag-who-in"><span class="ag ag-neutral" aria-hidden="true">${UI.icon('layers', 'icon-sm')}</span>`
+      + `<span class="ag-who-t"><span class="ag-name">${esc(NAMES.all)}</span></span></span></th>${cellsOf('all')}<td class="ag-ctl"></td></tr>`;
+    const html = rows + '@@' + total;
+    if (html === tableHtml) return;
+    tableHtml = html;
+    // Keep focus on the control that had it across the repaint.
+    const act = document.activeElement && document.activeElement.closest && document.activeElement.closest('#ag-table [data-act]');
+    const keep = act ? act.dataset.act : null;
+    $('ag-rows').innerHTML = rows;
+    $('ag-total').innerHTML = total;
+    if (keep) { const el = $('ag-table').querySelector(`[data-act="${keep}"]`) || $('ag-table').querySelector('[data-act]'); if (el) el.focus({ preventScroll: true }); }
+  }
+  $('ag-table').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    const act = b.dataset.act;
+    if (act === 'row-start') startPilot('row-start');
+    else if (act === 'row-stop') stopPilot('row-stop');
+    else if (act === 'ap-settings') focusCard($('autopilot'), $('ap-modes').querySelector('[aria-checked=true]'));
+    else if (act === 'nb-settings') focusCard($('nb-card'), $('nb-run'));
+    else if (act === 'nb-run') newsRun('nb-run');
+    else if (act === 'nb-pause') newsPause('nb-pause');
+  });
+  // Bring a card into view, focus a control in it, and mark it for a moment.
+  const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function focusCard(card, target) {
+    if (!card || card.hidden) return;
+    card.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    if (target) target.focus({ preventScroll: true });
+    card.classList.remove('is-called');
+    void card.offsetWidth;   // restart the mark if it is already showing
+    card.classList.add('is-called');
+    setTimeout(() => card.classList.remove('is-called'), 1600);
+  }
   /* ── autopilot: what is allowed ── */
   const vaultConn = (env) => ((S.cx && S.cx.connections) || []).find((c) => c.provider === 'alpaca' && c.env === env && (c.source || 'vault') === 'vault') || null;
   // Alpaca paper orders need paper keys that passed their check. The server checks again on start.
@@ -300,13 +396,22 @@
     $('ap-mode-note').textContent = MODE_NOTE[serverMode()] || '';
     const pw = $('ap-paper-why');
     pw.hidden = paper.ok;
-    if (!paper.ok) pw.innerHTML = whyHtml({ ...paper, why: `${paper.why} Until then, Paper can record trades in a local portfolio.` });
+    const setHtml = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };
+    if (!paper.ok) setHtml(pw, whyHtml({ ...paper, why: `${paper.why} Until then, Paper can record trades in a local portfolio.` }));
     const lw = $('ap-live-why');
     lw.hidden = live.ok;
-    if (!live.ok) lw.innerHTML = whyHtml(live);
+    if (!live.ok) setHtml(lw, whyHtml(live));
     $('ap-dest-field').hidden = S.mode !== 'paper';
   }
 
+  // A server or broker error in plain words; the raw reply folded away when it said more.
+  function reasonHtml(lead, raw) {
+    const text = String(raw || '');
+    const plain = UI.brokerReason(text) || text;
+    const fold = plain !== text.replace(/\s+/g, ' ').trim() && /HTTP \d{3}|https?:\/\/|\{"/.test(text)
+      ? `<details class="raw-reply"><summary>What the broker said</summary><pre>${esc(text)}</pre></details>` : '';
+    return `${esc(lead)}: ${esc(plain)}${fold}`;
+  }
   function rulesLine() {
     const lim = (S.autopilot && S.autopilot.limits) || {};
     const p = (S.params && S.params.params) || {};
@@ -320,10 +425,11 @@
   function tickNext() {
     const a = S.autopilot;
     const fill = $('ap-bar');
-    if (!a || !a.running || !a.next_cycle_at || a.current_symbol) { fill.style.width = a && a.running && a.current_symbol ? '100%' : '0%'; return; }
+    // Geometry only: the share of the interval that has passed, as a custom property.
+    if (!a || !a.running || !a.next_cycle_at || a.current_symbol) { fill.style.setProperty('--fill', a && a.running && a.current_symbol ? '100%' : '0%'); return; }
     const total = (num(a.config && a.config.interval_seconds) || 300) * 1000;
     const left = Math.max(0, (toMs(a.next_cycle_at) || 0) - API.now());
-    fill.style.width = `${Math.round(Math.min(1, Math.max(0, 1 - left / total)) * 100)}%`;
+    fill.style.setProperty('--fill', `${Math.round(Math.min(1, Math.max(0, 1 - left / total)) * 100)}%`);
   }
   function renderPilot() {
     const a = S.autopilot;
@@ -341,10 +447,10 @@
 
     // The stocks AUTO picked, as chips.
     const auto = parseSyms($('ap-syms').value).join(',') === 'AUTO';
-    const uni = $('ap-universe');
     const list = run && auto && Array.isArray(a.universe) ? a.universe : [];
-    uni.hidden = !list.length;
-    uni.innerHTML = list.map((s) => `<li>${esc(s)}</li>`).join('');
+    $('ap-watch').hidden = !list.length;
+    const html = list.map((s) => `<li><a class="ag-sym" href="/trade/${encodeURIComponent(s)}">${esc(s)}</a></li>`).join('');
+    if ($('ap-universe').innerHTML !== html) $('ap-universe').innerHTML = html;
 
     // Next check: a bar that fills until the next cycle.
     const next = $('ap-next');
@@ -358,23 +464,28 @@
     $('ap-rules').textContent = rulesLine();
     const err = $('ap-error');
     err.hidden = !(a && a.last_error);
-    err.textContent = a && a.last_error ? `Last error: ${a.last_error}` : '';
+    err.innerHTML = a && a.last_error ? reasonHtml('Last error', a.last_error) : '';
 
     const changed = dirty();
     const start = $('ap-start');
     const stop = $('ap-stop');
-    start.hidden = viewer || !a || (run && !changed);
+    // Running: Stop beside Save, and Save waits until something changed. Stopped: Start alone.
+    start.hidden = viewer || !a;
     stop.hidden = viewer || !run;
-    start.disabled = S.pilotBusy;
+    start.disabled = S.pilotBusy || (run && !changed);
     stop.disabled = S.pilotBusy;
-    start.innerHTML = run ? 'Save and restart' : `${UI.icon('play', 'icon-md')}Start autopilot`;
-    stop.innerHTML = `${UI.icon('stop', 'icon-md')}Stop autopilot…`;
+    start.classList.toggle('is-loading', S.loading === 'form-start');
+    stop.classList.toggle('is-loading', S.loading === 'form-stop');
+    const startHtml = run ? (changed ? 'Save and restart' : 'Save changes') : `${UI.icon('play', 'icon-md')}Start autopilot`;
+    if (start.dataset.html !== startHtml) { start.dataset.html = startHtml; start.innerHTML = startHtml; }
+    if (!stop.firstChild) stop.innerHTML = `${UI.icon('stop', 'icon-md')}Stop autopilot…`;
 
     const st = $('ap-status');
     const max = dailyMax('autopilot');
     const today = a && max !== null ? `${a.trades_today ?? 0} of ${max} entries today.` : '';
     if (viewer) st.textContent = `View only: your role can see the agents but not start or stop them. ${today}`.trim();
     else if (!a) st.textContent = '';
+    else if (!run && S.picked && S.mode === S.picked) st.textContent = `${S.picked === 'paper' ? 'Paper' : 'Signals only'} is picked. Nothing starts until you press Start autopilot.`;
     else if (!run) st.textContent = `Stopped. Nothing new will be ordered. ${today}`.trim();
     else st.textContent = `${changed ? 'Your changes apply when you save and restart. ' : ''}${today}`.trim();
   }
@@ -405,24 +516,28 @@
     });
   }
 
-  async function withPilot(fn) {
+  // One autopilot request at a time. `from` names the pressed control, which shows the spinner
+  // while the request runs (not while a confirm step waits for an answer).
+  async function withPilot(fn, from) {
     if (isViewer() || S.pilotBusy) return;
-    S.pilotBusy = true; renderPilot();
+    S.pilotBusy = true; renderPilot(); renderTable();
+    const sending = () => { S.loading = from || ''; renderPilot(); renderTable(); };
     try {
-      await fn();
+      await fn(sending);
       AgentsFeed.setAutopilot(S.autopilot);
       shell.setAutopilot(S.autopilot);
     } catch (err) {
-      if (!err.redirecting) UI.toast(`Autopilot: ${err.message}`, { kind: 'bad' });
+      if (!err.redirecting) UI.toast(`Autopilot: ${UI.brokerReason(err.message) || err.message}`, { kind: 'bad' });
     } finally {
       S.pilotBusy = false;
-      renderPilot(); renderCards();
+      S.loading = '';
+      renderPilot(); renderTable();
     }
   }
   // Start, or save and restart: the same POST (the server stops the old run first).
-  function startPilot() {
+  function startPilot(from = 'form-start') {
     const restart = running();
-    return withPilot(async () => {
+    return withPilot(async (sending) => {
       const raw = $('ap-syms').value.trim();
       const symbols = raw ? parseSyms(raw) : (S.config.watchlist || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
       const mode = serverMode();
@@ -437,24 +552,26 @@
       }
       if (mode === 'live') {
         const lim = S.config.live_limits || {};
-        const m = (v) => (num(v) !== null ? usd(num(v)) : '—');
+        const m = (v) => (num(v) !== null ? usd(num(v)) : '–');
         const ok = await typedConfirm({
           title: 'Start the autopilot with real money?',
           body: `REAL MONEY: the autopilot will buy and sell <b>${esc(symbols.join(', '))}</b> on your LIVE Alpaca account on its own, with no approval per trade.<br>`
-            + `Limits: ${m(lim.max_order_usd)} per buy · ${esc(lim.max_orders_per_day ?? '—')} buys a day · buys stop after a ${m(lim.max_daily_loss_usd)} day loss. It only sells shares it bought, and closes them before the market close.`,
+            + `Limits: ${m(lim.max_order_usd)} per buy · ${esc(lim.max_orders_per_day ?? '–')} buys a day · buys stop after a ${m(lim.max_daily_loss_usd)} day loss. It only sells shares it bought, and closes them before the market close.`,
           ok: 'Start LIVE autopilot', typed: 'LIVE',
         });
         if (!ok) { UI.toast('Autopilot not started'); return; }
       }
+      sending();
       S.autopilot = await API.startAutopilot({
         symbols, interval_seconds: parseInt($('ap-every').value, 10), mode,
         portfolio: mode === 'record' ? destPortfolio() : 'default', confirm_live: mode === 'live',
       });
       S.touched = false;
+      S.picked = null;
       UI.toast(restart ? 'Autopilot restarted with your changes' : 'Autopilot started', { kind: 'ok' });
-    });
+    }, from);
   }
-  async function stopPilot() {
+  async function stopPilot(from = 'form-stop') {
     if (isViewer() || S.pilotBusy || !running()) return;
     const held = [...new Set(lotsOf('autopilot').map(({ pos }) => String(pos.symbol || '').toUpperCase()).filter(Boolean))];
     const stays = held.length
@@ -466,18 +583,19 @@
       ok: 'Stop autopilot', cancel: 'Keep running', danger: true,
     });
     if (!ok) return;
-    await withPilot(async () => {
+    await withPilot(async (sending) => {
+      sending();
       S.autopilot = await API.stopAutopilot();
       S.touched = false;
       UI.toast('Autopilot stopped');
-    });
+    }, from);
   }
   $('ap-form').addEventListener('submit', (e) => {
     e.preventDefault();
     if (running() && !dirty()) return;      // Enter in a field with nothing to save
-    startPilot();
+    startPilot('form-start');
   });
-  $('ap-stop').addEventListener('click', stopPilot);
+  $('ap-stop').addEventListener('click', () => stopPilot('form-stop'));
 
   /* ── news bot (owner only) ── */
   function renderNewsbot() {
@@ -499,27 +617,47 @@
     const rows = [
       [p.running ? 'Mode' : 'Mode when started', `${mode}${b.paused ? ' · trading paused' : ''}`],
       ['Stocks', universe.toLowerCase() === 'all' ? 'All' : universe],
-      ['Today', `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} entries · ${plural(b.signals_today ?? 0, 'signal', 'signals')}`],
-      ['Per trade', `${num(st.order_usd) !== null ? usd(num(st.order_usd)) : '—'} · target ${st.take_profit_pct ?? '—'}% · stop ${st.stop_loss_pct ?? '—'}%`],
+      ['Today', `${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '–'} entries · ${plural(b.signals_today ?? 0, 'signal', 'signals')}`],
+      ['Per trade', `${num(st.order_usd) !== null ? usd(num(st.order_usd)) : '–'} · target ${st.take_profit_pct ?? '–'}% · stop ${st.stop_loss_pct ?? '–'}%`],
       ['Last activity', b.last_activity ? `${when(toMs(b.last_activity))} ET` : 'None yet'],
     ];
     $('nb-kv').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
     $('nb-note').textContent = `${proc} ${b.paused ? 'Trading is paused: the bot keeps reading and judging headlines but places no orders.' : p.running ? 'It is restarted automatically if it stops.' : 'Once started, it is restarted automatically if it stops.'}`;
-    $('nb-run').innerHTML = p.running ? `${UI.icon('stop', 'icon-md')}Stop news bot…` : `${UI.icon('play', 'icon-md')}Start news bot`;
-    $('nb-run').className = `btn ${p.running ? 'btn-stop' : 'btn-go'}`;
-    $('nb-pause').innerHTML = b.paused ? `${UI.icon('play', 'icon-md')}Resume trading` : `${UI.icon('pause', 'icon-md')}Pause trading`;
-    $('nb-pause').className = 'btn';
+    const runHtml = p.running ? `${UI.icon('stop', 'icon-md')}Stop news bot…` : `${UI.icon('play', 'icon-md')}Start news bot`;
+    const pauseHtml = b.paused ? `${UI.icon('play', 'icon-md')}Resume trading` : `${UI.icon('pause', 'icon-md')}Pause trading`;
+    if ($('nb-run').dataset.html !== runHtml) { $('nb-run').dataset.html = runHtml; $('nb-run').innerHTML = runHtml; }
+    if ($('nb-pause').dataset.html !== pauseHtml) { $('nb-pause').dataset.html = pauseHtml; $('nb-pause').innerHTML = pauseHtml; }
+    $('nb-run').className = `btn ${p.running ? 'btn-stop' : ''}${S.nbLoading === 'nb-card-run' ? ' is-loading' : ''}`;
+    $('nb-pause').className = `btn btn-quiet${S.nbLoading === 'nb-card-pause' ? ' is-loading' : ''}`;
+    $('nb-run').disabled = S.nbBusy;
+    $('nb-pause').disabled = S.nbBusy;
   }
-  $('nb-pause').addEventListener('click', async () => {
-    try { S.newsbot = await API.pauseNewsbot(!(S.newsbot && S.newsbot.paused)); UI.toast(S.newsbot.paused ? 'News bot trading paused' : 'News bot trading resumed'); renderNewsbot(); renderCards(); }
-    catch (err) { if (!err.redirecting) UI.toast(`News bot: ${err.message}`, { kind: 'bad' }); }
-  });
-  $('nb-run').addEventListener('click', async () => {
+  // News bot requests, from its card or its table row: one at a time, the pressed button spins.
+  async function withNews(from, fn) {
+    if (S.nbBusy || !isOwner()) return;
+    S.nbBusy = true; S.nbLoading = from;
+    renderNewsbot(); renderTable();
+    try { await fn(); }
+    catch (err) { if (!err.redirecting) UI.toast(`News bot: ${UI.brokerReason(err.message) || err.message}`, { kind: 'bad' }); }
+    finally { S.nbBusy = false; S.nbLoading = ''; renderNewsbot(); renderTable(); }
+  }
+  function newsPause(from) {
+    return withNews(from, async () => {
+      S.newsbot = await API.pauseNewsbot(!(S.newsbot && S.newsbot.paused));
+      UI.toast(S.newsbot.paused ? 'News bot trading paused' : 'News bot trading resumed');
+    });
+  }
+  async function newsRun(from) {
+    if (S.nbBusy) return;
     const on = !!(S.newsbot && S.newsbot.process && S.newsbot.process.running);
     if (on && !(await UI.confirm({ title: 'Stop the news bot?', text: 'It will not read headlines or trade until it is started again. Open positions stay open.', ok: 'Stop news bot', cancel: 'Keep running', danger: true }))) return;
-    try { S.newsbot = await API.runNewsbot(!on); UI.toast(on ? 'News bot stopped' : 'News bot started', on ? {} : { kind: 'ok' }); renderNewsbot(); renderCards(); }
-    catch (err) { if (!err.redirecting) UI.toast(`News bot: ${err.message}`, { kind: 'bad' }); }
-  });
+    await withNews(from, async () => {
+      S.newsbot = await API.runNewsbot(!on);
+      UI.toast(on ? 'News bot stopped' : 'News bot started', on ? {} : { kind: 'ok' });
+    });
+  }
+  $('nb-pause').addEventListener('click', () => newsPause('nb-card-pause'));
+  $('nb-run').addEventListener('click', () => newsRun('nb-card-run'));
 
   /* ── booked profit over time (step lines per agent, the total as an area) ── */
   let chart = null;
@@ -573,7 +711,14 @@
     chart.timeScale().fitContent();
     const msg = $('pnl-msg');
     msg.hidden = any;
-    msg.textContent = any ? '' : `No closed trades ${S.days === 1 ? 'today' : `in the last ${S.days} days`}.`;
+    if (!any) {
+      // What will appear, and how: booked profit lands here when a position is fully sold.
+      const open = openOf('all');
+      const held = open !== null && open !== 0 ? ` Your open positions are ${money(open)} so far, which is not booked yet.` : '';
+      const html = `${UI.icon('chart', 'icon-lg')}<p class="empty-title">No closed trades ${S.days === 1 ? 'today' : `in the last ${S.days} days`}</p>`
+        + `<p class="empty-body">Booked profit shows up here when a position is fully sold.${held}</p>`;
+      if (msg.dataset.html !== html) { msg.dataset.html = html; msg.innerHTML = html; }
+    }
     $('pnl-legend').innerHTML = keys.map((k) => {
       const b = bookedOf(k);
       return `<span class="ag-key"><i class="ag-sw ag-sw-${k}" aria-hidden="true"></i>${esc(NAMES[k])} ${b ? money(b.booked) : DASH}</span>`;
@@ -626,7 +771,7 @@
     n.hidden = S.failures < 2;
     if (!n.hidden) n.textContent = S.okAt ? `Can’t reach the server. Showing what it last sent at ${when(S.okAt)} ET, and trying again.` : 'Can’t reach the server. Trying again.';
   }
-  function renderAll() { renderCards(); renderPilot(); renderNewsbot(); renderChart(); }
+  function renderAll() { renderTable(); renderPilot(); renderNewsbot(); renderChart(); }
 
   let pollTimer = null;
   function poll(delay = 15000) {
@@ -650,7 +795,7 @@
     S.days = +b.dataset.d;
     store.set(DAYS_KEY, S.days);
     syncDays();
-    renderCards();
+    renderTable();
     API.getPnl(S.days).then((v) => { S.pnl = v; AgentsFeed.setTrades(v && v.trades); renderAll(); })
       .catch((err) => { if (!err.redirecting) UI.toast(`Booked profit: ${err.message}`, { kind: 'bad' }); });
   });
@@ -665,11 +810,11 @@
     });
     UI.socket.on('autopilot', (a) => {
       if (!a || typeof a !== 'object' || !('running' in a)) return;
-      S.autopilot = a; AgentsFeed.setAutopilot(a); renderPilot(); renderCards();
+      S.autopilot = a; AgentsFeed.setAutopilot(a); renderPilot(); renderTable();
     });
     UI.socket.on('newsbot', (b) => {
       if (!b || typeof b !== 'object' || !('execution' in b)) return;
-      S.newsbot = b; renderNewsbot(); renderCards();
+      S.newsbot = b; renderNewsbot(); renderTable();
     });
     UI.socket.on('settings_changed', () => { S.refreshRules = true; soon(); });
     UI.socket.on('socket', (d) => { if (d && d.state === 'open' && S.okAt) soon(); });
@@ -681,11 +826,32 @@
   }, 1000);
 
   /* ── boot ── */
-  $('ap-ico').innerHTML = UI.icon('autopilot', 'icon-lg');
-  $('nb-ico').innerHTML = UI.icon('news', 'icon-lg');
+  $('ap-ico').outerHTML = Theme.glyph('autopilot');
+  $('nb-ico').outerHTML = Theme.glyph('newsbot');
+
+  /* ── /agents?mode=signals|paper: the shell's mode menu sends people here when the autopilot
+     is not running. Preselect that mode and bring the form into view; never start anything. ── */
+  function applyUrlMode() {
+    const q = new URLSearchParams(location.search);
+    const want = q.get('mode');
+    if (!q.has('mode')) return;
+    q.delete('mode');
+    const rest = q.toString();
+    try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* old browsers */ }
+    if (want !== 'signals' && want !== 'paper') return;     // Live is never preselected
+    if (!isViewer() && S.mode !== want) {
+      S.mode = want;
+      S.touched = true;           // the form keeps this choice over what the server or this browser had
+      savePilot();
+    }
+    S.picked = want;
+    renderPilot();
+    const btn = $('ap-modes').querySelector(`[data-mode="${S.mode}"]`);
+    focusCard($('autopilot'), btn);
+  }
   async function boot() {
     syncDays();
-    renderCards();
+    renderTable();
     try {
       S.user = await shell.ready;
       S.config = await API.getDeskConfig();
@@ -706,6 +872,7 @@
     renderAll();
     bindSocket();
     await fetchAll(true).catch(() => {});
+    applyUrlMode();
     poll();
   }
   boot();

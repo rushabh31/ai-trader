@@ -1,148 +1,206 @@
-/* Trade page, the candle chart and its markers overlay. Loaded after tokens.css and app.css.
-   Mobile-first: min-width queries only (768 / 1024 / 1280).
-   The overlay rules (.cs-*, .tgl) are also what scripts/test-chart-signals.mjs renders.
-   .tk-* styles the inline order ticket that ticket.js mounts on this page. */
+/* Trade page (v2 "Clear Signal"): the chart, its lanes and marker card, and the page around it.
+   Loaded after tokens.css, app.css and ticket.css. Mobile-first: min-width queries only (768 / 1024 / 1280).
+   The overlay rules (.cs-*, .ln-*) are also what scripts/test-chart-signals.mjs renders.
+   The order ticket's own styles live in ticket.css; this file only places its card. */
 
 /* The overlay test page (scripts/test-chart-signals.mjs) sizes its chart with this class. */
-.cp-chart{position:relative;height:max(320px,calc(100dvh - 400px));overflow:hidden;touch-action:pan-y}
+.cp-chart{position:relative;height:max(360px,calc(100dvh - 400px));overflow:hidden;touch-action:pan-y}
 
 /* ── OHLC readout (chart-core) ───────────────────────────────────────────────────────── */
-.cc-ohlc{display:flex;flex-wrap:wrap;gap:2px var(--s3);font-size:var(--t-xs);color:var(--text-3)}
+.cc-ohlc{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--s3);font-size:var(--t-xs);color:var(--text-3)}
 .cc-ohlc b{font-weight:500;color:var(--text)}
 .cc-ohlc .up{color:var(--up)}.cc-ohlc .down{color:var(--down)}
-.cc-forming{color:var(--text-3)}
+.cc-forming{display:inline-flex;align-items:center;gap:5px;color:var(--text-3)}
+.cc-forming-dot{width:6px;height:6px;border-radius:50%;background:var(--text-3);animation:cc-pulse 1.6s var(--e-out) infinite}
+@keyframes cc-pulse{0%,100%{opacity:1}50%{opacity:.3}}
 .cc-ohlc-float{position:absolute;inset-inline-start:var(--s2);top:6px;z-index:4;pointer-events:none}
 
-/* ── overlay: one svg under real buttons ─────────────────────────────────────────────── */
+/* ── overlay: price layer, two lanes, the axis column ────────────────────────────────── */
 .cs-root{position:absolute;inset:0;z-index:3;pointer-events:none}
-.cs-plot{position:absolute;left:0;top:0;overflow:hidden}
-.cs-axis{position:absolute;left:0;top:0;overflow:hidden}
+.cs-plot{position:absolute;left:0;top:0}
 .cs-svg{position:absolute;left:0;top:0;overflow:hidden}
-.cs-chips,.cs-tags{position:absolute;inset:0}
-/* The hit area is at least 44 x 44 and as wide as its marker, so script can keep the whole marker in the plot. */
-.cs-hit{position:absolute;box-sizing:border-box;min-width:var(--tap);width:max-content;height:var(--tap);display:grid;place-items:center;margin:0;padding:0 2px;border:0;border-radius:var(--r-ctl);
-  background:none;pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .12s}
-.cs-hit:focus{outline:none}
-.cs-hit:focus-visible .cs-tag{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.cs-chips{position:absolute;left:0;right:0;top:0;overflow:hidden}
+.cs-axis{position:absolute;top:0;overflow:hidden}
+.cs-lanes{position:absolute;left:0}
+.cs-lanesvg{position:absolute;left:0;top:0}
+.cs-lanenotes{position:absolute;inset:0}
+.cs-tags{position:absolute;inset:0}
 
-/* the marker: side = point, position, letter and colour; fill = did it trade */
-.cs-tag{--c:var(--up);--i:var(--up-ink);position:relative;display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px 0 4px;border-radius:7px;
-  background:var(--c);color:var(--i);font:600 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:transform .12s,box-shadow .12s}
-.cs-sell{--c:var(--down);--i:var(--down-ink)}
-.cs-tag::after{content:"";position:absolute;left:50%;margin-left:-5px;border:5px solid transparent}
-.cs-buy::after{top:-10px;border-bottom-color:var(--c)}
-.cs-sell::after{bottom:-10px;border-top-color:var(--c)}
-.cs-letter{font-weight:700}
-/* outline: a signal that placed no order. Crossed out: an order that failed. */
-.cs-signal,.cs-failed{height:18px;padding:0 6px 0 3px;background:var(--surface);color:var(--c);border:1.5px solid var(--c)}
-.cs-signal.cs-buy::after,.cs-failed.cs-buy::after{top:-11.5px}
-.cs-signal.cs-sell::after,.cs-failed.cs-sell::after{bottom:-11.5px}
-.cs-failed::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(to top right,transparent calc(50% - .75px),var(--c) calc(50% - .75px),var(--c) calc(50% + .75px),transparent calc(50% + .75px))}
-.cs-sim{--c:var(--text-3);background:var(--surface);color:var(--text-2);border:1.5px dotted var(--text-3)}
-.cs-simtag{font-size:var(--t-xs);font-weight:700;letter-spacing:.02em;margin-left:2px}
-/* who: the agent glyph in its hue, on a disc so it reads on a solid marker */
-.cs-tag .ag{width:16px;height:16px;border-radius:50%;background:var(--raised);box-shadow:none}
-.cs-tag .ag svg{width:11px;height:11px;stroke-width:2.2}
-.cs-compact .ag{width:13px;height:13px}.cs-compact .ag svg{width:9px;height:9px}
-.cs-tag .a-claude{--c:var(--agent-reviewer)}
+/* Lane backgrounds and the density bars: one thin bar per candle, buy rising, sell hanging. */
+.cs-lane-bg{fill:var(--bg)}
+.cs-tick{opacity:.55}
+.cs-tick-buy{fill:var(--up)}.cs-tick-sell{fill:var(--down)}
+.cs-lanenote{position:absolute;left:10px;height:26px;display:flex;align-items:center;font-size:var(--t-xs);color:var(--text-3)}
+.cs-lanenote-signals{top:0}
+.cs-lanenote-orders{top:30px}
 
-/* hover (fine pointer): lift the marker, highlight its trade partner, dim the rest */
-.cs-hovering .cs-hit:not(.is-hot),.cs-hovering .cs-stem:not(.is-hot),.cs-hovering .cs-conn:not(.is-hot),.cs-hovering .cs-pnl:not(.is-hot){opacity:.45}
-.cs-hit.is-hot .cs-tag{transform:translateY(-2px);box-shadow:var(--pop-shadow)}
-.cs-conn.is-hot{stroke-width:2.5}
-.cs-hit.is-selected .cs-tag{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
+/* Lane buttons. 24 px tall; ::before makes the hit area 44 px tall without covering the other lane. */
+.ln-btn{--c:var(--up);--i:var(--up-ink);position:absolute;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:3px;height:24px;margin:0;padding:0 6px;
+  border:1.5px solid var(--c);border-radius:12px;background:var(--surface);color:var(--c);font:650 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;
+  pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:transform var(--d-press) var(--e-out),box-shadow var(--d-press) var(--e-out),opacity var(--d-press)}
+.ln-btn::before{content:"";position:absolute;inset:-10px -6px}
+.ln-in-signals::before{inset:-13px -6px -7px}
+.ln-in-orders::before{inset:-7px -6px -13px}
+.ln-sell{--c:var(--down);--i:var(--down-ink)}
+.ln-placed{background:var(--c);color:var(--i);border-color:var(--c)}
+.ln-placed.ln-working{background:color-mix(in srgb,var(--c) 55%,var(--surface));color:var(--text)}
+.ln-placed.ln-canceled{background:var(--surface);color:var(--c);border-style:dashed}
+.ln-failed{--c:var(--down);background:var(--down-soft);color:var(--down);border-color:var(--down);padding:0 6px 0 4px}
+.ln-sim{--c:var(--text-3);background:var(--surface);color:var(--text-2);border-style:dotted}
+.ln-tri{width:10px;height:10px;flex:none;fill:currentColor}
+.ln-fail{width:12px;height:12px;flex:none;overflow:visible}
+.ln-fail-tri{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
+.ln-fail-halo{stroke:var(--down-soft);stroke-width:3.5;stroke-linecap:round}
+.ln-fail-x{stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+.ln-btn .ag{width:16px;height:16px;border-radius:50%;background:var(--raised);box-shadow:none}
+.ln-btn .ag svg{width:11px;height:11px;stroke-width:2.2}
+.ln-n{min-width:7px;text-align:center}
+.ln-btn:focus{outline:none}
+.ln-btn:focus-visible{outline:var(--focus-ring);outline-offset:3px}
+.ln-btn.is-hot{transform:translateY(-1px);box-shadow:var(--pop-shadow)}
+.ln-btn.is-selected{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--text)}
+.cs-hovering .ln-btn:not(.is-hot){opacity:.55}
 
-/* stems, connectors, zones, levels */
-.cs-stem line{stroke:var(--up);stroke-width:1}
-.cs-stem circle{fill:var(--up);stroke:var(--surface);stroke-width:1}
-.cs-stem.cs-sell line{stroke:var(--down)}.cs-stem.cs-sell circle{fill:var(--down)}
-.cs-conn{stroke-width:1.5;stroke-linecap:round}
-.cs-conn.cs-win{stroke:var(--up)}.cs-conn.cs-loss{stroke:var(--down)}
-.cs-conn.cs-open{stroke-dasharray:5 4}
-/* Open lots' lines run to the newest bar and cross each other: shown only for the hovered trade. */
-.cs-conn.cs-conn-quiet:not(.is-hot){opacity:0}
-.cs-zone-win{fill:color-mix(in srgb,var(--up) 10%,transparent)}.cs-zone-risk{fill:color-mix(in srgb,var(--down) 10%,transparent)}
+/* On the price: real fills, closed trades (rings, line, result), the open position's levels. */
+.cs-fill{stroke:var(--surface);stroke-width:1;stroke-linejoin:round}
+.cs-fill.cs-buy{fill:var(--up)}.cs-fill.cs-sell{fill:var(--down)}
+.cs-fill.is-hot{stroke:var(--text);stroke-width:1.5}
+.cs-conn{stroke-width:1.5;stroke-linecap:round;stroke-dasharray:2 4}
+.cs-ring{fill:var(--surface);stroke-width:1.75}
+.cs-win .cs-conn,.cs-win .cs-ring{stroke:var(--up)}
+.cs-loss .cs-conn,.cs-loss .cs-ring{stroke:var(--down)}
+.cs-trade.cs-open .cs-conn{stroke-dasharray:5 4}
+.cs-trade.is-hot .cs-conn{stroke-width:2.5}
+/* Older closed trades and every open lot's line show only while their marker is hovered, focused or open. */
+.cs-trade.cs-quiet:not(.is-hot){opacity:0}
+.cs-zone-win{fill:color-mix(in srgb,var(--up) 8%,transparent)}.cs-zone-risk{fill:color-mix(in srgb,var(--down) 8%,transparent)}
 .cs-level{stroke-width:1}
 .cs-level.target{stroke:var(--up);stroke-dasharray:6 4}
 .cs-level.stop{stroke:var(--down);stroke-dasharray:6 4}
 .cs-level.entry{stroke:var(--text-3)}
 .cs-ghost{stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}
 .cs-ghost.target{stroke:var(--up)}.cs-ghost.stop{stroke:var(--down)}
-.cs-label{position:absolute;right:2px;transform:translateY(-50%);padding:3px 6px;border-radius:var(--r-chip);background:var(--raised);font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--text-2)}
-.cs-label-target{color:var(--up)}.cs-label-stop{color:var(--down)}
-.cs-label-ghost{border:1px dotted currentColor}
-
-/* profit or loss at the exit end: an arrow and a sign, never colour alone. Script sets its left edge. */
-.cs-pnl{position:absolute;transform:translateY(-50%);padding:3px 8px;border-radius:var(--r-chip);background:var(--raised);border:1px solid transparent;color:var(--up);
-  font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s}
+/* The result at the exit: an arrow and a sign, never colour alone. Script sets left and top. */
+.cs-pnl{position:absolute;padding:3px 8px;border-radius:var(--r-chip);background:var(--raised);border:1px solid var(--border);color:var(--up);
+  font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity var(--d-press)}
 .cs-pnl.cs-loss{color:var(--down)}
-.cs-pnl.cs-open{border:1px dashed var(--border-strong)}
+.cs-pnl.cs-open{border-style:dashed}
+.cs-pnl.cs-quiet:not(.is-hot){opacity:0;visibility:hidden}
+.cs-pnl.is-hot{box-shadow:var(--pop-shadow)}
 
-/* hover card */
-.cs-pop{position:absolute;z-index:5;display:grid;gap:3px;width:max-content;max-width:min(300px,calc(100% - 8px));overflow-wrap:anywhere;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);background:var(--raised);border:1px solid var(--border-strong);
-  box-shadow:var(--pop-shadow);font-size:var(--t-xs);line-height:1.4;color:var(--text);pointer-events:none}
-.cs-pop[hidden]{display:none}
-.cs-pop .up{color:var(--up)}.cs-pop .down{color:var(--down)}
-.cs-pop .muted{color:var(--text-2)}
-
-/* the key is plain text; the filters are toggle buttons with a check mark */
-.cs-keys{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0;font-size:var(--t-xs);color:var(--text-3)}
-.cs-key-title{font-weight:600;color:var(--text-2)}
-.cs-key{display:inline-flex;align-items:center;gap:5px}
-.cs-key-arrow{width:9px;height:9px;flex:none;fill:currentColor}
-.cs-key-buy .cs-key-arrow{color:var(--up)}.cs-key-sell .cs-key-arrow{color:var(--down)}
-.cs-legend{display:flex;flex-direction:column;gap:var(--s2);margin:var(--s2) 0}
-.cs-filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1)}
-.cs-more{flex-basis:100%;margin:0;font-size:var(--t-xs);color:var(--text-3)}
-.cs-link{min-height:var(--tap);padding:0 var(--s1);border:0;background:none;color:var(--accent);font:600 var(--t-xs) var(--font);cursor:pointer}
-.tgl-label{font-size:var(--t-xs);font-weight:500;color:var(--text-3);margin-inline-end:var(--s1)}
-.tgl{display:inline-flex;align-items:center;gap:6px;flex:none;min-height:var(--tap);padding:0 10px;border-radius:8px;border:1px solid var(--border);background:transparent;
-  color:var(--text-3);font:600 var(--t-sm)/1 var(--font);white-space:nowrap;cursor:pointer}
-/* On is a calm raised chip with a check; off is dimmer text in a hairline edge, so it still reads as a
-   button. No accent outline: the chart leads. */
-.tgl:hover{background:var(--raised);color:var(--text)}
-.tgl[aria-pressed=true]{background:var(--raised);border-color:var(--raised);color:var(--text)}
-.tgl:active{background:var(--track)}
-.tgl[aria-pressed=true] .tgl-check{color:var(--accent)}
-.tgl-check{display:none;width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.tgl[aria-pressed=true] .tgl-check{display:block}
+/* Axis tags: last price (ink), target, entry, stop; they step apart so they never overlap. */
+.cs-tag{position:absolute;left:4px;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 6px);height:20px;padding:0 6px;box-sizing:border-box;border-radius:6px;
+  background:var(--raised);color:var(--text);box-shadow:inset 0 0 0 1px var(--border-strong);font:650 11px/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.cs-tag-last{background:var(--ink);color:var(--ink-on);box-shadow:none}
+.cs-tag-target{background:var(--up-soft);color:var(--up);box-shadow:none}
+.cs-tag-stop{background:var(--down-soft);color:var(--down);box-shadow:none}
+.cs-tag-entry{background:var(--raised);color:var(--text)}
+.cs-tag-ghost{background:var(--surface);box-shadow:inset 0 0 0 1px currentColor}
+.cs-tag-ic{width:11px;height:11px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6}
+.cs-axisband{position:absolute;left:0;right:0;background:var(--surface)}
+.cs-lanelabel{position:absolute;left:6px;height:16px;display:flex;align-items:center;font-size:11px;font-weight:500;color:var(--text-3)}
 
 @media (prefers-reduced-motion:reduce){
-  .cs-tag,.cs-hit,.cs-pnl{transition:none}
-  .cs-hit.is-hot .cs-tag{transform:none}
+  .ln-btn,.cs-pnl{transition:none}
+  .ln-btn.is-hot{transform:none}
+  .cc-forming-dot{animation:none}
 }
 
+/* ── the marker card: hangs under the lanes, over the volume, never over the candles ─── */
+.mc{position:absolute;left:var(--mc-left,0);top:var(--mc-top,0);z-index:30;width:min(380px,100%);box-sizing:border-box;padding:14px 16px 16px;
+  background:var(--raised);border:1px solid var(--border-strong);border-radius:var(--r-card);box-shadow:var(--pop-shadow);color:var(--text);
+  animation:pop-in var(--d-reveal) var(--e-out)}
+.mc[hidden]{display:none}
+.mc.is-away{visibility:hidden}
+.mc::before{content:"";position:absolute;top:-7px;left:calc(var(--mc-caret,50%) - 6px);width:12px;height:12px;transform:rotate(45deg);
+  background:var(--raised);border-left:1px solid var(--border-strong);border-top:1px solid var(--border-strong)}
+.mc-in{display:flex;flex-direction:column;gap:var(--s3)}
+.mc-h{display:flex;align-items:flex-start;gap:var(--s2)}
+.mc-h-main{flex:1;min-width:0}
+.mc-h-sheet{align-items:center;justify-content:space-between}
+.mc-title{margin:0;font:650 var(--t-card)/1.3 var(--font);color:var(--text)}
+.mc-title:focus{outline:none}
+.mc-title:focus-visible{outline:var(--focus-ring);outline-offset:2px;border-radius:4px}
+.mc-sub{margin:2px 0 0;font-size:var(--t-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
+.mc-pill{flex:none;margin-top:2px}
+.mc-close{flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--tap);height:var(--tap);margin:-10px -10px 0 0;border:0;border-radius:var(--r-ctl);background:transparent;color:var(--text-2);cursor:pointer}
+.mc-close:hover{background:var(--track);color:var(--text)}
+.mc-body{display:flex;flex-direction:column;gap:var(--s3)}
+.mc-say{margin:0;font-size:var(--t-sm);line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+.mc-say b{color:var(--text);font-weight:600}
+.mc-say a{color:var(--accent);font-weight:600}
+.mc-note{margin:0;font-size:var(--t-sm);color:var(--text-2)}
+.mc-note .skeleton{display:block;height:44px;border-radius:var(--r-ctl)}
+.mc-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:0 var(--s3);margin:0}
+.mc-kv>div{padding:var(--s2) 0;border-top:1px solid var(--border)}
+.mc-kv dt{font-size:var(--t-xs);color:var(--text-3)}
+.mc-kv dd{margin:2px 0 0;font-weight:600;color:var(--text);display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px}
+.mc-kv .delta{font-size:var(--t-xs)}
+.mc-fix{display:flex;flex-direction:column;gap:var(--s2)}
+.mc-err{margin:0;font-size:var(--t-sm)}
+.mc-tries{margin:0;font-size:var(--t-xs);color:var(--text-3)}
+.mc .raw-reply{margin-top:0}
+.mc-picks{display:flex;flex-direction:column}
+.mc-picks-h{margin:0 0 var(--s1);font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
+.mc-pick{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:var(--tap);padding:6px var(--s2);border:0;border-top:1px solid var(--border);border-radius:0;background:transparent;
+  color:var(--text);font:400 var(--t-sm) var(--font);text-align:start;cursor:pointer}
+.mc-pick:hover{background:var(--track)}
+.mc-pick:focus-visible{outline-offset:-2px}
+.mc-pick-main{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+.mc-pick-sub{flex:none;font-size:var(--t-xs);color:var(--text-3)}
+.mc-pick .icon{flex:none;width:16px;height:16px;color:var(--text-3)}
+.mc-back{align-self:flex-start;margin:-6px 0 0 -10px}
+.mc-more summary{display:flex;align-items:center;min-height:var(--tap);font-size:var(--t-sm);font-weight:600;color:var(--text-2);cursor:pointer}
+.mc-more[open] summary{margin-bottom:var(--s2)}
+.mc-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);padding-top:var(--s2);border-top:1px solid var(--border)}
+.mc-acts>:only-child{grid-column:1 / -1}
+/* confidence bar (marker card and sheet) */
+.sd-conf{margin:0;font-size:var(--t-xs);color:var(--text-3)}
+.sd-bar{position:relative;height:6px;margin-top:6px;border-radius:3px;background:var(--track)}
+.sd-bar i{position:absolute;inset-inline-start:0;top:0;bottom:0;border-radius:3px;background:var(--text-2)}
+.sd-bar u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-inline-start:-1px;background:var(--text)}
+@media (prefers-reduced-motion:reduce){.mc{animation:none}}
+
 /* ── page layout ─────────────────────────────────────────────────────────────────────── */
-/* Phone: one column in reading order (price, chart, signal, ticket by sheet, activity, news). */
-.trade-page.has-stick{padding-bottom:calc(64px + var(--s6))}
+/* Phone: one column in reading order (price, chart, position, signal, ticket by sheet, activity, news). */
+.trade-page.has-stick{padding-bottom:calc(64px + var(--s6) + var(--safe-bottom))}
 .tp-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
 .tp-main{display:contents}
-.tp-head{order:1}.tp-chartcard{order:2}.tp-sum{order:3}.tp-side{order:4}.tp-under{order:5}
+.tp-head{order:1}.tp-chartcard{order:2}.tp-pos{order:3}.tp-sum{order:4}.tp-side{order:5}.tp-under{order:6}
 .tp-side{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
 .tp-under{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);min-width:0}
 .tp-meta{font-size:var(--t-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
 .tp-loading{display:flex;flex-direction:column;gap:var(--s2);margin:0;padding:var(--s2) 0;font-size:var(--t-sm);color:var(--text-2)}
 .tp-loading .skeleton{height:14px}
 .tp-loading .skeleton:nth-child(2){width:60%}
-.tp-outline{background:transparent;color:var(--text-2)}
 
-/* ── header: the symbol name is the one switcher ─────────────────────────────────────── */
-.tp-head{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s5);min-width:0}
-.tp-title{margin:0;font-size:inherit;font-weight:inherit}
-.tp-symbtn{display:inline-flex;align-items:center;gap:10px;min-height:var(--tap);padding:0 var(--s3);margin-inline-start:calc(var(--s3) * -1);border:1px solid transparent;border-radius:12px;
+/* ── header: tile, symbol (the one switcher), the price as the hero, freshness ───────── */
+.tp-head{position:relative;display:flex;align-items:center;gap:var(--s2) var(--s3);min-width:0}
+.tp-tile{width:36px;height:36px;border-radius:10px;font-size:11px}
+.tp-tile:empty{display:none}
+.tp-title{margin:0;min-width:0;font-size:inherit;font-weight:inherit}
+.tp-symbtn{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 var(--s2);border:1px solid transparent;border-radius:12px;
   background:transparent;color:var(--text);font:inherit;cursor:pointer}
 .tp-symbtn:hover,.tp-symbtn[aria-expanded=true]{background:var(--raised)}
-.tp-sym{font:700 var(--t-xl)/1.1 var(--font);letter-spacing:-.02em}
-.tp-chev{color:var(--text-3);transition:transform .15s}
+.tp-sym{font:700 22px/1.1 var(--font);letter-spacing:-.02em}
+.tp-chev{color:var(--text-3);transition:transform var(--d-reveal) var(--e-out)}
 .tp-symbtn[aria-expanded=true] .tp-chev{transform:rotate(180deg)}
-.tp-symhint{font-size:var(--t-sm);color:var(--text-3)}
-.tp-quote{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s4);margin:0;min-width:0}
-.tp-last{font:600 var(--t-xl)/1.1 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.02em;color:var(--text)}
-.tp-chg .delta{font-size:var(--t-md)}
-.tp-chg .arrow{width:10px;height:10px}
-.tp-ba{font-size:var(--t-sm);color:var(--text-3)}
-.tp-last:empty,.tp-chg:empty,.tp-ba:empty{display:none}
+.tp-symhint{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tp-quote{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;margin-inline-start:auto;text-align:end}
+.tp-price{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:2px var(--s2);margin:0}
+.tp-last.hero{font-size:22px;letter-spacing:-.02em;padding:0 4px;margin:0 -4px;border-radius:8px}
+.tp-last:empty{display:none}
+.tp-chg .delta{font-size:var(--t-sm)}
+.tp-chg .arrow{width:9px;height:9px}
+.tp-chg:empty{display:none}
+.tp-qmeta{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px var(--s3);margin:0}
+.tp-ba{display:none;font-size:var(--t-xs);color:var(--text-3)}
+.tp-ba:empty{display:none}
+.tp-watchbtn{flex:none;width:var(--tap);min-width:var(--tap);padding:0}
+.tp-watchbtn[hidden]{display:none}
+.tp-watchbtn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tp-watchbtn[aria-pressed=true] .icon{fill:currentColor;color:var(--text)}
 
 .tp-switch{position:absolute;top:calc(var(--tap) + 6px);inset-inline-start:0;z-index:15;width:400px;max-width:100%;padding:var(--s3);border:1px solid var(--border-strong);border-radius:var(--r-card);
   background:var(--surface);box-shadow:var(--pop-shadow)}
@@ -160,65 +218,88 @@
 .tp-wrow{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:400 var(--t-md) var(--font);text-align:start;cursor:pointer}
 .tp-wrow:hover{background:var(--raised)}
 .tp-wrow:focus-visible{outline-offset:-2px}
-.tp-wrow[aria-current=true]{background:var(--accent-soft)}
+.tp-wrow[aria-current=true]{background:var(--track)}
 .tp-wsym{flex:none;min-width:56px;font-weight:600}
 .tp-wnow{flex:1;min-width:0;font-size:var(--t-xs);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tp-wlast{flex:none;font-size:var(--t-sm)}
 .tp-wchg{flex:none;min-width:76px;display:flex;justify-content:flex-end}
 .tp-wchg .delta{font-size:var(--t-xs)}
 
-/* ── chart card: one box that holds the tools, both axes and the key ──────────────────── */
-.tp-chartcard{display:flex;flex-direction:column;padding:var(--s3)}
-.tp-tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);margin-bottom:var(--s2)}
-.tp-tf{flex:none}
-.tp-tf .seg-btn{min-height:38px}
-.tp-opts-btn{margin-inline-start:auto}
-.tp-opts{display:none;flex-direction:column;gap:var(--s3);flex-basis:100%}
-.tp-opts.is-open{display:flex}
-.tp-group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1)}
-.tp-toggles{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1)}
-.tp-ohlc{display:none;min-height:18px;padding:0 var(--s1) var(--s1)}
-.tp-chart{position:relative;flex:1 1 auto;min-height:260px;height:clamp(260px,calc(100dvh - 500px),440px);overflow:hidden;touch-action:pan-y}
+/* ── chart card: candle size, Chart options, OHLC, chart, key ─────────────────────────── */
+/* The card lets the marker card spill below it (app.css clips .card). */
+.tp-chartcard{position:relative;z-index:2;display:flex;flex-direction:column;overflow:visible;padding:var(--s3)}
+.tp-tools{display:flex;align-items:center;gap:var(--s2);margin-bottom:var(--s2)}
+.tp-tf{flex:1 1 auto;min-width:0}
+.tp-tf .seg-btn{flex:1 1 0;min-height:var(--tap)}
+.tp-optwrap{position:relative;flex:none;margin-inline-start:auto}
+.tp-opts-btn{gap:6px;width:var(--tap);min-height:var(--tap);padding:0}
+.tp-opts-l,.tp-opts-n,.tp-opts-chev{display:none}
+.tp-opts-chev{width:16px;height:16px;color:var(--text-3);transition:transform var(--d-reveal) var(--e-out)}
+.tp-opts-btn[aria-expanded=true] .tp-opts-chev{transform:rotate(180deg)}
+.tp-opts{right:0;top:calc(100% + 6px);width:min(320px,calc(100vw - 32px));max-height:min(70dvh,560px);overflow-y:auto}
+.tp-opts[hidden]{display:none}
+.tp-ohlcrow{display:none;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s4);min-height:20px;padding:0 var(--s1) var(--s1)}
+.tp-ohlc{flex:0 1 auto}
+.tp-key-lines{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px var(--s3);font-size:var(--t-xs);color:var(--text-3)}
+.tp-key-lines:empty{display:none}
+.tp-line{display:inline-flex;align-items:center;gap:5px}
+.tp-line i{display:block;width:14px;height:2px;flex:none;border-radius:1px;background:var(--text-3)}
+.tp-line-ema9 i{background:var(--accent)}
+.tp-line-vwap i{background:var(--agent-technical)}
+.tp-chartwrap{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.tp-chart{position:relative;flex:1 1 auto;height:clamp(340px,54dvh,420px);overflow:hidden;touch-action:pan-y}
 .tp-msg{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:var(--s6);text-align:center;color:var(--text-2);background:var(--surface);font-size:var(--t-sm)}
 .tp-msg[hidden]{display:none}
 .tp-key{margin-top:var(--s1);padding:var(--s2) var(--s1) 0;border-top:1px solid var(--border);font-size:var(--t-xs);color:var(--text-3)}
-.tp-key-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0}
-.tp-key-lines{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
-.tp-key-lines:empty{display:none}
-.tp-line i{display:block;width:14px;height:2px;flex:none;background:var(--text-3)}
-.tp-line-ema9 i{background:var(--accent)}
-.tp-line-vwap i{background:var(--agent-technical)}
-.tp-line-levels i{height:0;background:none;border-top:2px dashed var(--text-3)}
+.tp-key-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:0}
+.tp-k{display:inline-flex;align-items:center;gap:6px}
+.tp-k[hidden]{display:none}
+.tp-k-ic{width:14px;height:14px;flex:none;overflow:visible}
+.tp-k-placed rect{fill:var(--up)}.tp-k-placed path{fill:var(--up-ink)}
+.tp-k-signal rect{fill:var(--surface);stroke:var(--up);stroke-width:1.4}.tp-k-signal path{fill:var(--up)}
+.tp-k-failed rect{fill:var(--down-soft);stroke:var(--down);stroke-width:1.4}.tp-k-failed path{fill:none;stroke:var(--down);stroke-width:1.2;stroke-linejoin:round}
+.tp-k-failed .tp-k-x{stroke-width:1.4;stroke-linecap:round}
+.tp-k-trade circle{fill:var(--surface);stroke:var(--text-2);stroke-width:1.6}
+.tp-k-levels{width:18px}
+.tp-k-levels path{stroke:var(--text-3);stroke-width:1.6;stroke-dasharray:4 3}
 .tp-key-note{margin:var(--s1) 0 0}
+
+/* ── your position: a strip under the chart ──────────────────────────────────────────── */
+.tp-pos{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s3) var(--s4);padding:var(--s3) var(--s4)}
+.tp-pos[hidden]{display:none}
+.tp-pos-main,.tp-pos-pl{min-width:0}
+.tp-pos-pl{text-align:end}
+.tp-pos-label{margin:0;font-size:var(--t-xs);color:var(--text-3)}
+.tp-pos-qty{display:inline-flex;align-items:center;min-height:var(--tap);font-weight:600;color:var(--text);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.tp-pos-qty:hover{text-decoration-color:currentColor}
+.tp-pos-held{display:block;font-size:var(--t-xs);color:var(--text-2)}
+.tp-pos-fig{margin:2px 0 0;font-weight:600}
+.tp-pos-fig .delta{font-size:var(--t-md)}
+.tp-pos-track{grid-column:1 / -1;min-width:0}
+.tp-track{position:relative;height:6px;margin:6px 0;border-radius:3px;background:var(--track)}
+.tp-track-fill{position:absolute;top:0;bottom:0;left:var(--p);width:var(--w);border-radius:3px}
+.tp-track-fill.up{background:var(--up)}.tp-track-fill.down{background:var(--down)}
+.tp-track-mark{position:absolute;top:-4px;left:var(--p);width:2px;height:14px;margin-left:-1px;border-radius:1px;background:var(--text-3)}
+.tp-track-stop{background:var(--down)}.tp-track-target{background:var(--up)}
+.tp-track-now{position:absolute;top:50%;left:var(--p);width:12px;height:12px;margin:-6px 0 0 -6px;box-sizing:border-box;border-radius:50%;background:var(--ink);border:2px solid var(--surface)}
+.tp-track-scale{display:flex;justify-content:space-between;gap:var(--s3);font-size:var(--t-xs);color:var(--text-3)}
+.tp-pos-act{grid-column:1 / -1;display:flex;justify-content:flex-end}
+.tp-pos-act:empty{display:none}
 
 /* ── phone: the signal in one line under the chart ───────────────────────────────────── */
 .tp-sum{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4)}
 .tp-sum:empty{display:none}
 .tp-sum-main{flex:1;min-width:0}
 .tp-sum-call{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--t-card);font-weight:700}
+.tp-sum-call .up{color:var(--up)}.tp-sum-call .down{color:var(--down)}
 .tp-sum-text{margin:2px 0 0;font-size:var(--t-sm);color:var(--text-2)}
 .tp-sum .btn{flex:none}
 
-/* ── order ticket (inline; ticket.js) ────────────────────────────────────────────────── */
+/* ── order ticket card (ticket.js styles the ticket itself) ──────────────────────────── */
 .tp-ticket{display:none}
 .tp-ticket .card-h{margin-bottom:var(--s3)}
 .tp-viewonly{margin:0}
 .tp-viewonly[hidden]{display:none}
-.tk-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
-.tk-side{min-height:48px;background:var(--raised);color:var(--text-2)}
-.tk-side[data-side=buy][aria-pressed=true]{background:var(--up);border-color:var(--up);color:var(--up-ink)}
-.tk-side[data-side=sell][aria-pressed=true]{background:var(--down);border-color:var(--down);color:var(--down-ink)}
-.tk-step-title{margin:0;font:600 var(--t-card)/1.3 var(--font);color:var(--text)}
-.ticket-inline .ticket-headline{display:none}
-.ticket-inline .ticket-review,.ticket-inline .ticket-send{min-height:48px}
-.ticket-inline .ticket-note{margin:0}
-.ticket-inline .ticket-limits{margin:0}
-.ticket-inline .ticket-loading{margin:0;padding:var(--s4) 0}
-.ticket-inline .ticket-foot{margin-top:0}
-.ticket-facts .ticket-mode{display:inline-flex;justify-content:flex-end}
-.tk-sent{display:flex;align-items:flex-start;gap:var(--s3)}
-.tk-sent>.icon{margin-top:2px;color:var(--up)}
-.tk-sent p{margin:2px 0 0;font-size:var(--t-sm);color:var(--text-2)}
 
 /* ── signal card ─────────────────────────────────────────────────────────────────────── */
 .tp-signal:focus{outline:none}
@@ -234,7 +315,6 @@
 .lean-mid{position:absolute;inset-inline-start:50%;top:-4px;width:1px;height:14px;background:var(--text-3)}
 .lean-knob{position:absolute;inset-inline-start:50%;top:-5px;width:16px;height:16px;margin-inline-start:-8px;border-radius:50%;background:var(--text);border:3px solid var(--surface);box-sizing:border-box}
 .lean-scale{display:flex;justify-content:space-between;margin:var(--s2) 0 var(--s3);font-size:var(--t-xs);color:var(--text-3)}
-/* The facts sit on the card as a two-column list with hairlines, not as tiles inside it. */
 .tp-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--s4);margin:0 0 var(--s3)}
 .tp-facts>div{padding:var(--s2) 0;border-top:1px solid var(--border)}
 .tp-facts dt{font-size:var(--t-xs);color:var(--text-3)}
@@ -259,7 +339,7 @@
 .tp-alist li:first-child .tp-arow{border-top:0}
 .tp-arow:hover{background:var(--raised)}
 .tp-arow:focus-visible{outline-offset:-2px}
-.tp-arow.is-flash{background:var(--accent-soft)}
+.tp-arow.is-flash{background:var(--track)}
 .tp-atime{flex:none;min-width:44px;font-size:var(--t-xs);color:var(--text-3)}
 .tp-atext{flex:1;min-width:0;overflow-wrap:anywhere}
 .tp-asub{display:block;font-size:var(--t-xs);color:var(--text-3)}
@@ -270,6 +350,7 @@
 .tp-aquiet>.icon{flex:none}
 .tp-aquiet p{flex:1 1 200px;min-width:0;margin:0}
 .tp-judged{margin-bottom:var(--s2);padding-bottom:var(--s1);border-bottom:1px solid var(--border)}
+.tp-judged:empty{display:none}
 .tp-judged-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-bottom:6px}
 .tp-judged .tp-why{margin-bottom:var(--s2)}
 .tp-nlist{list-style:none;margin:0;padding:0}
@@ -281,28 +362,6 @@
 .tp-news-foot{margin-top:var(--s3)}
 .tp-news-foot .btn{width:100%}
 
-/* ── marker details: the card on a wide screen, and the same body in a sheet ──────────── */
-.tp-detail[hidden]{display:none}
-.sd{display:flex;flex-direction:column;gap:var(--s3)}
-.sd-h{display:flex;align-items:flex-start;gap:var(--s2)}
-.sd-h-main{flex:1;min-width:0}
-.sd-title{margin:0;font:600 var(--t-card)/1.3 var(--font);color:var(--text)}
-.sd-time{margin:2px 0 0;font-size:var(--t-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
-.sd-status{flex:none;margin-top:2px}
-.sd-close{flex:none;display:inline-flex;align-items:center;justify-content:center;width:var(--tap);height:var(--tap);margin:-10px -10px 0 0;border:0;border-radius:var(--r-ctl);background:transparent;color:var(--text-2);cursor:pointer}
-.sd-close:hover{background:var(--raised);color:var(--text)}
-.sd-note{margin:0;font-size:var(--t-sm);color:var(--text-2)}
-.sd-note a{color:var(--accent);font-weight:600}
-.sd-conf{margin:0;font-size:var(--t-xs);color:var(--text-3)}
-.sd-bar{position:relative;height:6px;margin-top:6px;border-radius:3px;background:var(--track)}
-.sd-bar i{position:absolute;inset-inline-start:0;top:0;bottom:0;border-radius:3px;background:var(--accent)}
-.sd-bar u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-inline-start:-1px;background:var(--text)}
-.sd-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
-.sd-group{display:flex;flex-direction:column;gap:var(--s2)}
-.sd-pick{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:var(--tap);padding:var(--s1) var(--s2);border:1px solid var(--border-strong);border-radius:var(--r-ctl);
-  background:transparent;color:var(--text);font:400 var(--t-sm) var(--font);text-align:start;cursor:pointer}
-.sd-pick[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
-
 /* ── phone: Buy and Sell stay within reach, above the tab bar ─────────────────────────── */
 .tp-stick{position:fixed;left:0;right:0;bottom:calc(var(--bar-h) + var(--safe-bottom));z-index:25;display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);
   padding:var(--s2) calc(var(--s4) + var(--safe-right)) var(--s2) calc(var(--s4) + var(--safe-left));background:var(--bg);border-top:1px solid var(--border)}
@@ -312,16 +371,34 @@
 @media (min-width:768px){
   .trade-page.has-stick{padding-bottom:var(--s7)}
   .tp-stick{display:none}
-  .tp-symbtn{min-height:52px}
-  .tp-sym,.tp-last{font-size:var(--t-fig-m)}
+  .tp-head{flex-wrap:wrap;gap:var(--s2) var(--s4)}
+  .tp-tile{width:48px;height:48px;border-radius:14px;font-size:var(--t-sm)}
+  .tp-symbtn{min-height:48px}
+  .tp-sym{font-size:30px}
+  .tp-quote{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s4);margin-inline-start:var(--s2);text-align:start}
+  .tp-price{justify-content:flex-start;gap:var(--s1) var(--s3)}
+  .tp-last.hero{font-size:clamp(40px,5vw,var(--t-hero));letter-spacing:-.04em}
   .tp-chg .delta{font-size:16px}
-  .tp-switch{top:58px;inset-inline-start:calc(var(--s3) * -1)}
-  .tp-chartcard{padding:var(--s3) var(--s4)}
-  .tp-opts-btn{display:none}
-  .tp-opts{display:contents}
-  .tp-opts>.tp-group:first-child{margin-inline-start:auto}
-  .tp-ohlc{display:flex}
-  .tp-chart{height:clamp(340px,calc(100dvh - 420px),560px)}
+  .tp-chg .arrow{width:10px;height:10px}
+  .tp-qmeta{justify-content:flex-start}
+  .tp-ba{display:inline}
+  .tp-ba:empty{display:none}
+  .tp-watchbtn{width:auto;padding:0 var(--s3);margin-inline-start:auto;gap:var(--s2)}
+  .tp-watchbtn>span{position:static;width:auto;height:auto;overflow:visible;clip:auto}
+  .tp-switch{top:58px}
+  .tp-chartcard{padding:var(--s3) var(--s4) var(--s4)}
+  .tp-tf{flex:none}
+  .tp-tf .seg-btn{flex:none;min-height:36px}
+  .tp-opts-btn{width:auto;padding:0 var(--s3)}
+  .tp-opts-l,.tp-opts-chev{display:inline}
+  .tp-opts-n{display:inline-flex}
+  .tp-opts{width:340px}
+  .tp-ohlcrow{display:flex}
+  .tp-chart{height:clamp(440px,calc(100dvh - 400px),620px)}
+  .tp-pos{grid-template-columns:auto auto minmax(160px,1fr) auto;padding:var(--s3) var(--s5)}
+  .tp-pos-pl{text-align:start}
+  .tp-pos-track{grid-column:auto}
+  .tp-pos-act{grid-column:auto}
   .tp-ticket{display:block}
   .tp-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .tp-under{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
@@ -329,19 +406,19 @@
   .tp-news-foot .btn{width:auto}
 }
 @media (min-width:768px) and (hover:hover) and (pointer:fine){
-  .tgl{min-height:36px}
+  .mc-pick,.mc-more summary{min-height:36px}
 }
 @media (min-width:1024px){
-  /* Two columns. The chart card fills what is left of the window, so the time axis is never below
-     the fold; the ticket and the signal line up beside it; activity and news go under the chart. */
-  .tp-grid{grid-template-columns:minmax(0,1fr) minmax(340px,380px);align-items:start;gap:var(--s6)}
+  /* Two columns: the chart (with the position strip and the activity under it), and the ticket and
+     the signal beside it. The chart card fills the window so the time axis is never below the fold. */
+  .tp-grid{grid-template-columns:minmax(0,1fr) minmax(340px,392px);align-items:start;gap:var(--s6)}
   .tp-main{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
   .tp-side{display:flex}
   .tp-sum{display:none}
-  .tp-chartcard{height:calc(100dvh - var(--sticky-top) - 112px);min-height:480px;max-height:920px}
-  .tp-chart{flex:1 1 0;height:auto;min-height:260px}
+  .tp-chartcard{height:calc(100dvh - var(--sticky-top) - 140px);min-height:540px;max-height:940px}
+  .tp-chart{flex:1 1 0;height:auto;min-height:360px}
   .tp-ticket,.tp-signal{padding:var(--s5)}
 }
 @media (prefers-reduced-motion:reduce){
-  .tp-chev{transition:none}
+  .tp-chev,.tp-opts-chev{transition:none}
 }

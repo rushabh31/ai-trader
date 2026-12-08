@@ -23,6 +23,8 @@ use crate::technicals::{self, Bar};
 use crate::timeutil;
 use crate::util::{f, fk, pyround, sk, trunc};
 
+/// Every agent name a booked trade can carry (tests check `agent_of_order` against it).
+#[cfg(test)]
 pub const AGENTS: [&str; 5] = ["newsbot", "autopilot", "desk", "claude", "other"];
 
 pub fn agent_of_order(client_order_id: &str) -> &'static str {
@@ -49,19 +51,25 @@ pub struct Booked {
     pub source: String,
 }
 
+/// One filled broker order or bracket leg, oldest first (`filled_legs`). Keeps the order's
+/// identity so chart trades (`signals.rs`) can name the entry and exit of each round trip.
 #[derive(Debug, Clone)]
-struct FillLeg {
-    time: i64,
-    agent: &'static str,
-    symbol: String,
-    side: String,
-    qty: f64,
-    price: f64,
+pub(crate) struct FillLeg {
+    pub time: i64,
+    pub agent: &'static str,
+    pub symbol: String,
+    pub side: String,
+    pub qty: f64,
+    pub price: f64,
+    /// The broker id of this order or leg.
+    pub order_id: Option<String>,
+    /// For a bracket leg: its order type (`limit` = take-profit, `stop` / `stop_limit` = stop).
+    pub leg_type: Option<String>,
 }
 
-fn filled_legs(orders: &[Value]) -> Vec<FillLeg> {
+pub(crate) fn filled_legs(orders: &[Value]) -> Vec<FillLeg> {
     let mut out = vec![];
-    let mut push = |o: &Value, agent: &'static str| {
+    let mut push = |o: &Value, agent: &'static str, parent: Option<&Value>| {
         let qty = fk(o, "filled_qty").unwrap_or(0.0);
         let price = fk(o, "filled_avg_price").unwrap_or(0.0);
         let time = sk(o, "filled_at").and_then(|t| timeutil::parse(&t)).map(|d| d.timestamp());
@@ -74,70 +82,112 @@ fn filled_legs(orders: &[Value]) -> Vec<FillLeg> {
                     side: sk(o, "side").unwrap_or_default(),
                     qty,
                     price,
+                    order_id: sk(o, "id"),
+                    leg_type: parent.map(|_| sk(o, "type").or_else(|| sk(o, "order_type")).unwrap_or_default()),
                 });
             }
         }
     };
     for o in orders {
         let agent = agent_of_order(&sk(o, "client_order_id").unwrap_or_default());
-        push(o, agent);
+        push(o, agent, None);
         for leg in o.get("legs").and_then(Value::as_array).into_iter().flatten() {
-            push(leg, agent);
+            push(leg, agent, Some(o));
         }
     }
     out.sort_by_key(|l| l.time);
     out
 }
 
-#[derive(Debug, Clone)]
-struct Lot {
-    agent: &'static str,
-    qty: f64,
-    price: f64,
+/// One leg as the lot matcher sees it. Legs are matched only within the same `book` (one
+/// symbol on one account or in one portfolio), in the order given.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MatchLeg {
+    pub book: String,
+    pub agent: String,
+    pub buy: bool,
+    pub qty: f64,
 }
 
-/// FIFO-match Alpaca fills into booked trades. Returns (booked, unmatched sell quantity).
-pub fn booked_from_orders(orders: &[Value]) -> (Vec<Booked>, f64) {
-    let mut lots: HashMap<String, VecDeque<Lot>> = HashMap::new();
-    let mut booked = vec![];
-    let mut unmatched = 0.0;
-    for leg in filled_legs(orders) {
-        let book = lots.entry(leg.symbol.clone()).or_default();
-        if leg.side == "buy" {
-            book.push_back(Lot { agent: leg.agent, qty: leg.qty, price: leg.price });
+/// `qty` shares bought by leg `entry` and sold by leg `exit` (indexes into the matcher input).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LotMatch {
+    pub entry: usize,
+    pub exit: usize,
+    pub qty: f64,
+}
+
+/// What `match_lots` found: closed pieces in the order they closed, the shares still open
+/// per buy leg (oldest first), and the sold shares no buy in the input explains.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Matched {
+    pub closed: Vec<LotMatch>,
+    pub open: Vec<(usize, f64)>,
+    pub unmatched: f64,
+}
+
+/// The first-in-first-out matching booked P&L uses: within a book, a sell first closes its
+/// own agent's lots, then the oldest lots of any agent (a paper close-all, or you closing a
+/// bot's position by hand). Sells nothing explains are counted as unmatched, not guessed at.
+pub(crate) fn match_lots(legs: &[MatchLeg]) -> Matched {
+    // Per book: (leg index, remaining qty), oldest first.
+    let mut books: HashMap<&str, VecDeque<(usize, f64)>> = HashMap::new();
+    let mut out = Matched::default();
+    for (i, leg) in legs.iter().enumerate() {
+        let book = books.entry(leg.book.as_str()).or_default();
+        if leg.buy {
+            book.push_back((i, leg.qty));
             continue;
         }
         let mut remaining = leg.qty;
-        // First the selling agent's own lots, then anyone's (a close-all, or you closing a
-        // bot's position by hand), oldest first.
         for pass in 0..2 {
             for lot in book.iter_mut() {
                 if remaining <= 1e-9 {
                     break;
                 }
-                let eligible = pass == 1 || lot.agent == leg.agent;
-                if !eligible || lot.qty <= 1e-9 {
+                let eligible = pass == 1 || legs[lot.0].agent == leg.agent;
+                if !eligible || lot.1 <= 1e-9 {
                     continue;
                 }
-                let q = lot.qty.min(remaining);
-                lot.qty -= q;
+                let q = lot.1.min(remaining);
+                lot.1 -= q;
                 remaining -= q;
-                booked.push(Booked {
-                    time: leg.time,
-                    agent: lot.agent.to_string(),
-                    symbol: leg.symbol.clone(),
-                    qty: q,
-                    entry_price: lot.price,
-                    exit_price: leg.price,
-                    pnl: pyround((leg.price - lot.price) * q, 2),
-                    source: "alpaca".into(),
-                });
+                out.closed.push(LotMatch { entry: lot.0, exit: i, qty: q });
             }
         }
-        book.retain(|l| l.qty > 1e-9);
-        unmatched += remaining.max(0.0);
+        book.retain(|l| l.1 > 1e-9);
+        out.unmatched += remaining.max(0.0);
     }
-    (booked, unmatched)
+    let mut open: Vec<(usize, f64)> = books.into_values().flatten().filter(|l| l.1 > 1e-9).collect();
+    open.sort_by_key(|l| l.0);
+    out.open = open;
+    out
+}
+
+/// FIFO-match Alpaca fills into booked trades. Returns (booked, unmatched sell quantity).
+pub fn booked_from_orders(orders: &[Value]) -> (Vec<Booked>, f64) {
+    let legs = filled_legs(orders);
+    let input: Vec<MatchLeg> =
+        legs.iter().map(|l| MatchLeg { book: l.symbol.clone(), agent: l.agent.to_string(), buy: l.side == "buy", qty: l.qty }).collect();
+    let m = match_lots(&input);
+    let booked = m
+        .closed
+        .iter()
+        .map(|c| {
+            let (entry, exit) = (&legs[c.entry], &legs[c.exit]);
+            Booked {
+                time: exit.time,
+                agent: entry.agent.to_string(),
+                symbol: exit.symbol.clone(),
+                qty: c.qty,
+                entry_price: entry.price,
+                exit_price: exit.price,
+                pnl: pyround((exit.price - entry.price) * c.qty, 2),
+                source: "alpaca".into(),
+            }
+        })
+        .collect();
+    (booked, m.unmatched)
 }
 
 /// `2026-12-07T16:06:41Z`, the timestamp form of `GET /api/desk/positions`.
@@ -853,7 +903,7 @@ mod tests {
 
     #[test]
     fn portfolio_fills_are_booked() {
-        let f = Fill { ts: "2026-03-09T15:00:00+00:00".into(), symbol: "A".into(), side: "sell".into(), qty: 2.0, price: 12.0,
+        let f = Fill { id: None, ts: "2026-03-09T15:00:00+00:00".into(), symbol: "A".into(), side: "sell".into(), qty: 2.0, price: 12.0,
                        realized_pl: Some(4.0), source: Some("autopilot".into()), note: None, portfolio: Some("default".into()) };
         let b = booked_from_fills(&[f]);
         assert_eq!((b[0].agent.as_str(), b[0].entry_price, b[0].pnl), ("autopilot", 10.0, 4.0));

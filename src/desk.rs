@@ -1,6 +1,6 @@
 //! Live trading desk: a browser window onto the agents, plus a manual ticket.
 //!
-//!     adt desk            # http://127.0.0.1:8000/desk   (agents chart: /agents)
+//!     adt desk            # http://127.0.0.1:8000/   (chart: /chart/NVDA, agents: /agents)
 //!
 //! Every page and API call needs a signed-in user (design sections 5 and 6.6). Each user has
 //! their own runtime (`tenants::UserRuntime`): journal file, portfolios, broker, data clients
@@ -26,7 +26,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration, Utc};
@@ -48,6 +48,7 @@ use crate::http::alpaca_configured;
 use crate::journal::{DecisionRow, Event, EventRow, Journal};
 use crate::newsbot::{self, Settings};
 use crate::portfolios::PortfolioError;
+use crate::signals::{self, SignalInputs};
 use crate::supervisor::NewsbotProcess;
 use crate::tenants::{real_broker_factory, BrokerFactory, TenantOptions, Tenants, UserRuntime};
 use crate::util::{f, fk, opt_num, pct0, pyround, sk, trunc};
@@ -303,6 +304,20 @@ pub fn journal_event(row: &EventRow, settings: Option<&Settings>) -> Option<Valu
             );
         }
         DESK_CANCEL_EVENT => set(&mut ev, "order_cancelled", "system", format!("MANUAL cancel · {detail}")),
+        // v5 3.7: a signal the autopilot did not place survives a reload. Placed ones are
+        // already in history as their `autopilot_order` row, signals-mode ones as their decision.
+        k if k == signals::SIGNAL_EVENT => {
+            let placed = payload.get("placed").and_then(Value::as_bool).unwrap_or(false);
+            let rule = payload.get("skip_rule").and_then(Value::as_str);
+            let signals_mode = payload.get("mode").and_then(Value::as_str) == Some("signals") || rule == Some("signals_mode");
+            let rec = payload.get("recommendation").and_then(Value::as_str).unwrap_or("").to_uppercase();
+            if placed || signals_mode || !matches!(rec.as_str(), "BUY" | "SELL") {
+                return None;
+            }
+            let symbol = row.symbol.clone().unwrap_or_default();
+            let reason = payload.get("skip_reason").and_then(Value::as_str).unwrap_or("not placed");
+            set(&mut ev, "order_skipped", "warning", format!("{symbol}: {rec} not placed - {reason}"));
+        }
         k if GUARD_EVENTS.contains(&k) => set(
             &mut ev,
             "guard",
@@ -334,12 +349,68 @@ pub fn decision_event(row: &DecisionRow) -> Value {
 
 pub fn recent_events(journal: &Journal, limit: usize) -> Vec<Value> {
     let settings = bot_settings();
-    let mut events: Vec<Value> =
-        journal.events(limit as i64).unwrap_or_default().iter().filter_map(|r| journal_event(r, settings.as_ref())).collect();
-    events.extend(journal.decisions(limit as i64).unwrap_or_default().iter().map(decision_event));
+    let rows = journal.events(limit as i64).unwrap_or_default();
+    let decisions = journal.decisions(limit as i64).unwrap_or_default();
+    let links = signal_links(&rows, &decisions);
+    let mut events: Vec<Value> = rows.iter().filter_map(|r| journal_event(r, settings.as_ref()).map(|e| with_signal_id(e, links.events.get(&r.id)))).collect();
+    events.extend(decisions.iter().map(|d| with_signal_id(decision_event(d), links.decisions.get(&d.id))));
     sort_desc_by_ts(&mut events);
     events.truncate(limit);
     events
+}
+
+/// The chart signal each journal row became (v5 3.7), so a feed event and its chart tag
+/// share one `signal_id`. Ids of journal rows depend only on journal rows, so no broker call.
+pub fn signal_links(rows: &[EventRow], decisions: &[DecisionRow]) -> signals::Links {
+    let mut symbols: Vec<String> =
+        rows.iter().filter_map(|r| r.symbol.as_deref()).chain(decisions.iter().map(|d| d.symbol.as_str())).map(str::to_uppercase).collect();
+    symbols.sort();
+    symbols.dedup();
+    let mut out = signals::Links::default();
+    for symbol in symbols {
+        let l = signals::links(&SignalInputs { symbol: &symbol, events: rows, decisions, orders: &[], fills: &[], last_price: None });
+        out.events.extend(l.events);
+        out.decisions.extend(l.decisions);
+    }
+    out
+}
+
+fn with_signal_id(mut ev: Value, id: Option<&String>) -> Value {
+    if let Some(id) = id {
+        ev["signal_id"] = json!(id);
+    }
+    ev
+}
+
+/// Socket events that name a chart signal (`order_submitted`, `order_skipped`, `decision`)
+/// carry it as a top-level `signal_id`; the autopilot may put it in `data`.
+fn lift_signal_id(mut ev: Value) -> Value {
+    if ev.get("signal_id").and_then(Value::as_str).is_none() {
+        if let Some(id) = ev.get("data").and_then(|d| d.get("signal_id")).and_then(Value::as_str).map(str::to_string) {
+            ev["signal_id"] = json!(id);
+        }
+    }
+    ev
+}
+
+/// Journal history first, then live events, without the live copy of an event the journal
+/// already holds (same type and `signal_id`).
+fn merge_history(mut events: Vec<Value>, live: Vec<Value>) -> Vec<Value> {
+    let key = |e: &Value| Some((e.get("type")?.as_str()?.to_string(), e.get("signal_id")?.as_str()?.to_string()));
+    let known: HashSet<(String, String)> = events.iter().filter_map(key).collect();
+    events.extend(live.into_iter().filter(|e| key(e).map(|k| !known.contains(&k)).unwrap_or(true)));
+    events
+}
+
+/// `signal_links` for newly polled rows, read with the rows around them so a row joins the
+/// same signal as on the chart (a decision and the order event written next to it).
+fn poll_links(journal: &Journal, rows: &[EventRow], decisions: &[DecisionRow]) -> signals::Links {
+    let earliest = rows.iter().map(|r| r.ts.as_str()).chain(decisions.iter().map(|d| d.ts.as_str())).filter_map(timeutil::parse).min();
+    let Some(earliest) = earliest else { return signals::Links::default() };
+    let since = earliest - Duration::minutes(35);
+    let context = journal.events_since(&signals::EVENT_KINDS, since, None).unwrap_or_default();
+    let context_decisions = journal.decisions_since(since, None).unwrap_or_default();
+    signal_links(&context, &context_decisions)
 }
 
 fn sort_desc_by_ts(events: &mut [Value]) {
@@ -619,6 +690,7 @@ impl Hub {
 
     /// A live (non-journal) event for one user. Safe from any task.
     pub fn publish_to(&self, user: UserId, event: Value) {
+        let event = lift_signal_id(event);
         {
             let mut all = self.live_events.lock();
             let q = all.entry(user).or_default();
@@ -771,6 +843,8 @@ pub struct Desk {
     pub proc: Arc<NewsbotProcess>,
     demo_broker: bool,
     started: std::sync::atomic::AtomicBool,
+    /// Open broker orders per user, briefly cached (the chart polls the signals endpoint).
+    open_orders: Mutex<HashMap<UserId, (std::time::Instant, Vec<Value>)>>,
 }
 
 type AppState = Arc<Desk>;
@@ -923,6 +997,30 @@ impl Desk {
         Ok((view["equity"].as_f64().unwrap_or(0.0), rt.portfolios.held(source, symbol)?, format!("portfolio {source}")))
     }
 
+    /// The user's working broker orders (nested), for the `working` and `partially_filled`
+    /// tags. Empty in demo mode, without a usable account, or when the broker cannot say.
+    async fn open_orders(&self, rt: &UserRuntime) -> Vec<Value> {
+        if self.demo_broker || broker_ready(rt).is_err() {
+            return vec![];
+        }
+        if let Some((at, orders)) = self.open_orders.lock().get(&rt.user_id) {
+            if at.elapsed() < BROKER_CACHE_TTL {
+                return orders.clone();
+            }
+        }
+        let orders: Vec<Value> = match rt.broker.orders(100, "open", None, true).await {
+            Ok(list) => list.into_iter().filter(|o| sk(o, "status").map(|s| alpaca::OPEN_ORDER_STATUSES.contains(&s.as_str())).unwrap_or(false)).collect(),
+            Err(e) => {
+                tracing::debug!("user {}: open orders unavailable: {e:#}", rt.user_id);
+                vec![]
+            }
+        };
+        let mut cache = self.open_orders.lock();
+        cache.retain(|_, (at, _)| at.elapsed() < BROKER_CACHE_TTL * 4);
+        cache.insert(rt.user_id, (std::time::Instant::now(), orders.clone()));
+        orders
+    }
+
     /// The owner's agents, exactly as before multi-user: the news bot (DESK_START_NEWSBOT)
     /// and the autopilot (DESK_AUTOPILOT_MODE). Never called for anyone else.
     async fn launch_agents(self: &Arc<Self>, owner: &UserRuntime) {
@@ -962,13 +1060,18 @@ impl Desk {
         let settings = bot_settings();
         let rows = rt.journal.events_after(rt.last_event_id.load(Ordering::SeqCst), 200).unwrap_or_default();
         let decisions = rt.journal.decisions_after(rt.last_decision_id.load(Ordering::SeqCst), 200).unwrap_or_default();
+        if rows.is_empty() && decisions.is_empty() {
+            return 0;
+        }
+        let links = poll_links(&rt.journal, &rows, &decisions);
         let mut sent = 0;
         for row in rows {
             rt.last_event_id.store(row.id, Ordering::SeqCst);
-            if row.kind == autotrader::ORDER_EVENT {
+            if row.kind == autotrader::ORDER_EVENT || row.kind == signals::SIGNAL_EVENT {
                 continue; // already streamed live by the autopilot
             }
             if let Some(ev) = journal_event(&row, settings.as_ref()) {
+                let ev = with_signal_id(ev, links.events.get(&row.id));
                 self.hub.broadcast_to(rt.user_id, &json!({"type": "event", "data": ev}));
                 sent += 1;
             }
@@ -978,7 +1081,8 @@ impl Desk {
             if row.thesis.as_deref().unwrap_or("").starts_with(autotrader::THESIS_PREFIX) {
                 continue; // the autopilot streamed its decision live
             }
-            self.hub.broadcast_to(rt.user_id, &json!({"type": "event", "data": decision_event(&row)}));
+            let ev = with_signal_id(decision_event(&row), links.decisions.get(&row.id));
+            self.hub.broadcast_to(rt.user_id, &json!({"type": "event", "data": ev}));
             sent += 1;
         }
         sent
@@ -1165,7 +1269,16 @@ pub fn build_with(auth: AuthState, vault: Arc<Vault>, factory: BrokerFactory, op
             on_change_hub.broadcast_to(OWNER_ID, &json!({"type": "newsbot_process", "data": status}));
         }),
     );
-    Ok(Arc::new(Desk { hub, tenants, auth, vault, proc, demo_broker: opts.demo_broker, started: std::sync::atomic::AtomicBool::new(false) }))
+    Ok(Arc::new(Desk {
+        hub,
+        tenants,
+        auth,
+        vault,
+        proc,
+        demo_broker: opts.demo_broker,
+        started: std::sync::atomic::AtomicBool::new(false),
+        open_orders: Mutex::new(HashMap::new()),
+    }))
 }
 
 // --- routers -------------------------------------------------------------------------------------
@@ -1212,9 +1325,9 @@ pub fn router(desk: AppState) -> Router {
     let desk_api = api_router(desk.clone())
         .layer(middleware::from_fn(deny_viewer_writes))
         .layer(middleware::from_fn_with_state(auth.clone(), require_session));
-    // v5 pages (docs/design/v5.md 5.2). Phase 0: `/desk` and `/account` keep serving the old
-    // pages until their replacements land; at integration they become redirects to `/` and
-    // `/settings` (see the Phase 0 contract notes).
+    // v5 pages (docs/design/v5.md 5.2). `/desk` and `/account` are 303 redirects inside the
+    // session layer, so a signed-out visitor still lands on `/login` (Phase 0 note 1). The
+    // browser keeps a `#fragment` (`/account#password`) across the redirect.
     let pages = Router::<()>::new()
         .route("/", page("home.html"))
         .route("/chart", page("chart.html"))
@@ -1223,8 +1336,8 @@ pub fn router(desk: AppState) -> Router {
         .route("/orders", page("orders.html"))
         .route("/settings", page("settings.html"))
         .route("/welcome", page("welcome.html"))
-        .route("/desk", page("desk.html"))
-        .route("/account", page("account.html"))
+        .route("/desk", get(|| async { Redirect::to("/") }))
+        .route("/account", get(|| async { Redirect::to("/settings") }))
         .layer(middleware::from_fn_with_state(auth.clone(), require_page_session));
     let admin = Router::<()>::new()
         .route("/admin", page("admin.html"))
@@ -1728,13 +1841,15 @@ async fn get_agent_markers(State(d): State<AppState>, user: CurrentUser, Path(sy
         Some(b) => chrono::DateTime::from_timestamp(b.time, 0).unwrap_or_else(Utc::now),
         None => Utc::now() - Duration::days(1),
     };
-    let kinds = ["newsbot_signal", "newsbot_order", "autopilot_order", "desk_order", "review", "order_allowed", "order_submitted"];
-    let events = rt.journal.events_since(&kinds, since, Some(&symbol))?;
+    // v5 3.7: the same rows feed the legacy `markers` (which ignores `autopilot_signal`) and
+    // the structured `signals`, `trades` and `levels`.
+    let mut events = rt.journal.events_since(&signals::EVENT_KINDS, since, Some(&symbol))?;
     let decisions = rt.journal.decisions_since(since, Some(&symbol))?;
     let mut markers = pnl::journal_markers(&events, &decisions);
     let (orders, _) = broker_fills(&rt, d.demo_broker, since).await;
     markers.extend(pnl::fill_markers(&orders, &symbol));
-    for fill in rt.portfolios.all_fills_since(&timeutil::iso(since))?.into_iter().filter(|f| f.symbol == symbol) {
+    let fills: Vec<crate::portfolios::Fill> = rt.portfolios.all_fills_since(&timeutil::iso(since))?.into_iter().filter(|f| f.symbol == symbol).collect();
+    for fill in fills.iter().cloned() {
         if let Some(t) = timeutil::parse(&fill.ts) {
             let pl = fill.realized_pl.map(|p| format!(" · booked {p:+.2}")).unwrap_or_default();
             markers.push(pnl::Marker {
@@ -1751,7 +1866,17 @@ async fn get_agent_markers(State(d): State<AppState>, user: CurrentUser, Path(sy
         }
     }
     markers.sort_by_key(|m| m.time);
-    Ok(Json(json!({"symbol": symbol, "timeframe": tf, "source": bars.source, "bars": bars.bars, "errors": bars.errors, "markers": markers})))
+    // Flatten rows carry no symbol; they explain `close` exits.
+    events.extend(rt.journal.events_since(&signals::FLATTEN_KINDS, since, None)?);
+    events.sort_by(|a, b| a.ts.cmp(&b.ts).then(a.id.cmp(&b.id)));
+    let mut all_orders = orders;
+    all_orders.extend(d.open_orders(&rt).await);
+    let last_price = rt.last_quotes.lock().get(&symbol).and_then(|q| q.get("last")).and_then(f).or_else(|| bars.bars.last().map(|b| b.close));
+    let set = signals::build(&SignalInputs { symbol: &symbol, events: &events, decisions: &decisions, orders: &all_orders, fills: &fills, last_price });
+    Ok(Json(json!({
+        "symbol": symbol, "timeframe": tf, "source": bars.source, "bars": bars.bars, "errors": bars.errors, "markers": markers,
+        "signals": set.signals, "trades": set.trades, "levels": set.levels,
+    })))
 }
 
 async fn get_simulation(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
@@ -1826,8 +1951,7 @@ async fn serve_socket(d: AppState, user: CurrentUser, rt: Arc<UserRuntime>, sock
             }
         }
     });
-    let mut events = recent_events(&rt.journal, HISTORY_EVENTS);
-    events.extend(d.hub.live_events(user.id));
+    let mut events = merge_history(recent_events(&rt.journal, HISTORY_EVENTS), d.hub.live_events(user.id));
     sort_desc_by_ts(&mut events);
     events.truncate(HISTORY_EVENTS);
     let hello = json!({"type": "hello", "data": {
@@ -2049,7 +2173,7 @@ pub async fn serve() -> i32 {
             return 2;
         }
     };
-    println!("ADT Desk on http://{host}:{port}/desk  (agents & booked P&L: http://{host}:{port}/agents)");
+    println!("{} on http://{host}:{port}/  (chart: /chart, agents & booked P&L: /agents)", crate::brand::APP_NAME);
     let app = router(desk.clone()).into_make_service_with_connect_info::<SocketAddr>();
     let on_stop = desk.clone();
     let shutdown = async move {
@@ -2665,5 +2789,178 @@ mod tests {
         // Rules change in place (no eviction); a selection change rebuilds the runtime.
         assert!(rxb.try_recv().is_err(), "bobby's pages heard alice's settings");
         assert!(t.desk.tenants.loaded(a.user.id).is_none(), "SelectionChanged evicts like CredentialsChanged");
+    }
+
+    // --- v5 stream C: signals endpoint, socket ids, page routes -----------------------------
+
+    #[tokio::test]
+    async fn signals_draw_each_portfolio_trade_once_and_only_for_its_user() {
+        // v5.md 7.4 C acceptance, through the real endpoint: buy 5, sell 2, sell 3, buy 4.
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        for (side, qty) in [("buy", 5), ("sell", 2), ("sell", 3), ("buy", 4)] {
+            let order = json!({"symbol": "MSFT", "side": side, "qty": qty, "destination": "default"});
+            let (s, v) = t.call(Some(&a.user), Method::POST, "/api/desk/orders", Some(order)).await;
+            assert_eq!((s, &v["submitted"]), (StatusCode::OK, &json!(true)), "{v}");
+        }
+        let (s, v) = t.call(Some(&a.user), Method::GET, "/api/desk/agents/MSFT", None).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        // The legacy array still draws an order arrow and a fill square per trade.
+        assert_eq!(v["markers"].as_array().unwrap().len(), 8, "{}", v["markers"]);
+        let signals = v["signals"].as_array().unwrap();
+        assert_eq!(signals.len(), 4, "{signals:#?}");
+        assert!(signals.iter().all(|s| s["agent"] == "desk" && s["status"] == "filled" && s["placed"] == true && s["fill_price"].is_number()));
+        let ids: HashSet<&str> = signals.iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 4);
+        let trades = v["trades"].as_array().unwrap();
+        let closed: Vec<&Value> = trades.iter().filter(|t| t["open"] == false).collect();
+        let open: Vec<&Value> = trades.iter().filter(|t| t["open"] == true).collect();
+        assert_eq!((closed.len(), open.len()), (2, 1), "{trades:#?}");
+        assert_eq!((closed[0]["qty"].as_f64(), closed[1]["qty"].as_f64(), open[0]["qty"].as_f64()), (Some(2.0), Some(3.0), Some(4.0)));
+        assert!(closed.iter().all(|t| t["exit"]["reason"] == "manual" && t["pnl"].is_number()));
+        assert_eq!(v["levels"]["qty"], 4.0);
+        // The activity feed names the same signals.
+        let (_, events) = t.call(Some(&a.user), Method::GET, "/api/desk/events", None).await;
+        let fed: HashSet<&str> = events.as_array().unwrap().iter().filter(|e| e["type"] == "order_submitted").filter_map(|e| e["signal_id"].as_str()).collect();
+        assert_eq!(fed, ids);
+        // Bobby's chart of the same symbol is empty.
+        let (s, vb) = t.call(Some(&b.user), Method::GET, "/api/desk/agents/MSFT", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!((vb["signals"].clone(), vb["trades"].clone(), vb["levels"].clone()), (json!([]), json!([]), Value::Null), "{vb}");
+    }
+
+    #[tokio::test]
+    async fn unplaced_autopilot_signals_survive_a_reload_with_their_reason() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        let b = t.user("bobby", Role::Trader);
+        let rt = t.desk.tenants.get(&a.user).unwrap();
+        let payload = json!({
+            "recommendation": "BUY", "confidence": 0.4, "quantity": 0, "price": 121.0,
+            "risk_parameters": {"stop_loss": 119.1, "take_profit": 123.9, "risk_reward_ratio": 1.5},
+            "all_signals": {"technical": {"signal": "BUY", "strength": 0.4, "reason": "RSI 48"}}, "primary_strategy": "technical",
+            "mode": "paper", "placed": false, "skip_reason": "confidence 40% is under your 50% minimum", "skip_rule": "min_confidence",
+            "order_id": null, "signal_id": null,
+        });
+        rt.journal.log_event(Event::new(signals::SIGNAL_EVENT).tool("autopilot").symbol(Some("NVDA")).side(Some("buy")).payload(payload)).unwrap();
+        let (_, v) = t.call(Some(&a.user), Method::GET, "/api/desk/agents/NVDA", None).await;
+        let s = &v["signals"][0];
+        assert_eq!((s["status"].as_str(), s["skip_rule"].as_str(), s["placed"].as_bool()), (Some("skipped"), Some("min_confidence"), Some(false)), "{v}");
+        assert_eq!(s["skip_reason"], "confidence 40% is under your 50% minimum");
+        assert_eq!((s["stop"].as_f64(), s["target"].as_f64()), (Some(119.1), Some(123.9)));
+        // Legacy markers do not know the new kind.
+        assert!(v["markers"].as_array().unwrap().is_empty(), "{}", v["markers"]);
+        // The activity history (what a reload shows) carries it, with the same id.
+        let (_, events) = t.call(Some(&a.user), Method::GET, "/api/desk/events", None).await;
+        let skipped: Vec<&Value> = events.as_array().unwrap().iter().filter(|e| e["type"] == "order_skipped").collect();
+        assert_eq!(skipped.len(), 1, "{events}");
+        assert_eq!(skipped[0]["message"], "NVDA: BUY not placed - confidence 40% is under your 50% minimum");
+        assert_eq!(skipped[0]["signal_id"], s["id"]);
+        // Only for its user.
+        let (_, vb) = t.call(Some(&b.user), Method::GET, "/api/desk/agents/NVDA", None).await;
+        assert_eq!(vb["signals"], json!([]));
+        let (_, eb) = t.call(Some(&b.user), Method::GET, "/api/desk/events", None).await;
+        assert!(eb.as_array().unwrap().is_empty(), "{eb}");
+    }
+
+    #[tokio::test]
+    async fn broker_orders_show_working_and_partial_fills() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        let fb = t.set_broker(a.user.id, FakeBroker::open(100.0, Utc::now() + Duration::hours(6)));
+        let now = timeutil::iso(Utc::now());
+        fb.closed.lock().push(json!({
+            "id": "o-filled", "client_order_id": "desk-1", "symbol": "NVDA", "side": "buy", "qty": "5", "filled_qty": "5",
+            "filled_avg_price": "100", "status": "filled", "submitted_at": now, "filled_at": now, "legs": [],
+        }));
+        fb.orders.lock().push(json!({
+            "id": "o-part", "client_order_id": "desk-2", "symbol": "NVDA", "side": "buy", "qty": "5", "filled_qty": "2",
+            "filled_avg_price": "101", "status": "partially_filled", "submitted_at": now, "filled_at": now, "legs": [],
+        }));
+        // FakeBroker lists every order whatever the status asked; closed ones must not count as open.
+        fb.orders.lock().push(json!({"id": "o-done", "symbol": "NVDA", "side": "buy", "qty": "1", "filled_qty": "1", "filled_avg_price": "99", "status": "filled", "submitted_at": now, "filled_at": now}));
+        let (_, v) = t.call(Some(&a.user), Method::GET, "/api/desk/agents/NVDA", None).await;
+        let statuses: Vec<&str> = v["signals"].as_array().unwrap().iter().map(|s| s["status"].as_str().unwrap()).collect();
+        assert_eq!(statuses, ["filled", "partially_filled"], "{v}");
+        assert_eq!(v["levels"]["qty"], 7.0, "{v}");
+    }
+
+    #[test]
+    fn legacy_markers_ignore_the_new_signal_rows() {
+        let row = |id: i64, kind: &str, payload: Value| EventRow {
+            id, ts: "2026-12-07T15:00:00+00:00".into(), kind: kind.into(), tool: None, symbol: Some("NVDA".into()), side: Some("buy".into()),
+            quantity: Some(3.0), price: Some(120.0), notional: None, detail: Some("paper BUY 3 NVDA order abc".into()), payload: Some(payload.to_string()),
+        };
+        let base = vec![
+            row(1, "autopilot_order", json!({"order_id": "abc"})),
+            row(2, "newsbot_signal", json!({"signal": "buy", "probability": 0.9, "blocked": "market closed", "headline": "h"})),
+            row(3, "desk_order", json!({"submitted": true})),
+        ];
+        let mut with_signal = base.clone();
+        with_signal.insert(1, row(4, signals::SIGNAL_EVENT, json!({"recommendation": "BUY", "placed": true, "order_id": "abc"})));
+        let before = serde_json::to_string(&pnl::journal_markers(&base, &[])).unwrap();
+        let after = serde_json::to_string(&pnl::journal_markers(&with_signal, &[])).unwrap();
+        assert_eq!(before, after);
+        assert_eq!(
+            before,
+            r#"[{"time":1796655600,"agent":"autopilot","kind":"order","side":"buy","price":120.0,"text":"AUTO paper BUY 3 NVDA order abc"},{"time":1796655600,"agent":"newsbot","kind":"signal","side":"buy","price":120.0,"text":"BUY p=0.90 · market closed · h"},{"time":1796655600,"agent":"desk","kind":"order","side":"buy","price":120.0,"text":"MANUAL paper BUY 3 NVDA order abc"}]"#
+        );
+    }
+
+    #[test]
+    fn socket_events_carry_the_signal_id_once() {
+        // The autopilot may put the id in `data`; the hub lifts it to the top.
+        let live = lift_signal_id(json!({"type": "order_skipped", "data": {"signal_id": "ap-s-9"}}));
+        assert_eq!(live["signal_id"], "ap-s-9");
+        assert_eq!(lift_signal_id(json!({"type": "x", "signal_id": "a", "data": {"signal_id": "b"}}))["signal_id"], "a");
+        // Hello: the journal copy wins over the live copy of the same event.
+        let journal = vec![json!({"type": "order_skipped", "signal_id": "ap-s-9", "id": "e1"})];
+        let merged = merge_history(journal, vec![live, json!({"type": "system", "id": "sys1"}), json!({"type": "decision", "signal_id": "ap-s-9"})]);
+        let types: Vec<&str> = merged.iter().map(|e| e["type"].as_str().unwrap()).collect();
+        assert_eq!(types, ["order_skipped", "system", "decision"]);
+        // Placed and signals-mode rows are not repeated in history; HOLD never shows.
+        let row = |payload: Value| EventRow {
+            id: 1, ts: "2026-12-07T15:00:00+00:00".into(), kind: signals::SIGNAL_EVENT.into(), tool: None, symbol: Some("NVDA".into()),
+            side: None, quantity: None, price: None, notional: None, detail: None, payload: Some(payload.to_string()),
+        };
+        assert!(journal_event(&row(json!({"recommendation": "BUY", "placed": true})), None).is_none());
+        assert!(journal_event(&row(json!({"recommendation": "BUY", "placed": false, "mode": "signals"})), None).is_none());
+        assert!(journal_event(&row(json!({"recommendation": "HOLD", "placed": false})), None).is_none());
+        let ev = journal_event(&row(json!({"recommendation": "SELL", "placed": false, "skip_reason": "cooldown", "skip_rule": "cooldown"})), None).unwrap();
+        assert_eq!((ev["type"].as_str(), ev["level"].as_str()), (Some("order_skipped"), Some("warning")));
+    }
+
+    #[tokio::test]
+    async fn old_paths_redirect_and_every_page_is_stamped() {
+        let t = TestDesk::new();
+        let get = |uri: &str, cookie: Option<&str>| {
+            let mut r = axum::http::Request::get(uri);
+            if let Some(c) = cookie {
+                r = r.header("cookie", c);
+            }
+            r.body(Body::empty()).unwrap()
+        };
+        // Signed out, the redirect is still behind the session check.
+        for uri in ["/desk", "/account"] {
+            let (s, h, _) = t.full(get(uri, None)).await;
+            assert_eq!(s, StatusCode::SEE_OTHER);
+            assert!(h["location"].to_str().unwrap().starts_with("/login"), "{uri}");
+        }
+        let a = t.user("alice", Role::Trader);
+        for (uri, to) in [("/desk", "/"), ("/account", "/settings"), ("/desk?x=1", "/")] {
+            let (s, h, _) = t.full(get(uri, Some(&a.cookie))).await;
+            assert_eq!((s, h["location"].to_str().unwrap()), (StatusCode::SEE_OTHER, to), "{uri}");
+        }
+        let admin = t.user("root", Role::Admin);
+        let stamp = format!("?v={}", env!("CARGO_PKG_VERSION"));
+        for uri in ["/", "/chart", "/chart/NVDA", "/agents", "/orders", "/settings", "/welcome", "/login", "/admin"] {
+            let (s, _, body) = t.full(get(uri, Some(&admin.cookie))).await;
+            assert_eq!(s, StatusCode::OK, "{uri}");
+            assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");
+            assert!(body.contains(&stamp), "{uri}: no versioned asset");
+        }
+        // A trader is not an admin.
+        let (s, _, _) = t.full(get("/admin", Some(&a.cookie))).await;
+        assert_ne!(s, StatusCode::OK);
     }
 }

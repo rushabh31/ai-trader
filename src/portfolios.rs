@@ -86,6 +86,10 @@ pub struct Fill {
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portfolio: Option<String>,
+    /// The fill's row id (v5: chart signals link a desk order to its fill). Not serialized,
+    /// so the portfolio JSON is unchanged.
+    #[serde(skip)]
+    pub id: Option<i64>,
 }
 
 #[derive(Debug, Clone)]
@@ -203,7 +207,7 @@ impl Portfolios {
         let conn = self.connect()?;
         let (id, ..) = Self::row(&conn, name)?;
         let mut stmt = conn.prepare(
-            "SELECT ts, symbol, side, qty, price, realized_pl, source, note FROM fills \
+            "SELECT ts, symbol, side, qty, price, realized_pl, source, note, id FROM fills \
              WHERE portfolio_id = ?1 ORDER BY id DESC LIMIT ?2",
         )?;
         let fills = stmt
@@ -216,13 +220,13 @@ impl Portfolios {
     pub fn all_fills_since(&self, since_iso: &str) -> Result<Vec<Fill>> {
         let conn = self.connect()?;
         let mut stmt = conn.prepare(
-            "SELECT f.ts, f.symbol, f.side, f.qty, f.price, f.realized_pl, f.source, f.note, p.name \
+            "SELECT f.ts, f.symbol, f.side, f.qty, f.price, f.realized_pl, f.source, f.note, f.id, p.name \
              FROM fills f JOIN portfolios p ON p.id = f.portfolio_id WHERE f.ts >= ?1 ORDER BY f.ts, f.id",
         )?;
         let fills = stmt
             .query_map(params![since_iso], |r| {
                 let mut f = fill_row(r)?;
-                f.portfolio = Some(r.get(8)?);
+                f.portfolio = Some(r.get(9)?);
                 Ok(f)
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -296,9 +300,10 @@ impl Portfolios {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![pid, timeutil::iso(timeutil::now()), symbol, side, qty, price, realized, source, note],
         )?;
+        let fill_id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(json!({"portfolio": name, "symbol": symbol, "side": side, "qty": qty, "price": price,
-                  "realized_pl": realized, "cash": pyround(cash, 2)}))
+                  "realized_pl": realized, "cash": pyround(cash, 2), "fill_id": fill_id}))
     }
 
     /// Portfolio value at the given last prices.
@@ -343,6 +348,7 @@ fn fill_row(r: &rusqlite::Row) -> rusqlite::Result<Fill> {
         source: r.get(6)?,
         note: r.get(7)?,
         portfolio: None,
+        id: r.get(8)?,
     })
 }
 

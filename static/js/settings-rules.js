@@ -93,6 +93,7 @@
     atr_target_mult: (d) => d.exit_method === 'atr',
   };
   const PRESET_LABEL = { conservative: 'Conservative', balanced: 'Balanced', aggressive: 'Aggressive' };
+  const PRESET_DESC = { conservative: 'Fewer trades, higher confidence, smaller positions.', balanced: 'The server defaults: a steady pace and moderate size.', aggressive: 'More trades, lower confidence bar, larger positions.' };
   const RUN_FIELDS = (b) => Object.keys(b).filter((k) => b[k].section === 'run');
 
   const R = { root: null, data: null, draft: {}, presetBase: null, presetClean: false, busy: false, stale: false, restartNote: false, undo: null, savedTimer: 0 };
@@ -180,14 +181,14 @@
     const w = Settings.canWrite();
     const bounds = d.bounds || {};
     const visible = Object.keys(bounds).filter((k) => !(bounds[k].owner_only && !d.is_owner));
-    const presets = Object.keys(d.presets || {});
+    const presets = Object.keys(d.presets || {}).sort((a, b) => Object.keys(PRESET_LABEL).indexOf(a) - Object.keys(PRESET_LABEL).indexOf(b));
     const groups = sectionsInOrder(Object.fromEntries(visible.map((k) => [k, bounds[k]])));
     const openAll = Settings.isWide();
     R.root.innerHTML = `
       <div class="rl-notices" data-r="notices"></div>
       <div class="card rl-presets">
         ${presets.length ? `<p class="field-label" id="rl-pre">Start from a preset</p>
-        <div class="seg rl-seg" role="group" aria-labelledby="rl-pre">${presets.map((p) => `<button type="button" class="seg-btn" data-preset="${esc(p)}" aria-pressed="false"${w ? '' : ' disabled'}>${esc(PRESET_LABEL[p] || human(p))}</button>`).join('')}</div>` : ''}
+        <div class="rl-opts" role="radiogroup" aria-labelledby="rl-pre">${presets.map((p, i) => `<button type="button" role="radio" class="rl-opt" data-preset="${esc(p)}" aria-checked="false" tabindex="${i ? -1 : 0}"${w ? '' : ' disabled'}><span class="rl-opt-main"><span class="rl-opt-t">${esc(PRESET_LABEL[p] || human(p))}</span><span class="rl-opt-s">${esc(PRESET_DESC[p] || '')}</span></span><span class="rl-dot" aria-hidden="true"></span></button>`).join('')}</div>` : ''}
         <p class="rl-summary" data-r="summary"></p>
         <p class="st-small rl-preset-state" data-r="preset" aria-live="polite"></p>
       </div>
@@ -220,7 +221,20 @@
     form.addEventListener('change', onInput);
     form.addEventListener('click', onFormClick);
     form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
-    R.root.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+    R.root.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => { setPresetTab(b); applyPreset(b.dataset.preset); }));
+    const opts = R.root.querySelector('.rl-opts');
+    // Arrows move focus between the cards; Space or Enter picks one (a pick overwrites the form, so focus alone must not).
+    if (opts) opts.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!d && e.key !== 'Home' && e.key !== 'End') return;
+      const all = [...opts.querySelectorAll('[data-preset]:not(:disabled)')];
+      const i = all.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      const to = all[e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : (i + d + all.length) % all.length];
+      setPresetTab(to);
+      to.focus();
+    });
     const reset = R.root.querySelector('[data-r="reset"]');
     if (reset) reset.addEventListener('click', resetAll);
     const discard = R.root.querySelector('[data-r="discard"]');
@@ -385,6 +399,10 @@
     if (input && !input.disabled) input.focus();
   }
 
+  function setPresetTab(btn) {
+    R.root.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('tabindex', b === btn ? '0' : '-1'));
+  }
+
   function applyPreset(name) {
     const p = (R.data.presets || {})[name];
     if (!p) return;
@@ -490,7 +508,9 @@
     const discard = R.root.querySelector('[data-r="discard"]');
     if (discard) discard.disabled = R.busy || !ch.length;
     // the preset state
-    R.root.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(R.presetClean && b.dataset.preset === R.presetBase)));
+    const cards = [...R.root.querySelectorAll('[data-preset]')];
+    cards.forEach((b) => b.setAttribute('aria-checked', String(R.presetClean && b.dataset.preset === R.presetBase)));
+    if (cards.length && !cards.some((b) => b === document.activeElement)) setPresetTab(cards.find((b) => b.getAttribute('aria-checked') === 'true') || cards[0]);
     const ps = R.root.querySelector('[data-r="preset"]');
     if (ps) {
       const name = R.presetBase ? PRESET_LABEL[R.presetBase] || human(R.presetBase) : '';

@@ -1,4 +1,4 @@
-/* Settings page, v3.1 "Clear Signal" (v6 spec 4.5; v2 board: Settings.dc.html).
+/* Settings page, v7 (docs/design/v7.md 1.6): section tabs are pill tabs from 768px, cards and fields from app.css.
    Mobile-first: min-width queries only (768/1024). Loaded after tokens.css and app.css.
    Every rule is scoped to this page by its prefix: st- (page frame and shared pieces),
    cx- (connections), rl- (trading rules), lv- (live trading), sc- (security), ap- (appearance),
@@ -71,7 +71,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 @keyframes st-fade{from{opacity:0}to{opacity:1}}
 
 /* ── Section nav: on a phone the list is the page and a section opens as its own view ── */
-.st-nav{padding:var(--s2);border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1)}
+.st-nav{padding:var(--s2);border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--card);box-shadow:var(--sh-1)}
 .st-nav-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .st-nav-link{display:flex;align-items:center;gap:var(--s3);min-height:56px;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);color:var(--text);text-decoration:none;transition:background var(--d-press) var(--e-out)}
 .st-nav-link:hover{background:var(--fill);color:var(--text)}
@@ -105,7 +105,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .cx-notices:empty{display:none}
 .cx-notices .btn{margin-inline-start:var(--s2)}
 /* One card per group: rows divided by a hairline, not a stack of separate cards. */
-.cx-cards{display:flex;flex-direction:column;border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1);overflow:hidden}
+.cx-cards{display:flex;flex-direction:column;border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--card);box-shadow:var(--sh-1);overflow:hidden}
 .cx-cards.card{padding:0}
 .cx-cards>.cx-card{border:0;border-radius:0;background:none;box-shadow:none}
 .cx-cards>.cx-card+.cx-card{border-top:1px solid var(--border)}
@@ -156,10 +156,24 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .rl-presets{padding:var(--s4);margin-top:var(--s5)}
 .rl-presets .field-label{margin:0 0 var(--s2)}
 .rl-presets>.skeleton{margin-top:var(--s2)}
-.rl-skel-seg{height:44px;border-radius:var(--r-ctl)}
+.rl-skel-seg{height:76px;border-radius:12px}
 .rl-skel-h{width:140px;height:16px;margin-bottom:var(--s3)}
-.rl-seg{display:flex;width:100%}
-.rl-seg .seg-btn{flex:1;min-height:var(--tap);font-size:var(--t-md)}
+/* Preset option cards (v7 mode option card): the look of .ob-opt in welcome.css. Stacked on a phone, one row from 768px. */
+.rl-opts{display:grid;gap:var(--s3)}
+.rl-opt{display:flex;align-items:center;gap:var(--s4);width:100%;min-height:76px;padding:14px var(--s4);border:1px solid var(--border-strong);border-radius:12px;background:var(--fill);color:var(--text);text-align:start;font:400 var(--t-md)/1.45 var(--font);cursor:pointer;transition:border-color var(--d-press) var(--e-out),background var(--d-press) var(--e-out),transform var(--d-press) var(--e-out)}
+.rl-opt:hover:not(:disabled){background:var(--fill-2)}
+.rl-opt:active:not(:disabled){transform:scale(.985)}
+.rl-opt:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.rl-opt:disabled{opacity:.55;cursor:not-allowed}
+.rl-opt[aria-checked=true]{background:var(--accent-soft);border-color:var(--accent-line)}
+.rl-opt-main{flex:1;min-width:0}
+.rl-opt-t{display:block;font-weight:600;font-size:var(--t-card)}
+.rl-opt-s{display:block;margin-top:2px;font-size:var(--t-sm);color:var(--text-3)}
+.rl-opt[aria-checked=true] .rl-opt-s{color:var(--text-2)}
+.rl-dot{position:relative;flex:none;width:22px;height:22px;border-radius:50%;border:2px solid var(--border-control)}
+.rl-opt[aria-checked=true] .rl-dot{border-color:var(--accent)}
+.rl-opt[aria-checked=true] .rl-dot::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--accent)}
+@media (min-width:768px){.rl-opts{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .rl-summary{margin:14px 0 0;font-size:var(--t-card);line-height:1.6;color:var(--text-2)}
 .rl-summary b{color:var(--text);font-weight:600}
 .rl-preset-state{margin-top:var(--s1)}
@@ -282,8 +296,19 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .ac-foot{padding-top:var(--s2)}
 
 @media (min-width:768px){
-  .st-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:var(--s6);align-items:start}
-  .st-detail .st-nav{display:block;position:sticky;top:calc(var(--sticky-top) + var(--s4));max-height:calc(100vh - var(--sticky-top) - var(--s7));overflow-y:auto}
+  /* Section nav as pill tabs (app.css .tab look) above the open section. */
+  .st-detail .st-nav{display:block;margin-bottom:var(--s5);padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+  .st-nav-list{flex-direction:row;flex-wrap:wrap;gap:6px}
+  .st-nav-link{gap:var(--s2);min-height:36px;padding:0 14px;border:1px solid var(--border-strong);border-radius:var(--r-pill);color:var(--text-2);font-size:var(--t-sm)}
+  .st-nav-link:hover{color:var(--text)}
+  .st-nav-link[aria-current=page]{border-color:var(--accent-line);color:var(--accent)}
+  .st-nav-link:focus-visible{outline-offset:2px}
+  .st-nav-ico{color:inherit}
+  .st-nav-ico .icon{width:16px;height:16px}
+  .st-nav-label{font-size:var(--t-sm)}
+  .st-nav-sub{display:none}
+  .st-nav-text{flex:none}
+  @media (pointer:coarse){.st-nav-link{min-height:var(--tap)}}
   .st-detail .st-head{position:static;width:auto;height:auto;overflow:visible;clip:auto}
   .st-back,.st-chev{display:none}
   .st-card,.rl-presets{padding:var(--s5)}

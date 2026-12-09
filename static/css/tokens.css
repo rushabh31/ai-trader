@@ -1,130 +1,153 @@
-/* Ennead AI design tokens: "Clear Signal" v3.1 (Calm Signal).
-   Tinted graphite in the dark theme, tinted paper in the light one (light is the default),
-   one signal blue (--pri) for the primary action, selection and focus, depth from elevation
-   instead of outlines, glass on the top bar, popovers and toasts only.
-   Colour is reserved for meaning: green and red only for direction (always with an arrow and a sign),
-   signal blue for action and selection, violet for Paper, amber for Live.
+/* Ennead AI design tokens: v7 "Agent Room" (docs/design/v7/agent-room-reference.html; docs/design/v7.md).
+   Cool graphite in the dark theme, cool paper in the light one (light is the default), one violet
+   accent for the primary action, selection and focus, hairline borders, a soft card shadow, glass
+   on the rail, the top bar, popovers and the phone tab bar.
+   Colour is reserved for meaning: green and red for direction (always with an arrow and a sign),
+   violet for action and selection, teal for Paper, amber for Live. In Live the accent itself turns
+   amber (html[data-mode=live], set by the shell), so every primary control says "real money".
 
    html[data-theme=light|dark] is set by theme-boot.js before the first paint (light unless the user
    chose dark; changed through Theme.set). html[data-cb=on] swaps gain/loss to the blue/orange
    colour-blind palette (Theme.setPalette). Load before app.css.
 
-   Colour     --bg --surface --raised --track            canvas, card, raised control, track
+   Surface    --bg --panel --panel2 --panel3             canvas and three raised tiers
+              --surface (= --panel) --raised (= --panel2) --track (= --panel3)
+              --card (card fill: a gradient in dark, white in light)  --pop (popover fill)
+              --chrome (glass: rail, top bar, tab bar)   --well (inset field and caption well)
               --fill --fill-2                            secondary controls and hover (a tint, no border)
-              --border --border-strong                   hairline, rule inside a card
+   Line       --line --line2 (= --border --border-strong)   hairline, stronger rule
               --border-control                           edge of a field, select or switch (3:1 on --bg and --surface)
-              --card-border                              faint 1px edge of a card (dark only; transparent in light)
-              --thumb                                    knob of a switch
-              --text --text-2 --text-3                   primary, secondary, caption (all 4.5:1+)
-              --accent --accent-ink --accent-soft        links, focus, selection text (signal blue)
-              --pri --pri-ink --pri-glow                 the one primary button per view, pressed chips and tabs
-                                                         (--priT is an alias of --pri-ink)
-              --up --up-soft --up-ink                    gain / buy   (always with an arrow and a sign)
-              --down --down-soft --down-ink              loss / sell
-              --paper --paper-soft --paper-ink           Paper mode (violet)
+              --card-border (= --line)
+   Text       --strong (headings) --text --text2 (strong secondary) --sub (= --text-2) --dim (= --text-3)
+   Accent     --accent --accent-h (hover) --accent-ink (text on it) --accent-soft (tint) --accent-line (1px edge)
+              --pri --pri-ink --pri-glow: the primary button (aliases of the accent); --priT --ink-on old aliases
+   Hues       --green --red --amber --blue --teal --violet, each with -t (text tone, 4.5:1) and -bg (tint)
+   Meaning    --up --up-soft --up-ink       gain / buy  (= green -t; always with an arrow and a sign)
+              --down --down-soft --down-ink loss / sell (= red -t)
+              --paper --paper-soft --paper-ink        Paper mode (teal)
               --live --live-soft --live-ink --live-text  Live mode (amber); --live-text is amber text on a surface
-   Glass      --glass (top bar)  --pop-bg (popover, toast, phone tab bar, marker card)  --scrim (dim behind a sheet, no blur)
-   Type       --font (Geist: text and figures, with tabular numerals)  --font-display (Bricolage Grotesque:
-              page titles h1 and the wordmark only)  --num (the face of every figure)  --mono (Geist Mono: code, commands, keys)
+   Glass      --glass (= --chrome)  --pop-bg (popover, toast, marker card)  --scrim (dim behind a sheet)
+   Type       --font (Inter: UI and figures, tabular numerals)  --font-display (Sora: page titles, headings,
+              wordmark)  --num (the face of every figure = --font)  --mono / --code (JetBrains Mono: code, keys)
               --t-xs 12 caption  --t-sm 13 data  --t-md 14 body  --t-card 15 card title
-              --t-fig-s 18 figure in a strip  --t-lg 20 section and dialog title  --t-xl 26 page title
-              --t-fig-m 28 card figure and quote  --t-fig 34 large figure  --t-hero 56 the page's one hero figure
+              --t-fig-s 18 figure in a strip  --t-lg 20 section and dialog title  --t-xl 28 page title
+              --t-fig-m 26 card figure  --t-fig 34 large figure  --t-hero 56 the page's one hero figure
    Space      --s1 4 --s2 8 --s3 12 --s4 16 --s5 20 --s6 24 --s7 32 --s8 40
-   Shape      --r-chip 10 --r-ctl 14 --r-card 24 --r-pop 20 --r-sheet 30 --r-pill 999
-   Depth      --shell (bars)  --sh-1 card  --sh-ctl small control and selected thumb  --sh-2 menu, popover  --sh-3 sheet, dialog
+   Shape      --r-card 16 (cards)  --r-btn 10 (buttons, fields)  --r-ctl 10  --r-chip 10  --r-pop 14
+              --r-sheet 20  --r-pill 999 (pills, tabs)
+   Depth      --shadow (= --sh-1 card)  --sh-ctl small control  --sh-2 menu, popover  --sh-3 sheet, dialog
    Motion     --e-out (one curve, no overshoot)  --d-press 120ms  --d-reveal 200ms  --d-sheet 320ms
-   Primary    --ink / --ink-on are aliases of --pri / --pri-ink (old code); new code uses --pri
-   Layout     --tap 44 (minimum target), --top-h (top bar), --mode-h (mode rail), --bar-h (space the phone tab bar needs),
-              --sticky-top (height of the sticky chrome above the page), --content-max, --safe-*
+   Layout     --tap 44 (minimum target), --rail-w (left rail: 244 from 1181, 72 from 768 to 1180, 0 on a phone),
+              --top-h (top bar: 54 phone, 62), --mode-h (the mode strip: 44 phone, 50), --bar-h (space the phone
+              tab bar needs; 0 from 768), --sticky-top (height of the sticky chrome above the page: the mode row on
+              a phone, the top bar from 768, plus the strip in Live), --content-max, --safe-*
+   RGB        --ink (r,g,b of the text colour) for rgba(var(--ink),.05) tints, as in the prototype
 
-   The second block keeps the names the page stylesheets written for the old design still use
-   (--panel, --line, --sub, --green-t ...). New code uses the names above. */
+   Old names (--line, --sub, --green-t, --card ...) are now the real tokens above, so prototype CSS
+   ports unchanged; the one exception is the prototype's --mono, which here is --num. */
 
 :root{
   color-scheme:dark;
-  --bg:#09090B;--shell:#0E0E11;--surface:#141417;--raised:#1D1D21;--track:#29292E;
-  --border:#232328;--border-strong:#35353C;--border-control:#767682;--thumb:#FFFFFF;
-  --text:#F5F5F7;--text-2:#BBBBC4;--text-3:#90909B;
-  --accent:#8AA4FF;--accent-ink:#070B1F;--accent-soft:#18214C;
-  --pri:#8AA4FF;--pri-ink:#080D2B;--priT:var(--pri-ink);--pri-glow:rgba(138,164,255,.35);
-  --ink:var(--pri);--ink-on:var(--pri-ink);
-  --up:#3DDC97;--up-soft:#0E2C21;--up-ink:#03170E;
-  --down:#FF7B72;--down-soft:#3A1918;--down-ink:#1F0705;
-  --paper:#BBA5FF;--paper-soft:#231C42;--paper-ink:#120B2B;
-  --live:#F5B83D;--live-soft:#372A0B;--live-ink:#1C1300;--live-text:#F5B83D;
-  --fill:rgba(255,255,255,.07);--fill-2:rgba(255,255,255,.11);--card-border:rgba(255,255,255,.06);
-  --glass:rgba(14,14,17,.86);--pop-bg:rgba(29,29,33,.95);
+  --ink:255,255,255;
+  --bg:#090B10;--panel:#12161D;--panel2:#181D26;--panel3:#1F2531;
+  --surface:var(--panel);--raised:var(--panel2);--track:var(--panel3);--shell:var(--bg);
+  --card:linear-gradient(180deg,#171C25,#12161D);--pop:#1B212B;--chrome:rgba(9,11,16,.8);--well:rgba(0,0,0,.3);--tag-surface:var(--panel2);
+  --line:rgba(var(--ink),.075);--line2:rgba(var(--ink),.13);--border-control:#6F7888;--thumb:#FFFFFF;
+  --fill:rgba(var(--ink),.06);--fill-2:rgba(var(--ink),.1);
+  --strong:#FFFFFF;--text:#ECEFF4;--text2:#D5DBE3;--sub:#A7B0BD;--dim:#7F8998;
+
+  --accent:#9B87F5;--accent-h:#B5A6FA;--accent-ink:#120D22;--accent-soft:rgba(155,135,245,.14);--accent-line:rgba(155,135,245,.4);
+  --pri-glow:rgba(155,135,245,.45);
+
+  --violet:#9B87F5;--violet-t:#C9B8FF;--violet-bg:rgba(155,135,245,.13);
+  --blue:#6EA8FE;--blue-t:#9CC3FF;--blue-bg:rgba(110,168,254,.12);
+  --green:#3FB68B;--green-t:#62D2A4;--green-bg:rgba(63,182,139,.13);--green-ink:#04140D;
+  --red:#F06B6B;--red-t:#F79A9A;--red-bg:rgba(240,107,107,.12);--red-ink:#1F0707;
+  --amber:#F5B544;--amber-t:#F7CB7A;--amber-bg:rgba(245,181,68,.12);--amber-ink:#1F1400;
+  --teal:#3FBFAE;--teal-t:#6FD6C4;--teal-bg:rgba(111,214,196,.11);--teal-ink:#04201C;
+
+  --glass:var(--chrome);--pop-bg:rgba(27,33,43,.96);
   --scrim:rgba(0,0,0,.55);
   --sh-ctl:0 1px 2px rgba(0,0,0,.4);
-  --sh-1:inset 0 1px 0 rgba(255,255,255,.04);
+  --sh-1:inset 0 1px 0 rgba(255,255,255,.045),0 18px 40px -28px rgba(0,0,0,.8);
   --sh-2:0 20px 48px -16px rgba(0,0,0,.75),0 2px 8px rgba(0,0,0,.4);
   --sh-3:0 48px 110px -28px rgba(0,0,0,.9),0 10px 28px rgba(0,0,0,.5);
-  --pop-shadow:var(--sh-2);
   --e-out:cubic-bezier(.32,.72,0,1);--e-in:cubic-bezier(.4,0,1,1);
   --d-press:120ms;--d-reveal:200ms;--d-sheet:320ms;
 
-  --font:"Geist",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
-  --font-display:"Bricolage Grotesque","Geist",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --mono:"Geist Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --font-display:"Sora","Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --num:var(--font);
-  --t-xs:12px;--t-sm:13px;--t-md:14px;--t-card:15px;--t-fig-s:18px;--t-lg:20px;--t-xl:26px;--t-fig-m:28px;--t-fig:34px;--t-hero:56px;
+  --t-xs:12px;--t-sm:13px;--t-md:14px;--t-card:15px;--t-fig-s:18px;--t-lg:20px;--t-xl:28px;--t-fig-m:26px;--t-fig:34px;--t-hero:56px;
 
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s7:32px;--s8:40px;
-  --r-chip:10px;--r-ctl:14px;--r-card:24px;--r-sheet:30px;--r-pop:20px;--r-pill:999px;
+  --r-chip:10px;--r-btn:10px;--r-ctl:10px;--r-card:16px;--r-pop:14px;--r-sheet:20px;--r-pill:999px;
 
-  --tap:44px;--top-h:56px;--mode-h:44px;--bar-h:76px;
-  --sticky-top:calc(var(--mode-h) + 8px);
-  --content-max:1280px;
+  --tap:44px;--rail-w:0px;--top-h:54px;--mode-h:44px;--bar-h:84px;
+  --sticky-top:var(--mode-h);
+  --content-max:1680px;
   --safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);
   --safe-left:env(safe-area-inset-left,0px);--safe-right:env(safe-area-inset-right,0px);
-  --focus-ring:2px solid var(--accent);--focus-offset:2px;--focus-halo:0 0 0 5px var(--accent-soft);
+  --focus-ring:2px solid var(--accent-h);--focus-offset:2px;--focus-halo:0 0 0 4px var(--accent-soft);
 
   /* Who is acting (agent glyphs, chart lines). Quiet hues that hold 4.5:1 on a card. */
-  --agent-news:#8FB4FF;--agent-technical:#5CC8D7;--agent-you:#E6A6EC;--agent-coordinator:#D7DCE5;
-  --agent-gateway:#8FA3B8;--agent-reviewer:#D9B98A;
+  --agent-news:#9CC3FF;--agent-technical:#6FD6C4;--agent-you:#E6A6EC;--agent-coordinator:#D5DBE3;
+  --agent-gateway:#8FA3B8;--agent-reviewer:#F7CB7A;
 }
 html[data-theme=light]{
   color-scheme:light;
-  --bg:#F3F5FB;--shell:#FFFFFF;--surface:#FFFFFF;--raised:#EEF1F8;--track:#E0E5F0;
-  --border:#E4E8F1;--border-strong:#CDD3E2;--border-control:#7F88A3;
-  --text:#0B1026;--text-2:#384062;--text-3:#59627F;
-  --accent:#2B50F5;--accent-ink:#FFFFFF;--accent-soft:#E3E9FF;
-  --pri:#2B50F5;--pri-ink:#FFFFFF;--pri-glow:rgba(43,80,245,.42);
-  --up:#067647;--up-soft:#D6F5E3;--up-ink:#FFFFFF;
-  --down:#C8281C;--down-soft:#FDE3DF;--down-ink:#FFFFFF;
-  --paper:#6D3BE0;--paper-soft:#ECE5FF;--paper-ink:#FFFFFF;
-  --live:#F2B233;--live-soft:#FFF1CF;--live-text:#7F5200;
-  --fill:rgba(30,50,120,.06);--fill-2:rgba(30,50,120,.105);--card-border:transparent;
-  --glass:rgba(243,245,251,.88);--pop-bg:rgba(255,255,255,.94);
-  --scrim:rgba(11,16,38,.3);
-  --sh-ctl:0 1px 2px rgba(24,38,96,.14),0 0 0 .5px rgba(24,38,96,.08);
-  --sh-1:0 0 0 1px rgba(24,38,96,.05),0 1px 2px rgba(24,38,96,.05),0 16px 36px -18px rgba(24,38,96,.2);
-  --sh-2:0 0 0 1px rgba(24,38,96,.06),0 22px 52px -16px rgba(24,38,96,.3),0 2px 8px rgba(24,38,96,.08);
-  --sh-3:0 0 0 1px rgba(24,38,96,.06),0 48px 110px -28px rgba(24,38,96,.42),0 10px 28px rgba(24,38,96,.12);
-  --agent-news:#2A5BD0;--agent-technical:#0B7285;--agent-you:#9A3AA6;--agent-coordinator:#475467;
-  --agent-gateway:#5B6B7F;--agent-reviewer:#7A5A1E;
-}
-html[data-cb=on]{--up:#6CB6FF;--up-soft:#12273F;--up-ink:#04182B;--down:#FFA44D;--down-soft:#38260F;--down-ink:#1F1200}
-html[data-theme=light][data-cb=on]{--up:#1558B8;--up-soft:#DFEBFB;--up-ink:#FFFFFF;--down:#A34F00;--down-soft:#FBEBD8;--down-ink:#FFFFFF}
+  --ink:16,24,40;
+  --bg:#F5F6F8;--panel:#FFFFFF;--panel2:#F9FAFB;--panel3:#F2F4F7;
+  --card:#FFFFFF;--pop:#FFFFFF;--chrome:rgba(255,255,255,.9);--well:#F3F4F7;
+  --line:rgba(16,24,40,.09);--line2:rgba(16,24,40,.17);--border-control:#7D869A;
+  --fill:rgba(16,24,40,.04);--fill-2:rgba(16,24,40,.07);
+  --strong:#101828;--text:#101828;--text2:#344054;--sub:#475467;--dim:#667085;
 
-@media (min-width:768px){
-  :root{--top-h:72px;--mode-h:52px;--sticky-top:calc(var(--top-h) + var(--mode-h) + 16px)}
-}
+  --accent:#5B45E0;--accent-h:#6A55EA;--accent-ink:#FFFFFF;--accent-soft:rgba(91,69,224,.08);--accent-line:rgba(91,69,224,.38);
+  --pri-glow:rgba(91,69,224,.4);
 
-/* Names from the old design, still used by the page stylesheets. Each points at a token above,
-   so they follow the theme and the palette. Do not use them in new code. */
+  --violet:#5B45E0;--violet-t:#5B45E0;--violet-bg:rgba(91,69,224,.09);
+  --blue:#2F6FED;--blue-t:#1D5BD8;--blue-bg:rgba(47,111,237,.09);
+  --green:#17A672;--green-t:#0B7A53;--green-bg:rgba(23,166,114,.11);--green-ink:#FFFFFF;
+  --red:#E5484D;--red-t:#C62A2F;--red-bg:rgba(229,72,77,.09);--red-ink:#FFFFFF;
+  --amber:#DB8E00;--amber-t:#8F5D06;--amber-bg:rgba(219,142,0,.12);--amber-ink:#1F1400;
+  --teal:#0E9488;--teal-t:#0B7D74;--teal-bg:rgba(11,125,116,.1);--teal-ink:#FFFFFF;
+
+  --pop-bg:rgba(255,255,255,.96);
+  --scrim:rgba(16,24,40,.32);
+  --sh-ctl:0 1px 2px rgba(16,24,40,.12),0 0 0 .5px rgba(16,24,40,.08);
+  --sh-1:0 1px 2px rgba(16,24,40,.05),0 1px 3px rgba(16,24,40,.05);
+  --sh-2:0 0 0 1px rgba(16,24,40,.06),0 18px 44px -14px rgba(16,24,40,.24),0 2px 8px rgba(16,24,40,.06);
+  --sh-3:0 0 0 1px rgba(16,24,40,.06),0 40px 100px -28px rgba(16,24,40,.38),0 10px 28px rgba(16,24,40,.1);
+  --agent-news:#1D5BD8;--agent-technical:#0B7D74;--agent-you:#9A3AA6;--agent-coordinator:#475467;
+  --agent-gateway:#5B6B7F;--agent-reviewer:#8F5D06;
+}
+/* Live: the accent turns amber, so every primary control and focus ring says "real money". */
+html[data-mode=live]{--accent:#F5B544;--accent-h:#F9CB78;--accent-ink:#1F1400;--accent-soft:rgba(245,181,68,.13);--accent-line:rgba(245,181,68,.45);--pri-glow:rgba(245,181,68,.45)}
+html[data-theme=light][data-mode=live]{--accent:#B25E09;--accent-h:#C26A0F;--accent-ink:#FFFFFF;--accent-soft:rgba(178,94,9,.09);--accent-line:rgba(178,94,9,.4);--pri-glow:rgba(178,94,9,.4)}
+/* Colour-blind palette: gain is blue, loss is orange (the base hues change, so every alias follows). */
+html[data-cb=on]{--green:#4C9EFF;--green-t:#8CC2FF;--green-bg:rgba(76,158,255,.14);--green-ink:#04182B;--red:#FF9A3D;--red-t:#FFB56E;--red-bg:rgba(255,154,61,.14);--red-ink:#1F1200}
+html[data-theme=light][data-cb=on]{--green:#2F7BE0;--green-t:#1558B8;--green-bg:rgba(21,88,184,.1);--green-ink:#FFFFFF;--red:#D9730D;--red-t:#A34F00;--red-bg:rgba(163,79,0,.1);--red-ink:#FFFFFF}
+
+/* Derived names: each points at a token above, so it follows the theme, Live and the palette. */
 :root{
-  --panel:var(--surface);--panel2:var(--raised);--panel3:var(--track);
-  --card:var(--surface);--pop:var(--raised);--well:var(--bg);--tag-surface:var(--raised);
-  --line:var(--border);--line2:var(--border-strong);
-  --text2:var(--text-2);--sub:var(--text-2);--dim:var(--text-3);--strong:var(--text);
-  --accent-h:var(--accent);--accent-line:var(--accent);
-  --green:var(--up);--green-t:var(--up);--green-bg:var(--up-soft);
-  --red:var(--down);--red-t:var(--down);--red-bg:var(--down-soft);
-  --amber:var(--live);--amber-t:var(--live-text);--amber-bg:var(--live-soft);
-  --blue:var(--accent);--blue-t:var(--accent);--blue-bg:var(--accent-soft);
-  --violet-t:var(--paper);--violet-bg:var(--paper-soft);
-  --buy:var(--up);--buy-ink:var(--up-ink);--sell:var(--down);--sell-ink:var(--down-ink);
-  --zone-win:color-mix(in srgb,var(--up) 10%,transparent);--zone-risk:color-mix(in srgb,var(--down) 10%,transparent);
-  --code:var(--mono);--shadow:none;
+  --border:var(--line);--border-strong:var(--line2);--card-border:var(--line);
+  --text-2:var(--sub);--text-3:var(--dim);
+  --pri:var(--accent);--pri-ink:var(--accent-ink);--priT:var(--pri-ink);--ink-on:var(--pri-ink);
+  --up:var(--green-t);--up-soft:var(--green-bg);--up-ink:var(--green-ink);
+  --down:var(--red-t);--down-soft:var(--red-bg);--down-ink:var(--red-ink);
+  --paper:var(--teal-t);--paper-soft:var(--teal-bg);--paper-ink:var(--teal-ink);
+  --live:var(--amber);--live-soft:var(--amber-bg);--live-ink:var(--amber-ink);--live-text:var(--amber-t);
+  --buy:var(--green);--buy-ink:var(--green-ink);--sell:var(--red);--sell-ink:var(--red-ink);
+  --zone-win:color-mix(in srgb,var(--green) 12%,transparent);--zone-risk:color-mix(in srgb,var(--red) 12%,transparent);
+  --code:var(--mono);--shadow:var(--sh-1);--pop-shadow:var(--sh-2);
+}
+/* Layout: from 768 px the rail replaces the phone tab bar (docs/design/v7.md 1.5; same boundary as the pages). */
+@media (min-width:768px){
+  :root{--rail-w:72px;--top-h:62px;--mode-h:50px;--bar-h:0px;--sticky-top:var(--top-h)}
+  html[data-mode=live]{--sticky-top:calc(var(--top-h) + var(--mode-h))}
+}
+@media (min-width:1181px){
+  :root{--rail-w:244px}
 }

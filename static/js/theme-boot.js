@@ -14,7 +14,7 @@
   document.documentElement.dataset.theme = t;
   if (cb) document.documentElement.dataset.cb = 'on';
   var m = document.querySelectorAll('meta[name=theme-color]');
-  for (var i = 0; i < m.length; i++) m[i].setAttribute('content', t === 'dark' ? '#09090B' : '#F3F5FB');
+  for (var i = 0; i < m.length; i++) m[i].setAttribute('content', t === 'dark' ? '#090B10' : '#F5F6F8');
 
   // Fonts load as media="print" so they never block the first paint; flip them to "all" when ready.
   function enableFonts() {

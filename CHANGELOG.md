@@ -12,12 +12,24 @@ All notable changes to this project will be documented in this file.
   image (its convenience link is now `ennead`). The repo is `rushabh31/ennead.ai` and the docs
   site moved to rushabh.info/ennead.ai. The command stays `adt`; env vars, cookies, DB paths and
   order tags are unchanged.
-- Clear Signal v3.1 look on every page (spec: `docs/design/v6.md`): light theme by default,
-  Geist and Bricolage Grotesque type, a signal-blue accent for selection and the primary button,
-  capsule controls, 24px cards lifted by shadow, a glass top bar and a floating mode rail, and a
-  floating tab bar on phones. The trade chart's signal and order lanes use pill markers (solid
-  placed, outline signal only, crossed failed) with 44px targets on touch. Docs screenshots
-  regenerated.
+- v7 look on every page (spec: `docs/design/v7.md`): a violet accent (amber in Live, teal for
+  Paper), Inter, Sora and JetBrains Mono type, a 244px left rail that becomes a 72px icon rail
+  on tablets and a bottom tab bar on phones, a glass top bar with search, KPI tiles, ruled card
+  heads, pill tabs and option cards. The animated candle logo and the "Ennead" + "AI" wordmark
+  appear everywhere. Docs screenshots regenerated.
+
+### Added
+- Agent Room on Agents: one chart that shows the autopilot's real steps (pick, read, score,
+  decide, check your rules, order, filled, holding, exit), plus the news bot, Claude and your own
+  trades, as phases, step lanes and a caption built from the journal and live events. It follows
+  live with "Jump to latest · N new", replays any trade from a picker (scrubber, 1×/2×/4×,
+  previous / next step, keyboard), and opens full screen (Esc closes; an overlay where the
+  browser has no Fullscreen API). Checks that ended in hold are shown live only.
+- `scripts/e2e-ui.py`: a Playwright test that signs in through the real form and drives every
+  page's features on an isolated demo desk; `scripts/test-room.mjs` tests the room's step logic.
+
+### Fixed
+- A sheet with its own buttons (New portfolio and six others) no longer hides them.
 
 ## [0.3.0] - 2026-12-07
 

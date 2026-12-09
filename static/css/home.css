@@ -1,6 +1,6 @@
-/* Home (/): page styles on top of tokens.css and app.css (Clear Signal v3.1: Home and PhoneHome).
+/* Home (/): page styles on top of tokens.css and app.css (v7: docs/design/v7.md 1.6).
    Phone first: one column (account, needs you, agents, positions as cards, watchlist, activity).
-   From 1024px: the needs-you card across the top, then account, positions and today on the left,
+   From 1360px: the needs-you card and the four KPI tiles across the top, then positions and today on the left,
    agents and the watchlist on the right. */
 
 /* --- head ---------------------------------------------------------------------------------- */
@@ -30,11 +30,10 @@
 .home-more{display:flex;align-items:center;min-height:var(--tap);font-size:var(--t-sm);font-weight:600;color:var(--accent)!important;text-decoration:none}
 .home-more:hover{color:var(--text)!important}
 
-/* On a phone the account, positions and watchlist sit on the page itself (PhoneHome): no card chrome. */
-@media (max-width:767.98px){
-  .home-flat{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;overflow:visible}
-  .home-flat>.card-h{margin-bottom:var(--s1)}
-}
+/* v7 cards: a ruled head (14px 18px look) over a padded body. */
+.home-cols .card:not(.home-needs),.home-setup{padding:16px 18px}
+.home-cols .card>.card-h,.home-setup>.card-h{margin:-16px -18px 14px;padding:8px 18px;border-bottom:1px solid var(--border)}
+.home-cols .table-wrap{margin-inline:-18px}
 
 /* --- needs you ----------------------------------------------------------------------------- */
 .home-needs{display:flex;align-items:flex-start;flex-wrap:wrap;gap:var(--s3);padding:14px var(--s4);border:0;border-radius:18px;background:var(--down-soft);box-shadow:none}
@@ -44,26 +43,32 @@
 .home-needs-title{margin:0;font:600 var(--t-md)/1.4 var(--font);color:var(--text);overflow-wrap:anywhere}
 .home-needs-body{margin:2px 0 0;font-size:var(--t-sm);line-height:1.45;color:var(--text-2);overflow-wrap:anywhere}
 .home-needs .raw-reply{margin-top:var(--s1)}
+.home-needs .raw-reply>summary{display:inline-flex;align-items:center;min-height:var(--tap)}
 .home-needs-acts{display:flex;align-items:center;gap:var(--s2);width:100%}
 .home-needs-act{display:flex;flex:1;min-width:0}
 .home-needs-act>.btn{flex:1;white-space:normal;text-align:center}
 
-/* --- account: hero figure, change, freshness, curve, three figures ------------------------- */
-.home-account{--ring:var(--surface)}
-.home-acct-top{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;min-height:36px}
-.home-acct-label{margin:0;font-size:var(--t-sm);font-weight:500;color:var(--text-3)}
-.home-hero{width:fit-content;max-width:100%;margin:6px 0 0;font-size:clamp(34px,11vw,42px);min-height:1em;overflow-wrap:anywhere;border-radius:var(--r-chip)}
-.home-sk-hero{display:block;width:min(320px,70vw);height:.9em}
-.home-change{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s2);margin:10px 0 0;min-height:24px;font-size:var(--t-md)}
-.home-change .delta{font-size:var(--t-md)}
-.home-change-word{color:var(--text-3)}
+/* --- account: four KPI tiles (v7 1.4 KPI; four across, two at 1100px and under, one under 420px) --- */
+#account.card{padding:0;background:none;border:0;border-radius:0;box-shadow:none;overflow:visible}
+.home-figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.home-cols .card.home-fig{display:flex;flex-direction:column;gap:2px;padding:15px 16px 14px}
+.home-fig .stat-label,.home-acct-label{margin:0;font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-fig .stat-value,.home-hero{margin:2px 0;font:500 clamp(20px,1.8vw,26px)/1.4 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-fig-v .delta{font-size:inherit;font-weight:500}
+.home-acct-top{display:flex;align-items:center;gap:var(--s2);min-width:0;min-height:20px}
+.home-acct-top .pill{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.home-acct-link{display:none}
+.home-sk-hero{display:block;width:min(180px,70%);height:.9em}
+.home-change{display:flex;align-items:center;flex-wrap:wrap;gap:2px var(--s2);margin:0;font-size:var(--t-xs);color:var(--text-3)}
+.home-change .delta{font-size:var(--t-sm)}
 .home-change-word:empty{display:none}
-.home-fresh{margin-left:auto}
-.home-sk-change{display:inline-block;width:150px;height:1em}
+.home-sk-change{display:inline-block;width:120px;height:1em}
 .home-acct-note{margin:var(--s3) 0 0}
+@media (max-width:1100px){.home-figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.home-figs{grid-template-columns:minmax(0,1fr)}}
 
-.home-eq{position:relative;margin:var(--s3) 0 0}
-.home-eq-plot{position:relative;height:84px;color:var(--accent)}
+.home-eq{position:relative;margin:var(--s2) 0 0}
+.home-eq-plot{position:relative;height:40px;color:var(--accent)}
 .home-eq-svg{display:block;width:100%;height:100%;overflow:visible}
 .home-eq-svg path{vector-effect:non-scaling-stroke}
 .home-eq-line{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
@@ -72,8 +77,8 @@
 .home-eq-stop1{stop-color:currentColor;stop-opacity:0}
 .home-eq-base{fill:none;stroke:var(--border-strong);stroke-width:1;stroke-dasharray:3 5}
 .home-eq-dot,.home-eq-halo{position:absolute;left:calc(var(--x,100) * 1%);top:calc(var(--y,50) * 1%);border-radius:50%;background:currentColor;pointer-events:none}
-.home-eq-dot{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;box-shadow:0 0 0 2px var(--ring)}
-.home-eq-halo{width:18px;height:18px;margin:-9px 0 0 -9px;opacity:.2}
+.home-eq-dot{width:7px;height:7px;margin:-3.5px 0 0 -3.5px;box-shadow:0 0 0 2px var(--surface)}
+.home-eq-halo{width:14px;height:14px;margin:-7px 0 0 -7px;opacity:.2}
 .home-eq-base-label{display:none;position:absolute;right:0;top:calc(var(--y,50) * 1%);margin-top:4px;font-size:var(--t-xs);color:var(--text-3);white-space:nowrap;pointer-events:none}
 .home-eq-base-label.is-above{margin-top:0;transform:translateY(calc(-100% - 4px))}
 .home-eq-axis{display:none;position:relative;height:18px;margin-top:4px;font-size:var(--t-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
@@ -81,25 +86,23 @@
 .home-eq-tick.is-start{transform:none}
 .home-eq-tick.is-end{transform:translateX(-100%)}
 
-.home-figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:var(--s3) 0 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
-.home-fig{min-width:0;padding:12px 0}
-.home-fig+.home-fig{padding-left:12px;border-left:1px solid var(--border)}
-.home-fig dt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.home-fig-v{margin:2px 0 0;font:650 var(--t-card)/1.3 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.home-fig-v .delta{font-size:inherit}
-
 /* --- positions: cards on a phone, one table from 768px ------------------------------------- */
-.home-pos-cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.home-pos-card{display:block;padding:14px var(--s4);border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1);color:var(--text)!important;text-decoration:none;transition:background var(--d-press) var(--e-out)}
+.home-pos-cards{list-style:none;margin:-14px -18px 0;padding:0}
+.home-pos-cards>li+li{border-top:1px solid var(--border)}
+.home-pos-card{display:block;padding:14px 18px;color:var(--text)!important;text-decoration:none;transition:background var(--d-press) var(--e-out)}
 .home-pos-card:hover{background:var(--fill)}
 .home-pos-card:active{background:var(--fill-2)}
 .home-pos-head{display:flex;align-items:center;gap:var(--s3)}
 .home-pos-name{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
-.home-pos-sub{font-size:var(--t-xs);font-weight:400;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.home-pos-sub{font-size:var(--t-xs);font-weight:400;color:var(--text-3)}
 .home-pos-right{flex:none;display:flex;flex-direction:column;align-items:flex-end;line-height:1.3}
 .home-pos-right .delta{font-size:var(--t-sm)}
 .home-pos-table{display:none}
-.home-pos td{height:64px;padding-top:0;padding-bottom:0;white-space:nowrap}
+.home-pos td{height:64px;padding:0 var(--s2);white-space:nowrap}
+.home-pos th{padding-inline:var(--s2)}
+.home-pos th:first-child,.home-pos td:first-child{padding-left:var(--s4)}
+.home-pos th:last-child,.home-pos td:last-child{padding-right:var(--s4)}
+.home-pos .home-pos-sub{white-space:normal;max-width:190px}
 .home-pos-sym{display:inline-flex;align-items:center;gap:var(--s3);min-height:var(--tap);color:var(--text)!important;text-decoration:none}
 .home-pos-sym:hover b{text-decoration:underline}
 .home-st{display:flex;align-items:center;gap:var(--s2);font-size:var(--t-xs);font-weight:600}
@@ -138,6 +141,7 @@
 .home-act-h{flex-wrap:wrap;row-gap:var(--s2)}
 .home-act-tools{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .home-filters{display:flex;gap:6px}
+.home-filters .chip{min-width:var(--tap);justify-content:center}
 .home-act{list-style:none;margin:0;padding:0}
 .home-act>li+li{border-top:1px solid var(--border)}
 .home-act-row{display:flex;align-items:center;gap:var(--s2) var(--s3);padding:var(--s2) 0;min-height:56px;flex-wrap:wrap}
@@ -203,10 +207,6 @@ a.home-act-main:hover .home-act-title{text-decoration:underline}
 
 /* --- phone only ---------------------------------------------------------------------------- */
 @media (max-width:767.98px){
-  .home-account{--ring:var(--bg)}
-  .home-acct-link{display:none}
-  .home-agents{padding:14px var(--s4)}
-  .home-agents>.card-h{margin-bottom:var(--s1)}
 }
 
 /* --- from 480px ---------------------------------------------------------------------------- */
@@ -229,22 +229,9 @@ a.home-act-main:hover .home-act-title{text-decoration:underline}
   .home-needs-act{flex:none}
   .home-needs-act>.btn{flex:none;white-space:nowrap}
 
-  .home-account{padding:var(--s6) var(--s6) var(--s2)}
-  .home-acct-label{font-size:var(--t-sm)}
-  .home-hero{font-size:var(--t-hero)}
-  .home-change{margin-top:12px;font-size:var(--t-card)}
-  .home-change .delta{font-size:var(--t-card)}
-  .home-eq{margin-top:14px}
-  .home-eq-plot{height:132px}
-  .home-eq-base-label,.home-eq-axis{display:block}
-  .home-figs{margin-top:var(--s4);border-bottom:0}
-  .home-fig{padding:var(--s4) 0}
-  .home-fig+.home-fig{padding-left:var(--s6)}
-  .home-fig-v{font-size:var(--t-lg)}
-
   .home-pos-cards{display:none}
   .home-pos-table{display:block}
-  #positions{padding-bottom:6px}
+  #positions{padding-bottom:4px}
 
   .home-act-row{flex-wrap:nowrap;min-height:68px}
   .home-act-chip{width:104px}
@@ -253,10 +240,20 @@ a.home-act-main:hover .home-act-title{text-decoration:underline}
   .home-ap-short{display:none}
 }
 
-/* --- desktop: needs you across the top, two columns under it -------------------------------- */
-@media (min-width:1024px){
+/* the left column is narrow here (the rail takes 72 or 244px): a shorter track and a narrower name column keep the lots pill in view */
+@media (min-width:1360px) and (max-width:1599.98px){
+  .home-pos .home-trk{width:48px}
+  .home-pos .home-pos-sub{max-width:110px}
+  .home-pos td{padding-inline:6px}
+  .home-pos .home-st,.home-pos .home-st-cell{gap:4px}
+  .home-pos .home-lots{margin-inline-start:0;padding:0 6px}
+  .home-pos td:first-child{padding-left:var(--s3)}
+}
+
+/* --- wide: needs you and the KPI row across the top, two columns under it (from 1360px: the rail leaves the left column room for the positions table) --- */
+@media (min-width:1360px){
   .home-cols{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,31%,400px);column-gap:var(--s6);row-gap:0;align-items:start}
-  .home-needs{grid-column:1/-1;margin-bottom:var(--s6)}
+  .home-needs,#account{grid-column:1/-1;margin-bottom:var(--s6)}
   .home-main,.home-side{display:flex;flex-direction:column;gap:var(--s6);min-width:0}
   #account,#needs,#agents,#positions,#activity,#watch{order:0}
 }
@@ -268,3 +265,7 @@ a.home-act-main:hover .home-act-title{text-decoration:underline}
   .home-ap-bar i{transition:none}
   .home-pos-card,.home-watch-row{transition:none}
 }
+
+/* v7 ruled heads: lists start flush under the head rule */
+.home-cols .home-pos-table{margin-top:-14px}
+.home-watch>li:first-child{border-top:0}

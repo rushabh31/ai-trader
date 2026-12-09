@@ -5,10 +5,15 @@
  *
  *   UI.PLACES                       [{id, label, href, icon}]: home, trade, agents, portfolio, settings
  *   UI.mountShell({page, title?})   -> shell. Idempotent: a second call returns the same shell.
- *                                   Builds the skip link, the top bar (logo and wordmark, navigation,
- *                                   the one search and command box, theme button, user menu, one
- *                                   page action slot), the full-width MODE BAR under it, and the
- *                                   phone tab bar (under 768 px); marks `page` with aria-current and
+ *                                   Builds (docs/design/v7.md 1.5) the skip link; the left rail
+ *                                   aside.app-rail (768 px and up: wordmark .app-brand, nav.app-nav
+ *                                   "Screens" with .app-nav-group labels Desk / Automation / Account and
+ *                                   .app-nav-link items, Admin for admins, the account .app-acct at the
+ *                                   foot); the top bar header.app-top (.app-mbrand on a phone, the crumb
+ *                                   .app-top-title > .app-crumb-page, the search pill .app-cmd, one page
+ *                                   action slot, theme button, the user menu .app-user on a phone); the
+ *                                   MODE BAR strip under it; and the phone tab bar .app-tabs (under
+ *                                   768 px); marks `page` with aria-current and
  *                                   loads the signed-in user (redirects to /login if none). Pages
  *                                   with <body data-page="..."> are mounted on DOMContentLoaded.
  *                                   `page` also accepts the old ids 'chart' and 'orders'.
@@ -142,6 +147,8 @@ const UI = (() => {
     { id: 'settings', label: 'Settings', href: '/settings', icon: 'settings' },
   ]);
   const PAGE_ALIAS = { chart: 'trade', orders: 'portfolio' };
+  // The rail's groups (docs/design/v7.md 1.5); Admin joins Account for admins once the user is known.
+  const NAV_GROUPS = Object.freeze([['Desk', ['home', 'trade', 'portfolio']], ['Automation', ['agents']], ['Account', ['settings']]]);
   const icon = (id, cls = '') => `<svg class="icon${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICON[id] || ICON[ICON_ALIAS[id]] || ICON.info}"/></svg>`;
   /** The filled triangle that goes with every gain, loss, buy and sell. */
   const arrow = (dir, cls = 'arrow') => {
@@ -273,7 +280,7 @@ const UI = (() => {
       + `<button type="button" class="sheet-close" aria-label="Close">${icon('x')}</button></div><div class="sheet-body"></div><div class="sheet-foot"></div>`;
     const bodyEl = box.querySelector('.sheet-body');
     if (body instanceof Node) bodyEl.appendChild(body); else bodyEl.innerHTML = body;
-    const foot = box.querySelector('.sheet-foot');
+    const foot = box.querySelector(':scope > .sheet-foot');
     for (const a of actions) {
       const b = el('button', `btn ${SHEET_KIND[a.kind] || ''}`.trim());
       b.type = 'button';
@@ -565,8 +572,7 @@ const UI = (() => {
   }
 
   /* ── shell ── */
-  const LOGO = '<svg class="app-logo" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect class="app-logo-bg" width="28" height="28" rx="8"/>'
-    + '<path class="app-logo-line" d="M7 18.5l5-5 3.2 3.2L21 10"/><circle class="app-logo-dot" cx="21" cy="10" r="2"/></svg>';
+  const LOGO = '<svg class="app-logo" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><defs><linearGradient id="al-shell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2772"/><stop offset="1" stop-color="#17132f"/></linearGradient></defs><rect x="1" y="1" width="126" height="126" rx="30" fill="url(#al-shell)" stroke="#9b87f5" stroke-opacity=".4"/><g class="al-c"><path d="M34 62v46" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/><rect x="25" y="72" width="18" height="26" rx="5" fill="#7cc4ff"/></g><g class="al-c al-c2"><path d="M64 44v52" stroke="#5fd4d6" stroke-width="3" stroke-linecap="round"/><rect x="55" y="54" width="18" height="30" rx="5" fill="#5fd4d6"/></g><g class="al-c al-c3"><path d="M94 24v54" stroke="#9b87f5" stroke-width="3" stroke-linecap="round"/><rect x="85" y="34" width="18" height="32" rx="5" fill="#9b87f5"/></g><path class="al-ln" pathLength="100" d="M22 96 46 76l18 6 36-52" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle class="al-ring" cx="100" cy="30" r="7" fill="none" stroke="#62d2a4" stroke-width="2"/><circle class="al-dot" cx="100" cy="30" r="7" fill="#62d2a4" stroke="#fff" stroke-width="2.5"/></svg>';
   let shell = null;
   function mountShell({ page = document.body.dataset.page || '', title } = {}) {
     if (shell) return shell;
@@ -583,9 +589,18 @@ const UI = (() => {
     const top = el('header', 'app-top');
     const current = PLACES.find((p) => p.id === page);
     const here = (p) => (p.id === page ? ' aria-current="page"' : '');
-    top.innerHTML = `<a class="app-wordmark" href="/" aria-label="${esc(Brand.homeLabel)}">${LOGO}<span class="app-wordmark-text">${esc(Brand.name)}</span></a>`
-      + `<p class="app-top-title"></p>`
-      + `<nav class="app-nav" aria-label="Main">${PLACES.map((p) => `<a class="app-nav-link" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('')}</nav>`
+    const wordmark = (cls) => `<a class="app-wordmark ${cls}" href="/" aria-label="${esc(Brand.homeLabel)}">${LOGO}<span class="app-wordmark-text">Ennead<span class="app-wordmark-ai">AI</span></span></a>`;
+    const navLink = (p) => `<a class="app-nav-link" href="${p.href}" title="${esc(p.label)}"${here(p)}>${icon(p.icon)}<span class="app-nav-label">${esc(p.label)}</span></a>`;
+    const byId = (id) => PLACES.find((p) => p.id === id);
+    // The rail (768 px and up): brand, the real pages in groups (docs/design/v7.md 1.5), the account at the foot.
+    const rail = el('aside', 'app-rail');
+    rail.setAttribute('aria-label', 'Navigation');
+    rail.innerHTML = wordmark('app-brand')
+      + `<nav class="app-nav" aria-label="Screens">`
+      + NAV_GROUPS.map(([g, ids]) => `<p class="app-nav-group" data-group="${esc(g.toLowerCase())}">${esc(g)}</p>${ids.map((id) => navLink(byId(id))).join('')}`).join('')
+      + `</nav><div class="app-acct"></div>`;
+    top.innerHTML = wordmark('app-mbrand')
+      + `<p class="app-top-title app-crumb"><span class="app-crumb-root">${esc(Brand.name || 'Ennead AI')}</span><span aria-hidden="true">/</span><b class="app-crumb-page"></b></p>`
       + `<span class="app-top-space"></span>`
       + `<form class="app-cmd" role="search" autocomplete="off">${icon('search')}<label class="sr-only" for="app-cmd-input">Search symbols and commands</label>`
       + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Search a symbol or page" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
@@ -601,11 +616,12 @@ const UI = (() => {
     tabs.setAttribute('aria-label', 'Main');
     tabs.innerHTML = PLACES.map((p) => `<a class="app-tab" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('');
     body.insertBefore(top, body.firstChild);
-    body.insertBefore(skip, top);
+    body.insertBefore(rail, top);
+    body.insertBefore(skip, rail);
     top.after(bar);
     body.appendChild(tabs);
 
-    const titleEl = top.querySelector('.app-top-title');
+    const titleEl = top.querySelector('.app-crumb-page');
     const actionEl = top.querySelector('.app-top-action');
     const setTitle = (t) => { titleEl.textContent = t || ''; Brand.setTitle(t); };
     setTitle(title || (current ? current.label : ''));
@@ -756,7 +772,18 @@ const UI = (() => {
       ready: API.currentUser(),
     };
     paintMode();
-    shell.ready.then((u) => { shell.user = u; if (u) userMenu(top.querySelector('.app-user'), u); }).catch(() => { /* currentUser already redirected, or the page shows its own error */ });
+    shell.ready.then((u) => {
+      shell.user = u;
+      if (!u) return;
+      const userRoot = top.querySelector('.app-user');
+      userMenu(userRoot, u);
+      // The account menu sits at the foot of the rail from 768 px and in the top bar on a phone (no rail there).
+      const phone = matchMedia('(max-width:767.98px)');
+      const place = () => { (phone.matches ? top : rail.querySelector('.app-acct')).appendChild(userRoot); };
+      place();
+      phone.addEventListener('change', place);
+      if (u.role === 'admin') rail.querySelector('.app-nav').insertAdjacentHTML('beforeend', navLink({ id: 'admin', label: 'Admin', href: '/admin', icon: 'shield' }));
+    }).catch(() => { /* currentUser already redirected, or the page shows its own error */ });
     config().then((c) => { cfg = c; demo = !!c.demo_mode; live = isLive(c); known = true; paintMode(); }).catch(() => { /* the bar keeps saying it is checking */ });
 
     themeButton(top.querySelector('.app-theme'));
@@ -817,7 +844,7 @@ const UI = (() => {
     const item = (href, ico, label) => `<a role="menuitem" class="app-menu-item" href="${href}"${here === href ? ' aria-current="page"' : ''}>${icon(ico)}<span>${label}</span></a>`;
     const initial = esc((user.username || '?').slice(0, 1).toUpperCase());
     root.innerHTML = `<button type="button" class="app-user-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu for ${esc(user.username)}">`
-      + `<span class="app-avatar" aria-hidden="true">${initial}</span><span class="app-user-name">${esc(user.username)}</span></button>`
+      + `<span class="app-avatar" aria-hidden="true">${initial}</span><span class="app-user-name">${esc(user.username)}<small>${esc(ROLE[user.role] || user.role)}</small></span></button>`
       + `<div class="app-menu" role="menu" aria-label="Account" hidden>`
       + `<div class="app-menu-head"><b>${esc(user.username)}</b><span class="pill">${esc(ROLE[user.role] || user.role)}${user.is_owner ? ' · owner' : ''}</span></div>`
       + item('/settings', 'settings', 'Settings')

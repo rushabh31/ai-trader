@@ -1,5 +1,5 @@
-/* Trade page (v3.1 "Clear Signal"): the chart, its lanes and marker card, and the page around it.
-   Loaded after tokens.css, app.css and ticket.css. Mobile-first: min-width queries only (768 / 1024 / 1280).
+/* Trade page (v7 Ennead look; layout from v3.1 "Clear Signal"): the chart, its lanes and marker card, and the page around it.
+   Loaded after tokens.css, app.css and ticket.css. Mobile-first: min-width queries only (768 / 1280).
    The overlay rules (.cs-*, .ln-*) are also what scripts/test-chart-signals.mjs renders.
    The order ticket's own styles live in ticket.css; this file only places its card. */
 
@@ -37,8 +37,8 @@
 /* Lane buttons: one 22 px pill language. Solid = order placed, outline = signal only, crossed = failed.
    The visible pill is ::after (its width is --bw, set by script) so the button itself can be a 44 px
    target on touch while the pill stays 22 px; on a fine pointer ::before widens the hit area instead. */
-.ln-btn{--c:var(--up);--i:var(--up-ink);--pbg:var(--surface);--pst:solid;position:absolute;isolation:isolate;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:3px;height:22px;margin:0;padding:0 6px;
-  border:0;background:transparent;color:var(--c);font:700 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;
+.ln-btn{--c:var(--buy);--t:var(--up);--i:var(--buy-ink);--pbg:color-mix(in srgb,var(--c) 14%,var(--pop-bg));--pst:solid;position:absolute;isolation:isolate;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:3px;height:22px;margin:0;padding:0 6px;
+  border:0;background:transparent;color:var(--t);font:700 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;
   pointer-events:auto;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .ln-btn::after{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:var(--bw,100%);height:22px;margin-top:-11px;translate:-50% 0;box-sizing:border-box;
   border:1.5px var(--pst) var(--c);border-radius:var(--r-pill);background:var(--pbg);
@@ -46,12 +46,12 @@
 .ln-btn::before{content:"";position:absolute;inset:-11px -6px}
 .ln-in-signals::before{inset:-14px -6px -8px}
 .ln-in-orders::before{inset:-8px -6px -14px}
-.ln-sell{--c:var(--down);--i:var(--down-ink)}
+.ln-sell{--c:var(--sell);--t:var(--down);--i:var(--sell-ink)}
 .ln-placed{--pbg:var(--c);color:var(--i)}
-.ln-placed.ln-working{--pbg:color-mix(in srgb,var(--c) 55%,var(--surface));color:var(--text)}
-.ln-placed.ln-canceled{--pbg:var(--surface);--pst:dashed;color:var(--c)}
-.ln-failed{--c:var(--down);--pbg:var(--down-soft);color:var(--down);padding:0 6px 0 4px}
-.ln-sim{--c:var(--text-3);--pbg:var(--surface);--pst:dotted;color:var(--text-2)}
+.ln-placed.ln-working{--pbg:color-mix(in srgb,var(--c) 55%,var(--pop-bg));color:var(--text)}
+.ln-placed.ln-canceled{--pbg:var(--pop-bg);--pst:dashed;color:var(--t)}
+.ln-failed{--c:var(--sell);--pbg:color-mix(in srgb,var(--sell) 14%,var(--pop-bg));color:var(--down);padding:0 6px 0 4px}
+.ln-sim{--c:var(--text-3);--pbg:var(--pop-bg);--pst:dotted;color:var(--text-2)}
 .ln-tri{width:10px;height:10px;flex:none;fill:currentColor}
 .ln-fail{width:12px;height:12px;flex:none;overflow:visible}
 .ln-fail-tri{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round}
@@ -63,7 +63,7 @@
 .ln-btn:focus{outline:none}
 .ln-btn:focus-visible{outline:var(--focus-ring);outline-offset:3px;border-radius:var(--r-pill)}
 .ln-btn.is-hot::after{box-shadow:var(--sh-ctl)}
-.ln-btn.is-selected::after{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--text)}
+.ln-btn.is-selected::after{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent-h)}
 .cs-hovering .ln-btn:not(.is-hot){opacity:.55}
 @media (hover:hover) and (pointer:fine){.ln-btn.is-hot::after{scale:1.08}}
 @media (pointer:coarse){
@@ -73,39 +73,39 @@
 
 /* On the price: real fills, closed trades (rings, line, result), the open position's levels. */
 .cs-fill{stroke:var(--surface);stroke-width:1;stroke-linejoin:round}
-.cs-fill.cs-buy{fill:var(--up)}.cs-fill.cs-sell{fill:var(--down)}
+.cs-fill.cs-buy{fill:var(--buy)}.cs-fill.cs-sell{fill:var(--sell)}
 .cs-fill.is-hot{stroke:var(--text);stroke-width:1.5}
 .cs-conn{stroke-width:1.5;stroke-linecap:round;stroke-dasharray:2 4}
 .cs-ring{fill:var(--surface);stroke-width:1.75}
-.cs-win .cs-conn,.cs-win .cs-ring{stroke:var(--up)}
-.cs-loss .cs-conn,.cs-loss .cs-ring{stroke:var(--down)}
+.cs-win .cs-conn,.cs-win .cs-ring{stroke:var(--buy)}
+.cs-loss .cs-conn,.cs-loss .cs-ring{stroke:var(--sell)}
 .cs-trade.cs-open .cs-conn{stroke-dasharray:5 4}
 .cs-trade.is-hot .cs-conn{stroke-width:2.5}
 /* Older closed trades and every open lot's line show only while their marker is hovered, focused or open. */
 .cs-trade.cs-quiet:not(.is-hot){opacity:0}
-.cs-zone-win{fill:color-mix(in srgb,var(--up) 8%,transparent)}.cs-zone-risk{fill:color-mix(in srgb,var(--down) 8%,transparent)}
+.cs-zone-win{fill:var(--zone-win)}.cs-zone-risk{fill:var(--zone-risk)}
 .cs-level{stroke-width:1}
-.cs-level.target{stroke:var(--up);stroke-dasharray:6 4}
-.cs-level.stop{stroke:var(--down);stroke-dasharray:6 4}
+.cs-level.target{stroke:var(--buy);stroke-dasharray:4 3}
+.cs-level.stop{stroke:var(--sell);stroke-width:1.5}
 .cs-level.entry{stroke:var(--text-3)}
 .cs-ghost{stroke-width:1.5;stroke-dasharray:1 4;stroke-linecap:round}
-.cs-ghost.target{stroke:var(--up)}.cs-ghost.stop{stroke:var(--down)}
+.cs-ghost.target{stroke:var(--buy)}.cs-ghost.stop{stroke:var(--sell)}
 /* The result at the exit: an arrow and a sign, never colour alone. Script sets left and top. */
-.cs-pnl{position:absolute;padding:3px 10px;border-radius:var(--r-pill);background:var(--up-soft);border:0;color:var(--up);
-  font:650 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity var(--d-press)}
-.cs-pnl.cs-loss{background:var(--down-soft);color:var(--down)}
-.cs-pnl.cs-open{background:var(--fill-2);border:1px dashed currentColor}
+.cs-pnl{--c:var(--buy);--i:var(--buy-ink);position:absolute;padding:3px 10px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--c) 14%,var(--pop-bg));border:1px solid color-mix(in srgb,var(--c) 55%,transparent);color:var(--up);
+  font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity var(--d-press)}
+.cs-pnl.cs-loss{--c:var(--sell);--i:var(--sell-ink);color:var(--down)}
+.cs-pnl.cs-open{background:var(--c);border-color:transparent;color:var(--i);box-shadow:0 6px 18px -6px var(--c)}
 .cs-pnl.cs-quiet:not(.is-hot){opacity:0;visibility:hidden}
-.cs-pnl.is-hot{box-shadow:var(--sh-ctl)}
+.cs-pnl.is-hot:not(.cs-open){box-shadow:var(--sh-ctl)}
 
 /* Axis tags: last price (dark), target, entry, stop; pills that step apart so they never overlap. */
-.cs-tag{--tg:var(--fill-2);position:absolute;left:4px;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 6px);height:20px;padding:0 7px;box-sizing:border-box;border-radius:var(--r-pill);
-  background:linear-gradient(var(--tg),var(--tg)),var(--surface);color:var(--text);font:650 12px/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
-.cs-tag-last{--tg:var(--text);color:var(--bg)}
-.cs-tag-target{--tg:var(--up-soft);color:var(--up)}
-.cs-tag-stop{--tg:var(--down-soft);color:var(--down)}
-.cs-tag-entry{--tg:var(--fill-2);color:var(--text)}
-.cs-tag-ghost{--tg:var(--surface);box-shadow:inset 0 0 0 1px currentColor}
+.cs-tag{--tg:var(--fill-2);position:absolute;left:4px;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 6px);height:20px;padding:0 7px;box-sizing:border-box;border-radius:6px;
+  background:linear-gradient(var(--tg),var(--tg)),var(--pop-bg);color:var(--text);font:600 12px/1 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.cs-tag-last{--tg:var(--strong);color:var(--surface)}
+.cs-tag-target{--tg:var(--up-soft);color:var(--up);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--buy) 30%,transparent)}
+.cs-tag-stop{--tg:var(--down-soft);color:var(--down);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sell) 30%,transparent)}
+.cs-tag-entry{--tg:var(--blue-bg);color:var(--blue-t);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 30%,transparent)}
+.cs-tag-ghost{--tg:var(--pop-bg);box-shadow:inset 0 0 0 1px currentColor}
 .cs-tag-ic{width:11px;height:11px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6}
 .cs-axisband{position:absolute;left:0;right:0;background:var(--surface)}
 .cs-lanelabel{position:absolute;left:8px;height:16px;display:flex;align-items:center;font-size:12px;font-weight:500;color:var(--text-3)}
@@ -118,8 +118,7 @@
 
 /* ── the marker card: hangs under the lanes, over the volume, never over the candles ─── */
 .mc{position:absolute;left:var(--mc-left,0);top:var(--mc-top,0);z-index:30;width:min(380px,100%);box-sizing:border-box;padding:14px 16px 16px;
-  background:var(--pop-bg);border:1px solid var(--card-border);border-radius:var(--r-pop);box-shadow:var(--sh-2);color:var(--text);
-  backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px);animation:pop-in var(--d-reveal) var(--e-out)}
+  background:var(--pop-bg);border:1px solid var(--border-strong);border-radius:var(--r-pop);box-shadow:var(--sh-2);color:var(--text);animation:pop-in var(--d-reveal) var(--e-out)}
 .mc[hidden]{display:none}
 .mc.is-away{visibility:hidden}
 /* No caret: a translucent one would show through the card (v3.1 mock has none). */
@@ -127,7 +126,7 @@
 .mc-h{display:flex;align-items:flex-start;gap:var(--s2)}
 .mc-h-main{flex:1;min-width:0}
 .mc-h-sheet{align-items:center;justify-content:space-between}
-.mc-title{margin:0;font:650 var(--t-card)/1.3 var(--font);letter-spacing:-.01em;color:var(--text)}
+.mc-title{margin:0;font:600 var(--t-card)/1.3 var(--font);letter-spacing:-.01em;color:var(--strong)}
 .mc-title:focus{outline:none}
 .mc-title:focus-visible{outline:var(--focus-ring);outline-offset:2px;border-radius:4px}
 .mc-sub{margin:2px 0 0;font-size:var(--t-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
@@ -153,7 +152,7 @@
 .mc-picks-h{margin:0 0 var(--s1);font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
 .mc-pick{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:var(--tap);padding:6px var(--s2);border:0;border-top:1px solid var(--border);border-radius:0;background:transparent;
   color:var(--text);font:400 var(--t-sm) var(--font);text-align:start;cursor:pointer}
-.mc-pick:hover{background:var(--fill-2)}
+.mc-pick:hover{background:var(--fill)}
 .mc-pick:focus-visible{outline-offset:-2px}
 .mc-pick-main{flex:1;min-width:0;font-variant-numeric:tabular-nums}
 .mc-pick-sub{flex:none;font-size:var(--t-xs);color:var(--text-3)}
@@ -166,11 +165,9 @@
 /* confidence bar (marker card and sheet) */
 .sd-conf{margin:0;font-size:var(--t-xs);color:var(--text-3)}
 .sd-bar{position:relative;height:6px;margin-top:6px;border-radius:3px;background:var(--fill-2)}
-.sd-bar i{position:absolute;inset-inline-start:0;top:0;bottom:0;border-radius:3px;background:var(--text-2)}
+.sd-bar i{position:absolute;inset-inline-start:0;top:0;bottom:0;border-radius:3px;background:var(--accent)}
 .sd-bar u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-inline-start:-1px;background:var(--text)}
 @media (prefers-reduced-motion:reduce){.mc{animation:none}}
-@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.mc{background:var(--raised)}}
-@media (prefers-reduced-transparency:reduce){.mc{background:var(--raised);backdrop-filter:none;-webkit-backdrop-filter:none}}
 
 /* ── page layout ─────────────────────────────────────────────────────────────────────── */
 /* Phone: one column in reading order (price, chart, position, signal, ticket by sheet, activity, news). */
@@ -186,20 +183,20 @@
 .tp-loading .skeleton:nth-child(2){width:60%}
 
 /* ── header: tile, symbol (the one switcher), the price as the hero, freshness ───────── */
-.tp-head{position:relative;display:flex;align-items:center;gap:var(--s2) var(--s3);min-width:0}
+.tp-head{position:relative;display:flex;align-items:center;gap:var(--s2) var(--s3);min-width:0;container-type:inline-size}
 .tp-tile{width:36px;height:36px;border-radius:12px;font-size:11px}
 .tp-tile:empty{display:none}
 .tp-title{margin:0;min-width:0;font-size:inherit;font-weight:inherit}
-.tp-symbtn{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 var(--s2);border:1px solid transparent;border-radius:12px;
+.tp-symbtn{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 var(--s2);border:1px solid transparent;border-radius:var(--r-ctl);
   background:transparent;color:var(--text);font:inherit;cursor:pointer}
 .tp-symbtn:hover,.tp-symbtn[aria-expanded=true]{background:var(--fill)}
-.tp-sym{font:650 22px/1.1 var(--font);letter-spacing:-.02em}
+.tp-sym{font:600 22px/1.2 var(--font-display);letter-spacing:-.022em;color:var(--strong)}
 .tp-chev{color:var(--text-3);transition:transform var(--d-reveal) var(--e-out)}
 .tp-symbtn[aria-expanded=true] .tp-chev{transform:rotate(180deg)}
 .tp-symhint{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .tp-quote{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;margin-inline-start:auto;text-align:end}
 .tp-price{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:2px var(--s2);margin:0}
-.tp-last.hero{font-size:22px;font-weight:650;letter-spacing:-.02em;padding:0 4px;margin:0 -4px;border-radius:8px}
+.tp-last.hero{font-family:var(--font-display);font-size:22px;font-weight:600;letter-spacing:-.02em;padding:0 4px;margin:0 -4px;border-radius:8px}
 .tp-last:empty{display:none}
 .tp-chg .delta{font-size:var(--t-sm)}
 .tp-chg .arrow{width:9px;height:9px}
@@ -212,23 +209,23 @@
 .tp-watchbtn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .tp-watchbtn[aria-pressed=true] .icon{fill:currentColor;color:var(--text)}
 
-.tp-switch{position:absolute;top:calc(var(--tap) + 6px);inset-inline-start:0;z-index:15;width:400px;max-width:100%;padding:var(--s3);border:1px solid var(--card-border);border-radius:var(--r-card);
-  background:var(--surface);box-shadow:var(--sh-2)}
+.tp-switch{position:absolute;top:calc(var(--tap) + 6px);inset-inline-start:0;z-index:15;width:400px;max-width:100%;padding:var(--s3);border:1px solid var(--border-strong);border-radius:var(--r-pop);
+  background:var(--pop-bg);box-shadow:var(--sh-2)}
 .tp-switch[hidden]{display:none}
-.tp-find{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);padding:0 var(--s3);border:1px solid var(--border-control);border-radius:var(--r-ctl);background:var(--surface);color:var(--text-3)}
+.tp-find{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);padding:0 var(--s3);border:1px solid var(--border-control);border-radius:var(--r-ctl);background:var(--well);color:var(--text-3)}
 .tp-find:focus-within{border-color:var(--accent);outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .tp-find-input{flex:1;min-width:0;min-height:calc(var(--tap) - 2px);padding:0;border:0;outline:0;background:transparent;color:var(--text);font:400 16px var(--font);text-transform:uppercase}
 .tp-find-input::placeholder{color:var(--text-3);text-transform:none}
 .tp-find-hint{margin:var(--s2) 10px 0;font-size:var(--t-xs);color:var(--text-2)}
 .tp-find-hint:empty{display:none}
-.tp-switch-label{margin:0;padding:var(--s3) 10px var(--s1);font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
+.tp-switch-label{margin:0;padding:var(--s3) 10px var(--s1);font-size:var(--t-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
 .tp-switch-label[hidden]{display:none}
 .tp-watch{list-style:none;margin:0;padding:0;max-height:min(46dvh,352px);overflow-y:auto}
 .tp-watch li[hidden]{display:none}
-.tp-wrow{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);padding:0 10px;border:0;border-radius:12px;background:transparent;color:var(--text);font:400 var(--t-md) var(--font);text-align:start;cursor:pointer}
+.tp-wrow{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);padding:0 10px;border:0;border-radius:var(--r-ctl);background:transparent;color:var(--text);font:400 var(--t-md) var(--font);text-align:start;cursor:pointer}
 .tp-wrow:hover{background:var(--fill)}
 .tp-wrow:focus-visible{outline-offset:-2px}
-.tp-wrow[aria-current=true]{background:var(--fill-2)}
+.tp-wrow[aria-current=true]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
 .tp-wsym{flex:none;min-width:56px;font-weight:600}
 .tp-wnow{flex:1;min-width:0;font-size:var(--t-xs);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tp-wlast{flex:none;font-size:var(--t-sm)}
@@ -258,16 +255,16 @@
 .tp-line-vwap i{background:var(--agent-technical)}
 .tp-chartwrap{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
 .tp-chart{position:relative;flex:1 1 auto;height:clamp(340px,54dvh,420px);overflow:hidden;touch-action:pan-y}
-.tp-msg{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:var(--s6);text-align:center;color:var(--text-2);background:var(--surface);font-size:var(--t-sm)}
+.tp-msg{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:var(--s6);text-align:center;color:var(--text-2);background:var(--panel);font-size:var(--t-sm)}
 .tp-msg[hidden]{display:none}
 .tp-key{margin-top:var(--s2);padding:var(--s3) var(--s1) 0;border-top:1px solid var(--border);font-size:var(--t-xs);color:var(--text-3)}
 .tp-key-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:0}
 .tp-k{display:inline-flex;align-items:center;gap:6px}
 .tp-k[hidden]{display:none}
 .tp-k-ic{width:14px;height:14px;flex:none;overflow:visible}
-.tp-k-placed rect{fill:var(--up)}.tp-k-placed path{fill:var(--up-ink)}
-.tp-k-signal rect{fill:var(--surface);stroke:var(--up);stroke-width:1.4}.tp-k-signal path{fill:var(--up)}
-.tp-k-failed rect{fill:var(--down-soft);stroke:var(--down);stroke-width:1.4}.tp-k-failed path{fill:none;stroke:var(--down);stroke-width:1.2;stroke-linejoin:round}
+.tp-k-placed rect{fill:var(--buy)}.tp-k-placed path{fill:var(--buy-ink)}
+.tp-k-signal rect{fill:color-mix(in srgb,var(--buy) 14%,var(--pop-bg));stroke:var(--buy);stroke-width:1.4}.tp-k-signal path{fill:var(--up)}
+.tp-k-failed rect{fill:var(--down-soft);stroke:var(--sell);stroke-width:1.4}.tp-k-failed path{fill:none;stroke:var(--down);stroke-width:1.2;stroke-linejoin:round}
 .tp-k-failed .tp-k-x{stroke-width:1.4;stroke-linecap:round}
 .tp-k-trade circle{fill:var(--surface);stroke:var(--text-2);stroke-width:1.6}
 .tp-k-levels{width:18px}
@@ -279,7 +276,7 @@
 .tp-pos[hidden]{display:none}
 .tp-pos-main,.tp-pos-pl{min-width:0}
 .tp-pos-pl{text-align:end}
-.tp-pos-label{margin:0;font-size:var(--t-xs);color:var(--text-3)}
+.tp-pos-label{margin:0;font-size:var(--t-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
 .tp-pos-qty{display:inline-flex;align-items:center;min-height:var(--tap);font-weight:600;color:var(--accent);text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
 .tp-pos-held{display:block;font-size:var(--t-xs);color:var(--text-2)}
 .tp-pos-fig{margin:2px 0 0;font-weight:600}
@@ -287,9 +284,9 @@
 .tp-pos-track{grid-column:1 / -1;min-width:0}
 .tp-track{position:relative;height:6px;margin:6px 0;border-radius:3px;background:var(--fill-2)}
 .tp-track-fill{position:absolute;top:0;bottom:0;left:var(--p);width:var(--w);border-radius:3px}
-.tp-track-fill.up{background:var(--up)}.tp-track-fill.down{background:var(--down)}
+.tp-track-fill.up{background:var(--buy)}.tp-track-fill.down{background:var(--sell)}
 .tp-track-mark{position:absolute;top:-4px;left:var(--p);width:2px;height:14px;margin-left:-1px;border-radius:1px;background:var(--text-3)}
-.tp-track-stop{background:var(--down)}.tp-track-target{background:var(--up)}
+.tp-track-stop{background:var(--sell)}.tp-track-target{background:var(--buy)}
 .tp-track-now{position:absolute;top:50%;left:var(--p);width:12px;height:12px;margin:-6px 0 0 -6px;box-sizing:border-box;border-radius:50%;background:var(--text);border:2px solid var(--surface)}
 .tp-track-scale{display:flex;justify-content:space-between;gap:var(--s3);font-size:var(--t-xs);color:var(--text-3)}
 .tp-pos-act{grid-column:1 / -1;display:flex;justify-content:flex-end}
@@ -315,7 +312,7 @@
 .tp-signal:focus-visible{outline:var(--focus-ring);outline-offset:-2px}
 .tp-sig{display:flex;flex-direction:column}
 .tp-call{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:6px}
-.tp-call-word{font:650 var(--t-xl)/1.2 var(--font);letter-spacing:-.025em;color:var(--text)}
+.tp-call-word{font:600 var(--t-xl)/1.2 var(--font-display);letter-spacing:-.025em;color:var(--text)}
 .tp-call-word.up{color:var(--up)}.tp-call-word.down{color:var(--down)}
 .tp-call .pill:not([class*=pill-]){background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong);color:var(--text-2)}
 .tp-why{margin:0 0 14px;font-size:var(--t-sm);color:var(--text-2);overflow-wrap:anywhere}
@@ -323,7 +320,7 @@
 /* Sell to Buy: where the inputs lean. The knob's place is set by script. */
 .lean{position:relative;height:6px;margin:var(--s1) var(--s2) 0;border-radius:3px;background:var(--fill-2)}
 .lean-mid{position:absolute;inset-inline-start:50%;top:-4px;width:1px;height:14px;background:var(--text-3)}
-.lean-knob{position:absolute;inset-inline-start:50%;top:-5px;width:16px;height:16px;margin-inline-start:-8px;border-radius:50%;background:var(--text);border:3px solid var(--surface);box-sizing:border-box}
+.lean-knob{position:absolute;inset-inline-start:50%;top:-5px;width:16px;height:16px;margin-inline-start:-8px;border-radius:50%;background:var(--strong);border:3px solid var(--surface);box-sizing:border-box}
 .lean-scale{display:flex;justify-content:space-between;margin:var(--s2) 0 var(--s3);font-size:var(--t-xs);color:var(--text-3)}
 .tp-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--s4);margin:0 0 var(--s3)}
 .tp-facts>div{padding:var(--s2) 0;border-top:1px solid var(--border)}
@@ -349,7 +346,7 @@
 .tp-alist li:first-child .tp-arow{border-top:0}
 .tp-arow:hover{background:var(--fill)}
 .tp-arow:focus-visible{outline-offset:-2px}
-.tp-arow.is-flash{background:var(--fill-2)}
+.tp-arow.is-flash{background:var(--accent-soft)}
 .tp-atime{flex:none;min-width:44px;font-size:var(--t-xs);color:var(--text-3)}
 .tp-atext{flex:1;min-width:0;overflow-wrap:anywhere}
 .tp-asub{display:block;font-size:var(--t-xs);color:var(--text-3)}
@@ -374,17 +371,17 @@
 
 /* ── phone: Buy and Sell stay within reach, above the tab bar ─────────────────────────── */
 .tp-stick{position:fixed;left:0;right:0;bottom:0;z-index:25;display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);
-  padding:12px calc(var(--s4) + var(--safe-right)) calc(12px + var(--bar-h) + var(--safe-bottom)) calc(var(--s4) + var(--safe-left));background:var(--bg)}
+  padding:12px calc(var(--s4) + var(--safe-right)) calc(12px + var(--bar-h) + var(--safe-bottom)) calc(var(--s4) + var(--safe-left));background:var(--shell);border-top:1px solid var(--border)}
 .tp-stick[hidden]{display:none}
 .tp-stick .btn{min-height:48px}
 
 @media (min-width:768px){
   .trade-page.has-stick{padding-bottom:var(--s7)}
   .tp-stick{display:none}
-  .tp-head{flex-wrap:wrap;gap:var(--s2) var(--s4)}
+  .tp-head{gap:var(--s2) var(--s4)}
   .tp-tile{width:48px;height:48px;border-radius:14px;font-size:var(--t-sm)}
   .tp-symbtn{min-height:48px}
-  .tp-sym{font-size:30px}
+  .tp-sym{font-size:clamp(24px,2.1vw,30px)}
   .tp-quote{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s4);margin-inline-start:var(--s2);text-align:start}
   .tp-price{justify-content:flex-start;gap:var(--s1) var(--s3)}
   .tp-last.hero{font-size:36px;letter-spacing:-.03em}
@@ -393,6 +390,7 @@
   .tp-qmeta{justify-content:flex-start}
   .tp-ba{display:inline}
   .tp-ba:empty{display:none}
+  .tp-quote{flex:0 1 auto}
   .tp-watchbtn{width:auto;padding:0 var(--s3);margin-inline-start:auto;gap:var(--s2)}
   .tp-watchbtn>span{position:static;width:auto;height:auto;overflow:visible;clip:auto}
   .tp-switch{top:58px}
@@ -418,7 +416,8 @@
 @media (min-width:768px) and (hover:hover) and (pointer:fine){
   .mc-pick,.mc-more summary{min-height:36px}
 }
-@media (min-width:1024px){
+/* 1280, not 1024: with the v7 rail (72px from 768, 244px from 1181) a 1024 window leaves the chart too narrow beside the ticket. */
+@media (min-width:1280px){
   /* Two columns: the chart (with the position strip and the activity under it), and the ticket and
      the signal beside it. The chart card fills the window so the time axis is never below the fold. */
   .tp-grid{grid-template-columns:minmax(0,1fr) minmax(340px,392px);align-items:start;gap:var(--s6)}
@@ -431,4 +430,11 @@
 }
 @media (prefers-reduced-motion:reduce){
   .tp-chev,.tp-opts-chev{transition:none}
+}
+
+/* The header stays on one row: a narrow header drops bid/ask, then the watchlist label (the star stays). */
+@container (max-width:900px){.tp-ba{display:none}}
+@container (max-width:640px){
+  .tp-watchbtn{width:var(--tap);padding:0}
+  .tp-watchbtn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 }

@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Home · Ennead AI</title>
   <meta name="description" content="Ennead AI home: how you are doing and what the agents are doing.">
-  <meta name="theme-color" content="#F3F5FB" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#09090B" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400;500&display=swap" media="print">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400;500&display=swap"></noscript>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ticket.css?v=__ADT_VERSION__">
@@ -47,34 +47,36 @@
         </div>
       </section>
 
-      <div class="home-main">
-        <!-- Account: the one hero figure, today's change, how fresh it is, and today's equity curve. -->
-        <section class="card home-account home-flat" id="account" aria-labelledby="acct-h">
-          <div class="home-acct-top">
-            <h2 class="home-acct-label" id="acct-h">Account equity</h2>
-            <span class="pill" id="acct-pill" hidden></span>
-            <span class="grow"></span>
-            <a class="btn btn-ghost btn-sm home-h-link home-acct-link" href="/portfolio" id="acct-link">Open portfolio</a>
+      <!-- Account: four KPI tiles (equity with today's change, freshness and curve; buying power; open P&L; booked today). -->
+      <section class="card home-account home-flat" id="account" aria-labelledby="acct-h">
+        <div class="home-figs">
+          <div class="card stat home-fig home-fig-eq">
+            <div class="home-acct-top">
+              <h2 class="stat-label home-acct-label" id="acct-h">Account equity</h2>
+              <span class="pill" id="acct-pill" hidden></span>
+              <span class="grow"></span>
+              <a class="btn btn-ghost btn-sm home-h-link home-acct-link" href="/portfolio" id="acct-link">Open portfolio</a>
+            </div>
+            <p class="hero stat-value home-hero" id="acct-equity"><span class="skeleton home-sk-hero"></span></p>
+            <p class="home-change">
+              <span class="home-change-v" id="acct-day"><span class="skeleton home-sk-change"></span></span>
+              <span class="home-change-word" id="acct-day-label"></span>
+              <span class="fresh home-fresh" id="acct-fresh" hidden><span class="dot" id="acct-fresh-dot"></span><span id="acct-fresh-text"></span></span>
+            </p>
+            <figure class="home-eq" id="acct-chart" hidden>
+              <div class="home-eq-plot" id="acct-chart-plot"></div>
+              <div class="home-eq-axis" id="acct-chart-axis" aria-hidden="true"></div>
+              <figcaption class="sr-only" id="acct-chart-cap"></figcaption>
+            </figure>
           </div>
-          <p class="hero home-hero" id="acct-equity"><span class="skeleton home-sk-hero"></span></p>
-          <p class="home-change">
-            <span class="home-change-v" id="acct-day"><span class="skeleton home-sk-change"></span></span>
-            <span class="home-change-word" id="acct-day-label"></span>
-            <span class="fresh home-fresh" id="acct-fresh" hidden><span class="dot" id="acct-fresh-dot"></span><span id="acct-fresh-text"></span></span>
-          </p>
-          <figure class="home-eq" id="acct-chart" hidden>
-            <div class="home-eq-plot" id="acct-chart-plot"></div>
-            <div class="home-eq-axis" id="acct-chart-axis" aria-hidden="true"></div>
-            <figcaption class="sr-only" id="acct-chart-cap"></figcaption>
-          </figure>
-          <dl class="home-figs">
-            <div class="home-fig"><dt class="stat-label" id="acct-bp-label">Buying power</dt><dd class="home-fig-v" id="acct-bp">—</dd></div>
-            <div class="home-fig"><dt class="stat-label">Open P&amp;L</dt><dd class="home-fig-v" id="acct-open">—</dd></div>
-            <div class="home-fig"><dt class="stat-label">Booked today</dt><dd class="home-fig-v" id="acct-booked">—</dd></div>
-          </dl>
-          <p class="notice home-acct-note" id="acct-note" hidden></p>
-        </section>
+          <div class="card stat home-fig"><p class="stat-label" id="acct-bp-label">Buying power</p><p class="stat-value home-fig-v" id="acct-bp">—</p></div>
+          <div class="card stat home-fig"><p class="stat-label">Open P&amp;L</p><p class="stat-value home-fig-v" id="acct-open">—</p></div>
+          <div class="card stat home-fig"><p class="stat-label">Booked today</p><p class="stat-value home-fig-v" id="acct-booked">—</p></div>
+        </div>
+        <p class="notice home-acct-note" id="acct-note" hidden></p>
+      </section>
 
+      <div class="home-main">
         <!-- Open positions: entry to last, open P&L, and where the price sits between stop and target. -->
         <section class="card home-flat" id="positions" aria-labelledby="pos-h">
           <div class="card-h">

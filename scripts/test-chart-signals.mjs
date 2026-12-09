@@ -211,8 +211,7 @@ const CHROME = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/
 
 const PAGE = `<!DOCTYPE html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>chart signals fixture</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/css/ennead-tokens.css"><link rel="stylesheet" href="/static/css/tokens-v5.css">
-<link rel="stylesheet" href="/static/css/ennead-base.css"><link rel="stylesheet" href="/static/css/app.css"><link rel="stylesheet" href="/static/css/chart.css">
+<link rel="stylesheet" href="/static/css/tokens.css"><link rel="stylesheet" href="/static/css/app.css"><link rel="stylesheet" href="/static/css/chart.css">
 </head><body class="app"><main class="app-main"><div id="legend"></div><div id="chart" class="cp-chart"></div><p id="picked"></p></main>
 <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
 <script src="/static/js/theme.js"></script><script src="/static/js/chart-core.js"></script><script src="/static/js/chart-signals.js"></script>
@@ -227,7 +226,7 @@ function fixtureJs() {
   const core = ChartCore.create(document.getElementById('chart'), { timeframe: '5Min', indicators: { volume: true } });
   window.__picked = [];
   const overlay = ChartSignals.attach(core.chart, core.candles, core.pane, { chartTime: core.toChartTime, legendEl: document.getElementById('legend'),
-    onSelect: (s) => { window.__picked.push(s ? s.id : null); document.getElementById('picked').textContent = s ? s.id : ''; } });
+    onSelect: (s) => { const id = s ? s.rep.id : null; window.__picked.push(id); document.getElementById('picked').textContent = id || ''; } });
   core.onChange(() => overlay.relayout());
   core.setBars(bars, { key: 'NVDA|5Min' });
   overlay.setData({ ...fx, symbol: 'NVDA' });
@@ -297,15 +296,18 @@ async function main() {
       await frames();
       console.log(`\n# ${name} ${w}x${h}`);
 
-      // Tag count after merging: the crowded bar is one tag with a count.
+      // Tag count after merging: the crowded bar is one tag with a count. It sits mid-series, so widen the view first.
+      await ev('window.__t.core.chart.timeScale().setVisibleLogicalRange({ from: 120, to: 304 })');
+      await frames();
       const s0 = await ev('window.__t.overlay.stats()');
       const crowded = await ev('[...document.querySelectorAll(".cs-hit")].filter((b) => b.dataset.ids.split(",").length >= 3).length');
       check(s0.tags > 0, 'tags are drawn', JSON.stringify(s0));
       check(crowded >= 1, 'the crowded bar shows one tag with a count', `${crowded} merged tags with 3+ signals`);
 
-      // Every tag is a 44x44 button and no two tags overlap.
-      const geo = await ev(`(() => { const rs = [...document.querySelectorAll('.cs-hit')].map((b) => ({ hit: b.getBoundingClientRect().toJSON(), tag: b.querySelector('.cs-tag').getBoundingClientRect().toJSON(), id: b.dataset.key }));
-        let small = rs.filter((r) => r.hit.width < 44 || r.hit.height < 44).length; let over = 0;
+      // Every tag is a 44x44 target (touch: the button; mouse: the pill plus its 11px/6px ::before halo) and no two pills overlap.
+      const pill = `(b) => { const r = b.getBoundingClientRect(); const w = parseFloat(b.style.getPropertyValue('--bw')) || r.width; const cx = r.left + r.width / 2, cy = r.top + r.height / 2; return { left: cx - w / 2, right: cx + w / 2, top: cy - 11, bottom: cy + 11 }; }`;
+      const geo = await ev(`(() => { const pill = ${pill}; const coarse = matchMedia('(pointer:coarse)').matches; const rs = [...document.querySelectorAll('.cs-hit')].map((b) => ({ hit: b.getBoundingClientRect().toJSON(), tag: pill(b), id: b.dataset.key }));
+        let small = rs.filter((r) => coarse ? (r.hit.width < 44 || r.hit.height < 44) : r.hit.height + 22 < 44).length; let over = 0;
         for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { const a = rs[i].tag, b = rs[j].tag; if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) over++; }
         return { n: rs.length, small, over }; })()`);
       check(geo.small === 0, 'every tag button is at least 44x44', `${geo.small} of ${geo.n} smaller`);
@@ -322,7 +324,7 @@ async function main() {
       check(zoom[0].spacing > zoom[1].spacing && zoom[1].spacing > zoom[2].spacing, 'zooming out narrows the bars');
       check(zoom[2].hidden > 0 || zoom[2].merged >= zoom[0].merged, 'zoomed out, signal-only tags hide or merge');
       check(zoom[0].tags > 0 && zoom[2].tags > 0, 'tags at every zoom level');
-      const geo2 = await ev(`(() => { const rs = [...document.querySelectorAll('.cs-hit .cs-tag')].map((t) => t.getBoundingClientRect()); let over = 0;
+      const geo2 = await ev(`(() => { const pill = ${pill}; const rs = [...document.querySelectorAll('.cs-hit')].map(pill); let over = 0;
         for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) { const a = rs[i], b = rs[j]; if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) over++; } return over; })()`);
       check(geo2 === 0, 'no overlap when zoomed out', `${geo2} pairs`);
       await ev('window.__t.core.chart.timeScale().setVisibleLogicalRange({ from: 240, to: 304 })');
@@ -337,7 +339,7 @@ async function main() {
         } else {
           await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: target.x, y: target.y });
           await sleep(200);
-          check(await ev('!document.querySelector(".cs-pop").hidden'), 'hover opens the popover');
+          check(await ev('document.querySelector(".cs-hit.is-hot") !== null'), 'hovering a tag lights it');
           await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: target.x, y: target.y, button: 'left', clickCount: 1 });
           await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: target.y, button: 'left', clickCount: 1 });
         }
@@ -357,13 +359,13 @@ async function main() {
       await frames();
       check(await ev('window.__picked[window.__picked.length - 1] === document.activeElement.dataset.id'), 'Enter opens the focused tag');
 
-      // Filters: hiding an agent removes its tags; the legend remembers nothing in this test.
+      // Filters: hiding an agent removes its tags (the chart options sheet drives setFilter).
       const before = await ev('document.querySelectorAll(".cs-hit").length');
-      await ev('document.querySelector("#legend [data-agent=autopilot]").click()');
+      await ev('window.__t.overlay.setFilter({ agent: "autopilot", on: false })');
       await frames();
       const after = await ev('[...document.querySelectorAll(".cs-hit")].filter((b) => b.dataset.ids.split(",").every((id) => id.startsWith("ap-"))).length');
       check(after === 0 && before > 0, 'hiding the Autopilot chip hides its tags');
-      await ev('document.querySelector("#legend [data-agent=autopilot]").click()');
+      await ev('window.__t.overlay.setFilter({ agent: "autopilot", on: true })');
 
       const overflow = await ev('document.documentElement.scrollWidth - innerWidth');
       check(overflow <= 0, 'no horizontal overflow', `${overflow}px`);

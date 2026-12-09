@@ -102,7 +102,7 @@
   function card(u) {
     const p = parts(u, 'm');
     return `<li class="admin-user" data-id="${esc(u.id)}">
-      <div class="admin-who">${p.avatar}<div class="admin-who-main"><div class="admin-name"><b>${esc(u.username)}</b>${p.pills}</div>
+      <div class="admin-who">${p.avatar}<div class="admin-who-main"><div class="admin-name"><b class="admin-un" title="${esc(u.username)}">${esc(u.username)}</b><span class="admin-pills">${p.pills}</span></div>
         <p class="list-row-meta">Last sign-in ${esc(p.seen === 'Never' ? 'never' : p.seen)} · ${esc(p.sessions)} session${p.sessions === 1 ? '' : 's'}</p></div></div>
       <div>${p.role}</div>
       ${p.acts ? `<div class="admin-acts">${p.acts}</div>` : ''}
@@ -110,7 +110,7 @@
   }
   function tableRow(u) {
     const p = parts(u, 'd');
-    return `<tr data-id="${esc(u.id)}"><td><div class="admin-who">${p.avatar}<div class="admin-name"><b>${esc(u.username)}</b>${p.pills}</div></div></td>
+    return `<tr data-id="${esc(u.id)}"><td><div class="admin-who">${p.avatar}<div class="admin-name"><b class="admin-un" title="${esc(u.username)}">${esc(u.username)}</b><span class="admin-pills">${p.pills}</span></div></div></td>
       <td>${p.role}</td><td class="admin-when">${esc(p.seen)}</td><td class="r">${esc(p.sessions)}</td><td><div class="admin-acts">${p.acts}</div></td></tr>`;
   }
   function renderUsers() {

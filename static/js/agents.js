@@ -5,7 +5,9 @@
    reads the desk API and starts or stops agents through the existing endpoints. Every guard
    (paper keys, the live switch, the typed LIVE confirmation's server side) stays on the server.
    /agents?mode=signals|paper (from the shell's mode menu) preselects that mode in the form and
-   brings the form into view; it never starts anything. */
+   brings the form into view; it never starts anything.
+   v7: the Agent Room (room.js, window.Room) leads the page. This file mounts it and forwards what
+   it already fetches and every socket event; /agents?sym=&signal= focuses it. The room starts nothing. */
 (() => {
   'use strict';
 
@@ -525,6 +527,7 @@
     try {
       await fn(sending);
       AgentsFeed.setAutopilot(S.autopilot);
+      toRoom((r) => r.setAutopilot(S.autopilot));
       shell.setAutopilot(S.autopilot);
     } catch (err) {
       if (!err.redirecting) UI.toast(`Autopilot: ${UI.brokerReason(err.message) || err.message}`, { kind: 'bad' });
@@ -753,10 +756,11 @@
       const k = names[i];
       if (r.status !== 'fulfilled') { if (!(r.reason && r.reason.redirecting) && !OPTIONAL.has(k)) failed += 1; return; }
       const v = r.value;
-      if (k === 'events') AgentsFeed.load(Array.isArray(v) ? v : (v && v.events) || []);
+      if (k === 'events') { const evs = Array.isArray(v) ? v : (v && v.events) || []; AgentsFeed.load(evs); toRoom((r) => r.setEvents(evs)); }
       else if (k === 'portfolios') { S.portfolios = Array.isArray(v) ? v : (v && v.portfolios) || []; fillDest(); }
-      else if (k === 'pnl') { S.pnl = v; AgentsFeed.setTrades(v && v.trades); }
-      else if (k === 'autopilot') { S.autopilot = v; AgentsFeed.setAutopilot(v); }
+      else if (k === 'pnl') { S.pnl = v; AgentsFeed.setTrades(v && v.trades); toRoom((r) => r.setPnl(v)); }
+      else if (k === 'autopilot') { S.autopilot = v; AgentsFeed.setAutopilot(v); toRoom((r) => r.setAutopilot(v)); }
+      else if (k === 'positions') { S.positions = v; toRoom((r) => r.setPositions(v)); }
       else S[k] = v;
     });
     // An events request that failed still leaves the feed out of its loading state.
@@ -796,7 +800,7 @@
     store.set(DAYS_KEY, S.days);
     syncDays();
     renderTable();
-    API.getPnl(S.days).then((v) => { S.pnl = v; AgentsFeed.setTrades(v && v.trades); renderAll(); })
+    API.getPnl(S.days).then((v) => { S.pnl = v; AgentsFeed.setTrades(v && v.trades); toRoom((r) => r.setPnl(v)); renderAll(); })
       .catch((err) => { if (!err.redirecting) UI.toast(`Booked profit: ${err.message}`, { kind: 'bad' }); });
   });
 
@@ -806,11 +810,12 @@
     UI.socket.on('event', (ev) => {
       if (!ev) return;
       AgentsFeed.push(ev);
+      toRoom((r) => r.push(ev));
       if (ORDERISH.has(ev.type) || ev.type === 'news_signal') soon();
     });
     UI.socket.on('autopilot', (a) => {
       if (!a || typeof a !== 'object' || !('running' in a)) return;
-      S.autopilot = a; AgentsFeed.setAutopilot(a); renderPilot(); renderTable();
+      S.autopilot = a; AgentsFeed.setAutopilot(a); toRoom((r) => r.setAutopilot(a)); renderPilot(); renderTable();
     });
     UI.socket.on('newsbot', (b) => {
       if (!b || typeof b !== 'object' || !('execution' in b)) return;
@@ -824,6 +829,47 @@
     document.querySelectorAll('[data-cd]').forEach((n) => { n.textContent = countdown(n.dataset.cd); });
     tickNext();
   }, 1000);
+
+  /* ── the room: mounted once, fed what this page already fetches; it never starts anything ── */
+  let room = null;
+  function toRoom(fn) {
+    if (!room) return;
+    try { fn(room); } catch (err) { console.warn('Agent room:', err); }   // the rest of the page keeps working
+  }
+  let roomStep = null;
+  // The feed's "This trade" scope follows the room's focus, its steps and the lane-label step filter.
+  function scopeFeed() {
+    const st = (room && room.state) || {};
+    const steps = Array.isArray(st.scopeSteps) ? st.scopeSteps : [];
+    const ts = steps.map((x) => x.t0).filter(Number.isFinite);
+    const ends = steps.map((x) => (x.t1 === null ? API.now() / 1000 : x.t1)).filter(Number.isFinite);
+    AgentsFeed.setScope(st.symbol || roomStep ? {
+      symbol: st.symbol || null,
+      signalIds: steps.map((x) => x.signalId),
+      step: roomStep,
+      t0: ts.length ? Math.min(...ts) : null,
+      t1: ends.length ? Math.max(...ends) : null,
+    } : null);
+  }
+  function mountRoom() {
+    if (room || !window.Room || typeof Room.mount !== 'function') return;
+    try {
+      room = Room.mount({ config: S.config, newsbotOn: newsbotOn() }) || Room;
+      // Lane labels call Room.setStepFilter; the feed narrows to that step too.
+      const setStep = room.setStepFilter;
+      if (typeof setStep === 'function') {
+        room.setStepFilter = (id) => { roomStep = id || null; const out = setStep.call(room, id); scopeFeed(); return out; };
+      }
+      if (typeof room.on === 'function') { room.on('focus', scopeFeed); room.on('steps', scopeFeed); }
+    } catch (err) { console.warn('Agent room:', err); room = null; }
+  }
+  // /agents?sym=NVDA&signal=<id>: focus that stock (and signal) in the room.
+  function applyUrlFocus() {
+    const q = new URLSearchParams(location.search);
+    const sym = (q.get('sym') || '').trim().toUpperCase();
+    if (!/^[A-Z0-9.\-]{1,12}$/.test(sym)) return;
+    toRoom((r) => r.focus({ symbol: sym, signalId: q.get('signal') || undefined }));
+  }
 
   /* ── boot ── */
   $('ap-ico').outerHTML = Theme.glyph('autopilot');
@@ -869,9 +915,11 @@
     fillDest();
     AgentsFeed.init({ root: $('feed'), tabsEl: $('feed-tabs'), agentEl: $('feed-agent'), newBtn: $('feed-new') });
     if (!newsbotOn()) $('feed-agent').querySelector('[data-agent=newsbot]').hidden = true;
+    mountRoom();
     renderAll();
     bindSocket();
     await fetchAll(true).catch(() => {});
+    applyUrlFocus();
     applyUrlMode();
     poll();
   }

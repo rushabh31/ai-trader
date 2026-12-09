@@ -1,0 +1,86 @@
+/* Agent Room, package R2: the drawing over the chart and the side cards (docs/design/v7.md 2.5, 2.2).
+   Prefix rml-. Tokens only. */
+
+/* ── over the chart: under ChartSignals' lines and tags (z 3), over the candles ── */
+.rml-layer{position:absolute;left:0;top:0;z-index:2;overflow:hidden;pointer-events:none}
+.rml-layer>*{position:absolute}
+.rml-zone{box-sizing:border-box}
+.rml-zone.rml-win{background:var(--zone-win)}
+.rml-zone.rml-risk{background:var(--zone-risk)}
+.rml-zone.rml-closed.rml-win{border-block:1px solid color-mix(in srgb,var(--buy) 55%,transparent)}
+.rml-zone.rml-closed.rml-risk{border-block:1px solid color-mix(in srgb,var(--sell) 55%,transparent)}
+.rml-zline{height:0;border-top:2px solid}
+.rml-zline.rml-win{border-color:color-mix(in srgb,var(--buy) 60%,transparent)}
+.rml-zline.rml-risk{border-color:color-mix(in srgb,var(--sell) 60%,transparent)}
+/* Zone labels sit on the plot colour, not the tint, so they keep 4.5:1. */
+.rml-zlabel{padding:1px 6px;border-radius:6px;background:var(--surface);font-size:var(--t-xs);font-weight:700;line-height:18px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.rml-zlabel.rml-win{color:var(--up)}
+.rml-zlabel.rml-risk{color:var(--down)}
+
+.rml-cursor{top:0;bottom:0;width:0;border-left:1px solid rgba(var(--ink),.35)}
+.rml-veil{top:0;bottom:0;background:color-mix(in srgb,var(--surface) 94%,transparent);transition:left .2s ease,width .2s ease}
+
+.rml-story{padding:3px 9px;border:1px solid var(--border-strong);border-radius:var(--r-pill);background:var(--pop-bg);color:var(--text2);
+  font-size:var(--t-xs);font-weight:500;line-height:1.35;white-space:nowrap;box-shadow:var(--sh-1)}
+.rml-story.rml-t-up{border-color:color-mix(in srgb,var(--buy) 60%,transparent);color:var(--up)}
+.rml-story.rml-t-down{border-color:color-mix(in srgb,var(--sell) 60%,transparent);color:var(--down)}
+.rml-story.rml-t-warn{border-color:color-mix(in srgb,var(--live) 60%,transparent);color:var(--live-text)}
+.rml-story.rml-t-info{border-color:var(--accent-line);color:var(--violet-t)}
+
+.rml-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:var(--r-pill);font:600 var(--t-xs)/1.2 var(--num);
+  font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:var(--sh-2)}
+.rml-pill.rml-up{background:var(--buy);color:var(--buy-ink)}
+.rml-pill.rml-down{background:var(--sell);color:var(--sell-ink)}
+
+/* ── side cards ── */
+.rm-side .card{padding:0}
+.rml-h{margin:0;padding:14px 18px;border-bottom:1px solid var(--border)}
+.rml-note{font-size:var(--t-xs);color:var(--text-3);white-space:nowrap}
+.rml-body{padding:16px 18px;display:grid;gap:12px}
+.rml-quiet{margin:0;font-size:var(--t-sm);color:var(--text-2);line-height:1.5}
+.rml-sub{margin:4px 0 -4px}
+.rml-det>summary{list-style:none;cursor:pointer;min-height:var(--tap);box-sizing:border-box}
+.rml-det>summary::-webkit-details-marker{display:none}
+.rml-det>summary::after{content:"";width:8px;height:8px;margin-inline-start:auto;border-right:2px solid var(--text-3);border-bottom:2px solid var(--text-3);rotate:45deg;translate:0 -2px;transition:rotate .15s ease}
+.rml-det[open]>summary::after{rotate:-135deg;translate:0 2px}
+.rml-det:not([open])>summary{border-bottom:0}
+
+.rml-ladder{position:relative;margin:2px 0}
+.rml-ladder::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;border-radius:2px;background:var(--border-strong)}
+.rml-rung{position:absolute;left:0;right:0;height:0;border-top:1px dashed var(--border-strong)}
+.rml-rung span,.rml-rung b{position:absolute;top:-10px;line-height:20px;font-size:var(--t-sm);background:var(--surface);white-space:nowrap}
+.rml-rung span{left:20px;padding-right:8px;color:var(--text2)}
+.rml-rung b{right:0;padding-left:8px;font-weight:500}
+.rml-knob{position:absolute;left:0;top:-6px;width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid var(--surface)}
+.rml-r-target .rml-knob{background:var(--buy)}.rml-r-target b{color:var(--up)}
+.rml-r-stop .rml-knob{background:var(--sell)}.rml-r-stop b{color:var(--down)}
+.rml-r-entry .rml-knob{background:var(--blue)}.rml-r-entry b{color:var(--blue-t)}
+.rml-r-last{border-top-style:dotted}
+.rml-r-last .rml-knob{background:var(--strong);box-shadow:0 0 0 3px rgba(var(--ink),.16)}
+
+.rml-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:0}
+.rml-facts div{padding:8px 10px;border-radius:var(--r-ctl);background:var(--well)}
+.rml-facts dt{font-size:var(--t-xs);color:var(--text-3)}
+.rml-facts dd{margin:2px 0 0;font-size:var(--t-md);font-weight:600;color:var(--text)}
+.rml-open{justify-self:start;gap:6px}
+
+.rml-lead{margin:0;font-size:var(--t-sm);color:var(--text2);line-height:1.5}
+.rml-conf{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:var(--t-sm);color:var(--text-2)}
+.rml-conf b{color:var(--text)}
+.rml-bar{grid-column:1/-1;display:block;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
+.rml-bar i{display:block;height:100%;border-radius:6px;background:var(--text-3)}
+.rml-bar i.rml-up{background:var(--buy)}
+.rml-bar i.rml-down{background:var(--sell)}
+.rml-bar i.rml-accent{background:var(--accent)}
+.rml-headline{margin:0;padding:8px 12px;border-inline-start:3px solid var(--agent-news);border-radius:0 var(--r-ctl) var(--r-ctl) 0;background:var(--well);font-size:var(--t-sm);color:var(--text2)}
+.rml-votes{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.rml-vote{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;font-size:var(--t-sm)}
+.rml-vname{font-weight:600;color:var(--text)}
+.rml-vsig{display:inline-flex;align-items:center;gap:5px;font-weight:600}
+.rml-vsig.rml-up{color:var(--up)}.rml-vsig.rml-down{color:var(--down)}.rml-vsig.rml-flat{color:var(--text-2)}
+.rml-vtext{grid-column:1/-1;color:var(--text-2);line-height:1.45}
+.rml-rule{margin:0}
+
+@media (prefers-reduced-motion:reduce){
+  .rml-veil,.rml-det>summary::after{transition:none}
+}

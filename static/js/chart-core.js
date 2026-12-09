@@ -77,7 +77,7 @@ const ChartCore = (() => {
     if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
     return String(Math.round(v));
   };
-  const color = (token, alpha) => (window.Theme && Theme.color ? Theme.color(token, alpha) : '#7F8998');
+  const color = (token, alpha) => (window.Theme && Theme.color ? Theme.color(token, alpha) : 'gray');
 
   function sma(bars, n, t) {
     const out = [];

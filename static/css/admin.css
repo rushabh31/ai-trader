@@ -1,4 +1,4 @@
-/* Admin (/admin), v3.1 "Clear Signal": page styles on top of app.css. Each section is a titled group
+/* Admin (/admin), v7: page styles on top of app.css. Each section is a titled group
    (heading and one plain line above a card), as in the Settings board. Users are rows on a phone and
    a table from 768 px; the audit log does the same. Mobile-first, min-width queries only. */
 
@@ -25,9 +25,11 @@
 .admin-user:first-child{border-top:0}
 .admin-who{display:flex;align-items:center;gap:var(--s3);min-width:0}
 .admin-avatar{width:36px;height:36px;font-weight:600;font-size:var(--t-md);color:var(--text)}
-.admin-who-main{min-width:0}
-.admin-name{display:flex;align-items:center;flex-wrap:wrap;gap:6px var(--s2)}
-.admin-name b{font-weight:600;font-size:var(--t-card);color:var(--text);overflow-wrap:anywhere}
+.admin-who-main{flex:1;min-width:0}
+.admin-name{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+.admin-un{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:var(--t-card);color:var(--text)}
+.admin-pills{display:flex;flex-wrap:wrap;gap:4px var(--s2);min-width:0}
+.admin-pills .pill{white-space:nowrap}
 .admin-acts{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .admin-user .admin-acts .btn{flex:1 1 auto}
 .admin-role{min-height:var(--tap);min-width:128px}
@@ -36,7 +38,10 @@
 /* Users: table (768 px and up). The card has no padding, so the table runs edge to edge. */
 .admin-card-flush .table-wrap{margin:0}
 .admin-table td{vertical-align:middle}
-.admin-table .admin-acts{justify-content:flex-end;flex-wrap:nowrap}
+.admin-table td:first-child{min-width:200px}
+.admin-table .admin-name{max-width:300px}
+.admin-table .admin-pills{flex-wrap:nowrap}
+.admin-table .admin-acts{justify-content:flex-end;min-width:150px}
 .admin-table .admin-role{width:132px;min-height:36px}
 .admin-table .admin-when{white-space:nowrap;color:var(--text-2)}
 .admin-card-flush .empty-state{padding:var(--s4)}
@@ -64,4 +69,10 @@
 @media (min-width:1024px){
   .admin-filters{grid-template-columns:repeat(3,minmax(0,240px))}
   .admin-grid{align-items:start}
+}
+/* With the v7 rail the users table (about 1030px with its action buttons) does not fit beside the
+   form: stack them so the actions are not clipped. */
+@media (min-width:1024px){
+  .admin-grid>.admin-new,.admin-grid>.admin-users{grid-column:span 12}
+  .admin-new .admin-card{max-width:560px}
 }

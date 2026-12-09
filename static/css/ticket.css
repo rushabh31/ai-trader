@@ -18,15 +18,15 @@
 .ticket-sym{text-transform:uppercase;font-weight:600;letter-spacing:.02em}
 
 /* Buy / Sell: green and red only for the side, always with its arrow */
-.tkt-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;padding:4px;border-radius:var(--r-pill);background:var(--fill)}
-.tkt-side{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:46px;border-radius:var(--r-pill);border:0;
-  background:transparent;color:var(--text-2);font:650 var(--t-card)/1 var(--font);
+.tkt-sides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;padding:3px;border:1px solid var(--border);border-radius:var(--r-ctl);background:var(--well)}
+.tkt-side{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:46px;border-radius:7px;border:0;
+  background:transparent;color:var(--text-2);font:600 var(--t-card)/1 var(--font);
   transition:background var(--d-reveal) var(--e-out),color var(--d-press),box-shadow var(--d-reveal) var(--e-out),transform var(--d-press) var(--e-out)}
 .tkt-side .icon{stroke-width:2}
 .tkt-side:hover{color:var(--text)}
 .tkt-side:active{transform:scale(.97)}
-.tkt-side[data-side=buy][aria-pressed=true]{background:var(--up);color:var(--up-ink);box-shadow:var(--sh-ctl)}
-.tkt-side[data-side=sell][aria-pressed=true]{background:var(--down);color:var(--down-ink);box-shadow:var(--sh-ctl)}
+.tkt-side[data-side=buy][aria-pressed=true]{background:var(--buy);color:var(--buy-ink);box-shadow:var(--sh-ctl)}
+.tkt-side[data-side=sell][aria-pressed=true]{background:var(--sell);color:var(--sell-ink);box-shadow:var(--sh-ctl)}
 
 /* Quantity: label with what you hold, stepper, quick amounts */
 .tkt-qty{display:flex;flex-direction:column;gap:var(--s2)}
@@ -49,7 +49,7 @@
 .tkt-kv{margin:0;display:flex;flex-direction:column}
 .tkt-kv>div{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--tap);font-size:var(--t-md)}
 .tkt-kv>div+div{border-top:1px solid var(--border)}
-.tkt-kv dt{color:var(--text-3)}
+.tkt-kv dt{color:var(--text-2)}
 .tkt-kv dd{margin:0;text-align:end;font-weight:600;color:var(--text)}
 .tkt-short{color:var(--down)!important}
 .ticket .tick-up,.ticket .tick-down{border-radius:6px;padding:0 4px;margin:0 -4px}
@@ -68,9 +68,9 @@
 .tkt-back-ic{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;margin-left:calc(var(--s2) * -1);border-radius:50%;color:var(--text-2)}
 .tkt-back-ic:hover{background:var(--fill);color:var(--text)}
 .tkt-back-ic .icon{width:20px;height:20px}
-.tkt-head-title{font:600 var(--t-card)/1.3 var(--font)}
+.tkt-head-title{font:600 var(--t-card)/1.3 var(--font);color:var(--strong)}
 .tkt-line{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap}
-.tkt-order{display:flex;align-items:baseline;gap:.3em;font:650 var(--t-xl)/1.15 var(--font);letter-spacing:-.02em;color:var(--text)}
+.tkt-order{display:flex;align-items:baseline;gap:.3em;font:600 var(--t-xl)/1.15 var(--font-display);letter-spacing:-.022em;color:var(--strong)}
 .tkt-dir{display:inline-flex;align-items:center;gap:6px}
 .tkt-dir .arrow{width:12px;height:12px;align-self:center}
 .tkt-dir-buy{color:var(--up)}.tkt-dir-sell{color:var(--down)}
@@ -82,7 +82,7 @@
 /* Sending: the button turns (app.css .is-loading), a thin bar runs, nothing else can be pressed */
 .ticket .btn.is-loading:disabled{opacity:1}
 .tkt-prog{position:relative;height:4px;margin-top:calc(var(--s2) * -1);border-radius:2px;background:var(--fill-2);overflow:hidden}
-.tkt-prog::after{content:"";position:absolute;left:0;top:0;width:40%;height:100%;border-radius:2px;background:var(--text);animation:tkt-prog 1.1s var(--e-out) infinite}
+.tkt-prog::after{content:"";position:absolute;left:0;top:0;width:40%;height:100%;border-radius:2px;background:var(--accent);animation:tkt-prog 1.1s var(--e-out) infinite}
 @keyframes tkt-prog{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
 .ticket-confirm.is-sending .confirm-facts{opacity:.7;transition:opacity var(--d-reveal) var(--e-out)}
 
@@ -94,7 +94,7 @@
 .tkt-ok{background:var(--up-soft);color:var(--up)}
 .tkt-bad{background:var(--down-soft);color:var(--down)}
 .tkt-wait{background:var(--fill);color:var(--text-2)}
-.tkt-res-title{margin-top:var(--s4);font:600 var(--t-lg)/1.25 var(--font);letter-spacing:-.01em}
+.tkt-res-title{margin-top:var(--s4);font:600 var(--t-lg)/1.25 var(--font-display);letter-spacing:-.015em;color:var(--strong)}
 .tkt-res-sub{margin-top:var(--s1);max-width:340px;font-size:var(--t-sm);line-height:1.5;color:var(--text-2)}
 .tkt-acts{display:flex;flex-direction:column;gap:var(--s2)}
 .tkt-acts .btn-quiet.btn-block{margin-top:0}

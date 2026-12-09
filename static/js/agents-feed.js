@@ -8,7 +8,11 @@
              against the rule), with a button that opens Every check.
      orders  Orders and fills: orders, closed trades, failed and cancelled orders.
      all     Every check: the raw list, one row per decision.
-   An agent filter (all / autopilot / newsbot / desk) applies to every view.
+   An agent filter (all / autopilot / newsbot / desk) applies to every view. A fifth chip,
+   "This trade" (data-agent=trade), shows once the room sets a scope (setScope) and keeps the
+   rows of the focused trade or check; a step filter from the room's lane labels narrows any view.
+   Stock links that carry a signal id point at the room (/agents?sym=&signal=#room); a plain
+   click focuses it there through window.Room instead of loading the page.
    Read-only. It never calls the network and only touches the elements handed to init().
    The page owns the websocket and polling and forwards events here. */
 (() => {
@@ -22,8 +26,11 @@
   const QUIET_SYMS = 4;        // symbols named on a Quiet line
 
   const NAMES = { autopilot: 'Autopilot', newsbot: 'News bot', desk: 'You', claude: 'Claude', other: 'Other' };
+  // The room's step for an event, and its row label (RoomSteps, room-steps.js; absent = no eyebrow).
+  const stepOf = (ev) => { try { return window.RoomSteps && ev ? RoomSteps.stepOf(ev) || null : null; } catch { return null; } };
+  const stepLabel = (id) => { const s = id && window.RoomSteps && (RoomSteps.STEPS || []).find((x) => x.id === id); return s ? s.label : ''; };
   const VIEWS = ['key', 'orders', 'all'];
-  const AGENTS = ['all', 'autopilot', 'newsbot', 'desk'];
+  const AGENTS = ['all', 'autopilot', 'newsbot', 'desk', 'trade'];
   const EMPTY = {
     key: ['Nothing to report yet', 'Orders, closed trades, errors and held-back signals show here as they happen.'],
     orders: ['No orders yet', 'Orders, fills and closed trades show here.'],
@@ -103,6 +110,7 @@
     cb: { onView: null, onAgent: null },
     view: 'key',
     agent: 'all',
+    scope: null,           // the room's focus: {symbol, signalIds:Set, step, t0, t1} (setScope)
     openRuns: new Set(),   // keys of repeated-signal rows the reader opened
     list: [],              // stored events, newest first: {ev, t, actor}
     byId: new Map(),       // id -> record
@@ -301,7 +309,7 @@
   function chartHref(sym, side, ev, t) {
     const base = `/trade/${encodeURIComponent(sym)}`;
     const id = ev && (ev.signal_id || (ev.data && typeof ev.data === 'object' && ev.data.signal_id));
-    if (id) return `${base}?signal=${encodeURIComponent(id)}`;
+    if (id) return `/agents?sym=${encodeURIComponent(sym)}&signal=${encodeURIComponent(id)}#room`;
     if (side && t) return `${base}?t=${Math.round(t / 1000)}&side=${side}`;
     return base;
   }
@@ -350,7 +358,8 @@
     const d = ev.data && typeof ev.data === 'object' ? ev.data : {};
     const msg = String(ev.message || '');
     const sym = symOf(ev);
-    const base = { id: String(ev.id), t, actor, sym };
+    const sid = ev.signal_id || d.signal_id;
+    const base = { id: String(ev.id), t, actor, sym, step: stepOf(ev), sigId: sid ? String(sid) : null };
     const text = Theme.rich(stripActor(msg));
 
     switch (type) {
@@ -485,7 +494,7 @@
     const how = kind === 'stop' || kind === 'stop_loss' ? 'stop hit' : kind === 'target' || kind === 'take_profit' ? 'target hit' : '';
     const pc = entry && exit !== null ? ((exit - entry) / entry) * 100 : null;
     const href = sym ? chartHref(sym, 'sell', tr, rec.t) : '';
-    return { id: rec.id, t: rec.t, actor: rec.actor, sym, kind: 'closed', href,
+    return { id: rec.id, t: rec.t, actor: rec.actor, sym, kind: 'closed', href, step: 'exit', sigId: null,
       chip: UI.signalChip('sell', q ? String(q) : '', { placed: true }),
       title: `Sold ${symLink(sym, href)}${shares(q)} at ${price(exit)}`,
       sub: esc(join([who(rec.actor), 'trade closed', how, entry !== null ? `bought at ${price(entry)}` : ''])),
@@ -499,10 +508,11 @@
     if (Date.now() - at >= NEW_MS) { S.freshAt.delete(id); return ''; }
     return ' new';
   }
+  const stepHtml = (m) => { const l = stepLabel(m.step); return l ? `<span class="fd-step">${esc(l)}</span>` : ''; };
   const timeHtml = (t) => `<time class="fd-t" datetime="${new Date(t).toISOString()}">${isToday(t) ? '' : `<span class="fd-d">${esc(fmtMd.format(new Date(t)))}</span> `}${hm(t)}</time>`;
   function rowHtml(m, cls = '') {
     return `<li class="fd-row fd-${m.kind}${cls}${freshCls(m.id)}" data-k="${esc(m.id)}">${timeHtml(m.t)}<span class="fd-chip">${m.chip}</span>`
-      + `<div class="fd-main"><div class="fd-title">${m.title}</div>${m.sub ? `<div class="fd-sub">${m.sub}</div>` : ''}`
+      + `<div class="fd-main">${stepHtml(m)}<div class="fd-title">${m.title}</div>${m.sub ? `<div class="fd-sub">${m.sub}</div>` : ''}`
       + `${m.reason ? `<div class="fd-reason">${m.reason}</div>` : ''}</div>`
       + `${m.right ? `<span class="fd-right">${m.right}</span>` : ''}</li>`;
   }
@@ -554,7 +564,18 @@
     return open ? head + run.map((m) => rowHtml(m, ' fd-in-run')).join('') : head;
   }
 
-  const passAgent = (m) => S.agent === 'all' || m.actor === S.agent;
+  // "This trade": the focused stock; rows with a signal id must be one of its signals, rows without
+  // one must fall inside its time span (seconds) when the room gave one.
+  function inScope(m) {
+    const sc = S.scope;
+    if (!sc) return false;
+    if (sc.symbol && m.sym !== sc.symbol) return false;
+    if (m.sigId && sc.signalIds && sc.signalIds.size) return sc.signalIds.has(m.sigId);
+    const t = m.t / 1000;
+    return !(Number.isFinite(sc.t0) && t < sc.t0 - 60) && !(Number.isFinite(sc.t1) && t > sc.t1 + 60);
+  }
+  const passAgent = (m) => (!S.scope || !S.scope.step || m.step === S.scope.step)
+    && (S.agent === 'all' || (S.agent === 'trade' ? inScope(m) : m.actor === S.agent));
   const inOrders = (m) => m.kind === 'order' || m.kind === 'closed' || (m.kind === 'error' && m.order === true);
   const inView = (m) => S.view === 'all' || (S.view === 'orders' ? inOrders(m) : m.kind !== 'quiet');
   function models() {
@@ -592,7 +613,7 @@
     }
     if (!rows.length) {
       const [title, body] = EMPTY[S.view];
-      const from = S.agent === 'all' ? '' : S.agent === 'desk' ? ' from you' : ` from the ${NAMES[S.agent].toLowerCase()}`;
+      const from = S.agent === 'all' ? '' : S.agent === 'trade' ? ' for this trade' : S.agent === 'desk' ? ' from you' : ` from the ${NAMES[S.agent].toLowerCase()}`;
       const hint = S.agent !== 'all' ? ' Or try Everyone.' : S.view !== 'all' ? ' Every check lists everything the agents looked at.' : '';
       return `<div class="fd-empty">${UI.empty({ icon: S.view === 'orders' ? 'orders' : 'clock', title: `${title}${from}`, body: `${body}${hint}` })}</div>`;
     }
@@ -666,7 +687,10 @@
         b.tabIndex = on ? 0 : -1;
       });
     }
-    if (agentEl) agentEl.querySelectorAll('[data-agent]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.agent === S.agent)));
+    if (agentEl) agentEl.querySelectorAll('[data-agent]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.agent === S.agent));
+      if (b.dataset.agent === 'trade') b.hidden = !(S.scope && S.scope.symbol);
+    });
   }
   function applyView(view, focusTab) {
     S.view = VIEWS.includes(view) ? view : 'key';
@@ -727,6 +751,17 @@
           const k = run.dataset.run;
           if (S.openRuns.has(k)) S.openRuns.delete(k); else S.openRuns.add(k);
           S.focusKey = k; schedule(); return;
+        }
+        const link = e.target.closest('a.fd-sym');
+        if (link && root.contains(link) && window.Room && e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {
+          const u = new URL(link.href, location.href);
+          if (u.pathname === '/agents' && u.searchParams.get('sym')) {
+            e.preventDefault();
+            Room.focus({ symbol: u.searchParams.get('sym'), signalId: u.searchParams.get('signal') || undefined });
+            const room = document.getElementById('room');
+            if (room) room.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+            return;
+          }
         }
         const more = e.target.closest('[data-more]');
         if (more && root.contains(more)) { S.limit += PAGE; S.focusKey = 'more'; schedule(); }
@@ -807,9 +842,26 @@
     schedule();
   }
 
+  // From the room: {symbol, signalIds, step, t0, t1} or null. Dropping the scope leaves "This trade".
+  function setScope(sc) {
+    const next = sc && typeof sc === 'object' ? {
+      symbol: sc.symbol ? String(sc.symbol).toUpperCase() : null,
+      signalIds: new Set((sc.signalIds || []).filter(Boolean).map(String)),
+      step: sc.step || null,
+      t0: Number.isFinite(sc.t0) ? sc.t0 : null,
+      t1: Number.isFinite(sc.t1) ? sc.t1 : null,
+    } : null;
+    const key = (x) => (x ? `${x.symbol}|${x.step}|${[...x.signalIds].join(',')}` : '');
+    const changed = key(S.scope) !== key(next && (next.symbol || next.step) ? next : null);
+    S.scope = next && (next.symbol || next.step) ? next : null;
+    if (S.agent === 'trade' && !(S.scope && S.scope.symbol)) S.agent = 'all';
+    if (changed) S.limit = PAGE;     // live steps refresh the scope often; keep "Show earlier" open
+    syncControls();
+    schedule();
+  }
   const setFilter = (agent) => applyAgent(agent);
   const setView = (view) => applyView(view);
   const lastChangeAt = () => (S.lastAt ? new Date(S.lastAt) : null);
 
-  window.AgentsFeed = { actorOf, init, load, push, setAutopilot, setTrades, setFilter, setView, lastChangeAt };
+  window.AgentsFeed = { actorOf, init, load, push, setAutopilot, setTrades, setFilter, setView, setScope, lastChangeAt };
 })();

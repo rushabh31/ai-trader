@@ -17,10 +17,15 @@ export function Logo({ size = 28, className }: { size?: number; className?: stri
 }
 
 export function Brand({ name }: { name: string }) {
+  // "Ennead AI" is drawn as the word plus a purple pill; the accessible name stays whole.
+  const word = name.replace(/\s*AI$/, '');
   return (
-    <span className="flex items-center gap-2.5">
+    <span className="flex items-center gap-2.5" aria-label={name}>
       <Logo size={26} />
-      <b className="text-[16px] font-bold tracking-[-0.02em]">{name}</b>
+      <b aria-hidden="true" className="flex items-center gap-[0.34em] text-[17px] font-bold leading-none tracking-[-0.03em]">
+        {word}
+        <span className="rounded-lg bg-[#9b87f5] px-[0.46em] pb-[0.22em] pt-[0.2em] text-[0.66em] tracking-normal text-[#17132f]">AI</span>
+      </b>
     </span>
   );
 }

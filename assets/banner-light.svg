@@ -1,14 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="Ennead AI: AI agents trade your desk, your limits decide, paper trading by default" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
 <style>
-.c{transform-box:fill-box;transform-origin:50% 100%;animation:grow 5s cubic-bezier(.3,1.3,.5,1) infinite}
-.c2{animation-delay:.16s}.c3{animation-delay:.32s}
-.ln{stroke-dasharray:100;stroke-dashoffset:0;animation:draw 5s ease-in-out infinite}
-.dot{transform-box:fill-box;transform-origin:center;animation:pop 5s ease-out infinite}
-.ring{transform-box:fill-box;transform-origin:center;opacity:0;animation:ring 5s ease-out infinite}
-@keyframes grow{0%,66%{transform:scaleY(1)}74%{transform:scaleY(.45)}90%,100%{transform:scaleY(1)}}
-@keyframes draw{0%,66%{stroke-dashoffset:0;opacity:1}72%{stroke-dashoffset:0;opacity:0}73%{stroke-dashoffset:100;opacity:0}76%{opacity:1}96%,100%{stroke-dashoffset:0;opacity:1}}
-@keyframes pop{0%,66%{transform:scale(1)}74%,90%{transform:scale(.35)}96%{transform:scale(1.35)}100%{transform:scale(1)}}
-@keyframes ring{0%{transform:scale(1);opacity:.85}26%,100%{transform:scale(3);opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .k{transform-box:fill-box;transform-origin:center;animation:bar 9s ease-out infinite both}
 .m{transform-box:fill-box;transform-origin:center;animation:mk 9s ease-out infinite both}
@@ -17,17 +8,10 @@
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
 <defs><radialGradient id="g1"><stop offset="0" stop-color="#818cea" stop-opacity="0.26"/><stop offset="1" stop-color="#818cea" stop-opacity="0"/></radialGradient><clipPath id="r"><rect width="1200" height="360" rx="24"/></clipPath></defs>
 <g clip-path="url(#r)"><rect width="1200" height="360" fill="#f5f6f8"/><circle cx="90" cy="30" r="420" fill="url(#g1)"/></g>
-<g transform="translate(56 96) scale(1.0)"><defs><linearGradient id="bt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2772"/><stop offset="1" stop-color="#17132f"/></linearGradient></defs>
-<rect x="1" y="1" width="126" height="126" rx="30" fill="url(#bt)" stroke="#9b87f5" stroke-opacity=".4"/>
-<g class="c"><path d="M34 62v46" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/><rect x="25" y="72" width="18" height="26" rx="5" fill="#7cc4ff"/></g>
-<g class="c c2"><path d="M64 44v52" stroke="#5fd4d6" stroke-width="3" stroke-linecap="round"/><rect x="55" y="54" width="18" height="30" rx="5" fill="#5fd4d6"/></g>
-<g class="c c3"><path d="M94 24v54" stroke="#9b87f5" stroke-width="3" stroke-linecap="round"/><rect x="85" y="34" width="18" height="32" rx="5" fill="#9b87f5"/></g>
-<path class="ln" pathLength="100" d="M22 96 46 76l18 6 36-52" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-<circle class="ring" cx="100" cy="30" r="7" fill="none" stroke="#62d2a4" stroke-width="2"/>
-<circle class="dot" cx="100" cy="30" r="7" fill="#62d2a4" stroke="#fff" stroke-width="2.5"/></g>
-<text x="212" y="148" font-size="58" font-weight="700" letter-spacing="-2" textLength="186" lengthAdjust="spacingAndGlyphs" font-family="'Bricolage Grotesque', Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#101828">Ennead</text><rect x="414" y="104" width="62" height="52" rx="12" fill="#9b87f5"/><text x="445" y="143" font-size="38" font-weight="700" text-anchor="middle" font-family="'Bricolage Grotesque', Inter, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#17132f">AI</text>
+<g transform="translate(56 96) scale(5.8182) translate(-1 -1)"><g fill="rgba(15,23,34,.18)"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/></g><g fill="#5148E0"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/><rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></g>
+<text x="212" y="150" font-size="60" font-weight="600" letter-spacing="-2.4" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#101828">ennead<tspan dx="12" font-weight="400" fill="#5148E0">ai</tspan></text>
 <text x="214" y="190" font-size="22" fill="#475467">AI agents trade your desk.</text>
-<text x="214" y="220" font-size="22" font-weight="600" fill="#5b45e0">Your limits decide.</text>
+<text x="214" y="220" font-size="22" font-weight="600" fill="#5148E0">Your limits decide.</text>
 <rect x="214" y="246" width="168" height="34" rx="17" fill="#ffffff" stroke="rgba(16,24,40,.10)"/><text x="298" y="268" font-size="15" font-weight="600" text-anchor="middle" fill="#475467">Paper by default</text><rect x="392" y="246" width="128" height="34" rx="17" fill="#ffffff" stroke="rgba(16,24,40,.10)"/><text x="456" y="268" font-size="15" font-weight="600" text-anchor="middle" fill="#475467">Pure Rust</text><rect x="530" y="246" width="160" height="34" rx="17" fill="#ffffff" stroke="rgba(16,24,40,.10)"/><text x="610" y="268" font-size="15" font-weight="600" text-anchor="middle" fill="#475467">Booked P&amp;L only</text>
 <rect x="752" y="36" width="408" height="298" rx="18" fill="#ffffff" stroke="rgba(16,24,40,.10)"/>
 <path d="M768 96H1144" stroke="rgba(16,24,40,.07)"/><path d="M768 146H1144" stroke="rgba(16,24,40,.07)"/><path d="M768 196H1144" stroke="rgba(16,24,40,.07)"/><path d="M768 246H1144" stroke="rgba(16,24,40,.07)"/>

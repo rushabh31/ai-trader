@@ -1,8 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Ennead AI"><defs><linearGradient id="mt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2772"/><stop offset="1" stop-color="#17132f"/></linearGradient></defs>
-<rect x="1" y="1" width="126" height="126" rx="30" fill="url(#mt)" stroke="#9b87f5" stroke-opacity=".4"/>
-<g class="c"><path d="M34 62v46" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/><rect x="25" y="72" width="18" height="26" rx="5" fill="#7cc4ff"/></g>
-<g class="c c2"><path d="M64 44v52" stroke="#5fd4d6" stroke-width="3" stroke-linecap="round"/><rect x="55" y="54" width="18" height="30" rx="5" fill="#5fd4d6"/></g>
-<g class="c c3"><path d="M94 24v54" stroke="#9b87f5" stroke-width="3" stroke-linecap="round"/><rect x="85" y="34" width="18" height="32" rx="5" fill="#9b87f5"/></g>
-<path class="ln" pathLength="100" d="M22 96 46 76l18 6 36-52" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-<circle class="ring" cx="100" cy="30" r="7" fill="none" stroke="#62d2a4" stroke-width="2"/>
-<circle class="dot" cx="100" cy="30" r="7" fill="#62d2a4" stroke="#fff" stroke-width="2.5"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 22 22" width="128" height="128" role="img" aria-label="Ennead AI"><style>
+.off{fill:rgba(15,23,34,.18)}.on{fill:#5148E0}
+@media (prefers-color-scheme:dark){.off{fill:rgba(255,255,255,.2)}.on{fill:#8F88FF}}</style>
+<g class="off"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/></g>
+<g class="on"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/><rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></svg>

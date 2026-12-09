@@ -195,9 +195,10 @@ fn a_saved_sizing_method_sizes_the_next_autopilot_cycle() {
         w.vault.save(alice.user.id, Provider::Alpaca, Env::Paper, &vt::alpaca_fields(), true).unwrap();
         for u in [&owner, &alice] {
             let id = u.user.id;
-            // Gates loosened so the second cycle's buy is not stopped by the first one.
+            // Gates loosened so the second cycle's buy is not stopped by the first one, and a
+            // 10% floor so even a weak demo buy sizes to at least a share.
             let loose = json!({"min_confidence": 0.2, "cooldown_minutes": 0, "max_trades_per_day": 50,
-                               "max_position_pct": 100, "max_symbol_pct": 100, "sizing_method": "confidence"});
+                               "min_position_pct": 10, "max_position_pct": 100, "max_symbol_pct": 100, "sizing_method": "confidence"});
             let r = w.put(TP, u, put_body(0, loose, Value::Null)).await;
             assert_eq!(r.status, StatusCode::OK, "{}", r.text);
             let rt = w.tenants.get(&u.user).unwrap();

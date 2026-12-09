@@ -6,5 +6,3 @@ const PY_EMA20: f64 = 120.85159951246841;
 const PY_ATR: f64 = 1.8938887683079082;
 const PY_VOL: f64 = 0.011169741773294833;
 const PY_SIGNAL: &str = "HOLD";
-const PY_STRENGTH: f64 = 0.0;
-const PY_REASON: &str = "Technical: +1 net indicators (RSI 65 high, MACD above signal, above SMA/EMA20)";

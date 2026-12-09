@@ -17,6 +17,11 @@ All notable changes to this project will be documented in this file.
   on tablets and a bottom tab bar on phones, a glass top bar with search, KPI tiles, ruled card
   heads, pill tabs and option cards. The animated candle logo and the "Ennead" + "AI" wordmark
   appear everywhere. Docs screenshots regenerated.
+- The technical confidence is continuous instead of fixed steps: RSI distance from 50, the MACD
+  gap and the distance from the 20-period averages (in ATRs) each add a share. Before, almost
+  every technical buy scored exactly 40%, under the 50% default, so the autopilot placed no paper
+  trades. The buy / sell / hold call itself is unchanged; a sell keeps its absolute score so an
+  exit is never newly blocked.
 
 ### Added
 - Agent Room on Agents: one chart that shows the autopilot's real steps (pick, read, score,

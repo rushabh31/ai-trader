@@ -8,6 +8,11 @@ analysis combines technicals (RSI, MACD, price against its averages), sentiment 
 (judged by your chosen model; see [Connections](/docs/accounts/connections)), and dividend capture into **BUY**, **SELL** or **HOLD** with a confidence, a size, an
 ATR-based stop and target, and the amount at risk.
 
+The technical confidence grows with how strong each reading is: how far RSI is from 50, how wide
+the MACD gap is and how far the price sits from its averages (both measured in ATRs). A strong
+setup scores above a weak one, so the minimum confidence in your trading rules picks the better
+signals instead of passing or blocking them all at once.
+
 ## Modes
 
 | Mode | Effect |

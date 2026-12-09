@@ -176,6 +176,16 @@ impl StrategySignal {
     }
 }
 
+// Where each reading counts in full: RSI this far from 50, the MACD gap and the distance from
+// the averages at these fractions of an ATR. Weights: RSI 0.5, MACD 0.25, averages 0.25.
+const RSI_FULL: f64 = 20.0;
+const MACD_FULL_ATR: f64 = 0.1;
+const MA_FULL_ATR: f64 = 0.5;
+// One gain over the sum, so the spread reaches the 50% / 65% rule levels without clamping
+// the parts back into steps (RSI reads contrarian and the trend readings oppose it, so the
+// raw sum of a buy rarely passes 0.5). Ranking is unchanged.
+const GAIN: f64 = 1.4;
+
 /// Technical call from RSI, MACD and moving averages. Also returns the indicators.
 pub fn technical_signal(bars: &[Bar]) -> (StrategySignal, Indicators) {
     let ind = indicators(bars);
@@ -185,63 +195,72 @@ pub fn technical_signal(bars: &[Bar]) -> (StrategySignal, Indicators) {
             .with("current_price", opt_num(ind.current_price));
         return (s, ind);
     };
-    let (mut score, mut net, mut notes) = (0.0f64, 0i32, Vec::<String>::new());
+    let s = score(price, r, &ind).with("indicators", ind.to_json()).with("current_price", json!(price));
+    (s, ind)
+}
+
+/// The call itself, from the readings: BUY / SELL / HOLD by vote, strength by size.
+fn score(price: f64, r: f64, ind: &Indicators) -> StrategySignal {
+    // Direction is a vote (each reading for or against); strength is continuous: each reading
+    // adds a part sized by how far it is from neutral, so confidence ranks signals instead of
+    // landing on a few fixed steps (the old 0.4 / 0.2 steps sat just under the 50% default).
+    // MACD and the moving averages are measured in ATRs (one typical bar's range).
+    let unit = ind.atr.filter(|a| *a > 0.0).unwrap_or(price * 0.01);
+    let part = |x: f64, w: f64| x.clamp(-1.0, 1.0) * w;
+    let (mut score, mut net, mut notes) = (part((50.0 - r) / RSI_FULL, 0.5), 0i32, Vec::<String>::new());
+    // The old fixed steps still decide the direction, so the same reads buy, sell or hold.
+    let mut steps = 0.0f64;
     if r < 45.0 {
-        net += 1;
-        score += 0.4;
+        net += if r < 30.0 { 2 } else { 1 };
+        steps += if r < 30.0 { 0.7 } else { 0.4 };
         notes.push(format!("RSI {r:.0} low"));
-        if r < 30.0 {
-            net += 1;
-            score += 0.3;
-        }
     } else if r > 55.0 {
-        net -= 1;
-        score -= 0.4;
+        net -= if r > 70.0 { 2 } else { 1 };
+        steps -= if r > 70.0 { 0.7 } else { 0.4 };
         notes.push(format!("RSI {r:.0} high"));
-        if r > 70.0 {
-            net -= 1;
-            score -= 0.3;
-        }
     }
     if let (Some(m), Some(s)) = (ind.macd.macd, ind.macd.signal) {
+        score += part((m - s) / (MACD_FULL_ATR * unit), 0.25);
         if m > s {
             net += 1;
-            score += 0.2;
+            steps += 0.2;
             notes.push("MACD above signal".into());
         } else if m < s {
             net -= 1;
-            score -= 0.2;
+            steps -= 0.2;
             notes.push("MACD below signal".into());
         }
     }
     if let (Some(s20), Some(e20)) = (ind.sma_20, ind.ema_20) {
+        let atrs = (price - (s20 + e20) / 2.0) / unit;
         if price > s20 && price > e20 {
             net += 1;
-            score += 0.2;
-            notes.push("above SMA/EMA20".into());
+            steps += 0.2;
+            score += part(atrs / MA_FULL_ATR, 0.25);
+            notes.push(format!("{:.1} ATR above SMA/EMA20", atrs.abs()));
         } else if price < s20 && price < e20 {
             net -= 1;
-            score -= 0.2;
-            notes.push("below SMA/EMA20".into());
+            steps -= 0.2;
+            score += part(atrs / MA_FULL_ATR, 0.25);
+            notes.push(format!("{:.1} ATR below SMA/EMA20", atrs.abs()));
         }
     }
-    let signal = if net >= 1 && score > 0.2 {
+    let signal = if net >= 1 && steps > 0.2 {
         "BUY"
-    } else if net <= -1 && score < -0.2 {
+    } else if net <= -1 && steps < -0.2 {
         "SELL"
     } else {
         "HOLD"
     };
     let notes = if notes.is_empty() { "neutral".to_string() } else { notes.join(", ") };
-    let s = StrategySignal {
+    StrategySignal {
         signal: signal.into(),
-        strength: pyround(score.abs().min(1.0), 3),
+        // A buy whose readings net out bearish is worth 0, not its absolute value.
+        // A sell keeps the absolute score so the new rule can never block an exit.
+        strength: pyround((GAIN * if signal == "BUY" { score.max(0.0) } else { score.abs() }).min(1.0), 3),
         reason: format!("Technical: {net:+} net indicators ({notes})"),
         extra: Map::new(),
     }
-    .with("indicators", ind.to_json())
-    .with("current_price", json!(price));
-    (s, ind)
 }
 
 #[cfg(test)]
@@ -273,8 +292,98 @@ pub(crate) mod tests {
         close(ind.volatility, PY_VOL);
         let (sig, _) = technical_signal(&bars);
         assert_eq!(sig.signal, PY_SIGNAL);
-        assert_eq!(sig.strength, PY_STRENGTH);
-        assert_eq!(sig.reason, PY_REASON);
+        // Strength and reason left the Python formula with the continuous score.
+        assert_eq!(sig.strength, 0.161);
+        assert_eq!(sig.reason, "Technical: +1 net indicators (RSI 65 high, MACD above signal, 1.8 ATR above SMA/EMA20)");
+    }
+
+    /// Pins RSI, the MACD gap and the distance from the averages (in ATRs, ATR = 1).
+    fn call(rsi: f64, macd_gap: f64, atrs_from_ma: f64) -> StrategySignal {
+        let price = 100.0;
+        let atr = 1.0;
+        let ma = price - atrs_from_ma * atr;
+        let ind = Indicators {
+            current_price: Some(price),
+            rsi: Some(rsi),
+            macd: Macd { macd: Some(macd_gap), signal: Some(0.0), hist: Some(macd_gap) },
+            sma_20: Some(ma),
+            sma_50: None,
+            ema_9: None,
+            ema_20: Some(ma),
+            atr: Some(atr),
+            volatility: None,
+        };
+        score(price, rsi, &ind)
+    }
+
+    #[test]
+    fn strength_is_continuous_and_ranks_signals() {
+        // The old formula gave all three exactly 0.4; now the stronger setup scores higher.
+        let weak = call(42.0, 0.05, -0.1); // RSI just low, MACD barely up, a hair under the averages
+        let mid = call(36.0, 0.15, -0.3);
+        let strong = call(28.0, 0.25, 0.4); // oversold, MACD clearly up, back above the averages
+        for s in [&weak, &mid, &strong] {
+            assert_eq!(s.signal, "BUY", "{s:?}");
+        }
+        assert!(weak.strength < mid.strength && mid.strength < strong.strength, "{} {} {}", weak.strength, mid.strength, strong.strength);
+        assert!(weak.strength < 0.5 && strong.strength > 0.65, "{} {}", weak.strength, strong.strength);
+        // Direction keeps the vote rule: a mixed read with a net of zero holds.
+        assert_eq!(call(50.0, 0.1, -0.5).signal, "HOLD");
+        // The mirror image sells with the same strength.
+        let sell = call(72.0, -0.25, -0.4);
+        assert_eq!(sell.signal, "SELL");
+        assert_eq!(sell.strength, call(28.0, 0.25, 0.4).strength);
+        // A buy by vote whose sizes lean bearish is worth nothing, not its absolute value.
+        let lean = call(44.0, 0.01, -1.0);
+        assert_eq!((lean.signal.as_str(), lean.strength), ("BUY", 0.0));
+        // Bounded to 0..1.
+        assert!(call(5.0, 10.0, 10.0).strength <= 1.0);
+    }
+
+    /// Where BUY strengths land on random-walk 5-minute bars, to place the presets.
+    /// cargo test --release strength_spread -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn strength_spread() {
+        let mut seed = 42u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 11) as f64 / (1u64 << 53) as f64) - 0.5
+        };
+        let mut bars = Vec::new();
+        let mut px = 100.0f64;
+        for i in 0..20_000 {
+            let o = px;
+            px *= 1.0 + rnd() * 0.006;
+            let (h, l) = (o.max(px) * (1.0 + rnd().abs() * 0.002), o.min(px) * (1.0 - rnd().abs() * 0.002));
+            bars.push(Bar { time: i * 300, open: o, high: h, low: l, close: px, volume: 1000.0 });
+        }
+        let mut old = Vec::new();
+        let mut buys: Vec<f64> = (80..bars.len()).step_by(3).filter_map(|i| {
+            let (s, ind) = technical_signal(&bars[i - 80..i]);
+            if s.signal == "BUY" {
+                // The old step score, for comparison.
+                let (p, r) = (ind.current_price.unwrap(), ind.rsi.unwrap());
+                let mut st: f64 = if r < 30.0 { 0.7 } else if r < 45.0 { 0.4 } else if r > 70.0 { -0.7 } else if r > 55.0 { -0.4 } else { 0.0 };
+                if let (Some(m), Some(g)) = (ind.macd.macd, ind.macd.signal) { st += if m > g { 0.2 } else if m < g { -0.2 } else { 0.0 }; }
+                if let (Some(a), Some(e)) = (ind.sma_20, ind.ema_20) { st += if p > a && p > e { 0.2 } else if p < a && p < e { -0.2 } else { 0.0 }; }
+                old.push(st);
+            }
+            (s.signal == "BUY").then_some(s.strength.max(0.2))
+        }).collect();
+        let old_share = |t: f64| old.iter().filter(|s| **s >= t - 1e-9).count() as f64 / old.len() as f64 * 100.0;
+        println!("old: >=0.45 {:.0}%  >=0.5 {:.0}%  >=0.65 {:.0}%  ==0.4 {:.0}%", old_share(0.45), old_share(0.5), old_share(0.65), old.iter().filter(|s| (**s - 0.4).abs() < 1e-9).count() as f64 / old.len() as f64 * 100.0);
+        buys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let q = |p: f64| buys[((buys.len() - 1) as f64 * p) as usize];
+        let share = |t: f64| buys.iter().filter(|s| **s >= t).count() as f64 / buys.len() as f64 * 100.0;
+        println!("{} buys; p10 {:.2} p25 {:.2} p50 {:.2} p75 {:.2} p90 {:.2}", buys.len(), q(0.1), q(0.25), q(0.5), q(0.75), q(0.9));
+        for t in [0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65] {
+            println!(">= {t:.2}: {:.0}%", share(t));
+        }
+        let mut top = std::collections::HashMap::new();
+        for b in &buys { *top.entry(format!("{b:.2}")).or_insert(0usize) += 1; }
+        let (v, n) = top.into_iter().max_by_key(|(_, n)| *n).unwrap();
+        println!("most common value {v}: {:.0}% of buys", n as f64 / buys.len() as f64 * 100.0);
     }
 
     #[test]

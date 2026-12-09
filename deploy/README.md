@@ -329,7 +329,8 @@ within `stop_grace_period` (30 s).
 ## Home NAS: automatic updates
 
 The home NAS install follows `main`. A small watcher there (Portainer stack `nas-autodeploy`)
-checks `main` once a minute, builds each new commit as an image (tagged `deskpilot:<short id>` by the watcher, which lives outside this repo), backs up the
-database, runs `adt db migrate`, switches the stack's `deskpilot:live` tag and waits for the
+checks `main` once a minute, builds each new commit as `ennead-ai:<short id>`, backs up the
+database, runs `adt db migrate`, switches the stack's `ennead-ai:live` tag and waits for the
 health check. If the new build doesn't turn healthy, it switches back to the previous image.
-Pushing to `main` is therefore a deploy to the NAS.
+Pushing to `main` is therefore a deploy to the NAS. The watcher lives on the NAS, outside this
+repo; on the NAS the stack, containers and data folder keep their older `deskpilot` names.

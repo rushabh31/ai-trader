@@ -547,7 +547,7 @@
     const bits = [NB_MODE[b.execution] || NB_MODE.off, plural(b.signals_today ?? 0, 'signal') + ' today'];
     if (b.execution && b.execution !== 'off') bits.push(`${b.orders_today ?? 0} of ${b.max_trades_per_day ?? '—'} entries today`);
     if (p.managed && !p.running && p.error) bits.unshift(`Stopped: ${UI.brokerReason(p.error)}`);
-    else if (!p.managed) bits.push(recent ? 'running outside DeskPilot' : 'not run by DeskPilot');
+    else if (!p.managed) bits.push(recent ? 'running outside Ennead AI' : 'not run by Ennead AI');
     else bits.push('reads headlines with Claude');
     $('nb-meta').textContent = bits.join(' · ');
     agentButton($('nb-btn'), !!p.running, S.busy.has('nb'), 'news bot');

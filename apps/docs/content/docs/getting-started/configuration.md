@@ -3,7 +3,7 @@ title: "Configuration"
 description: "Every setting, its default and what it does."
 ---
 
-All settings come from a `.env` file in the project root (copy [.env.example](https://github.com/rushabh31/ai-trader/blob/main/.env.example))
+All settings come from a `.env` file in the project root (copy [.env.example](https://github.com/rushabh31/ennead.ai/blob/main/.env.example))
 and the environment. Never commit `.env`.
 
 ## How settings are read

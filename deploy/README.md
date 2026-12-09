@@ -1,7 +1,7 @@
-# Running Deskpilot in Docker
+# Running Ennead AI in Docker
 
-This runs the multi-user desk (`adt desk`) in a container. Deskpilot is the product; `adt`
-is its command, and the image also links it as `deskpilot`. Everyone signs in with their
+This runs the multi-user desk (`adt desk`) in a container. Ennead AI is the product; `adt`
+is its command, and the image also links it as `ennead`. Everyone signs in with their
 own account. Each user connects their own Alpaca, model (Typesafe, Anthropic or any
 OpenAI-compatible endpoint) and news keys in **Settings → Connections**, and their journal
 lives in its own SQLite file.
@@ -329,7 +329,7 @@ within `stop_grace_period` (30 s).
 ## Home NAS: automatic updates
 
 The home NAS install follows `main`. A small watcher there (Portainer stack `nas-autodeploy`)
-checks `main` once a minute, builds each new commit as `deskpilot:<short id>`, backs up the
+checks `main` once a minute, builds each new commit as an image (tagged `deskpilot:<short id>` by the watcher, which lives outside this repo), backs up the
 database, runs `adt db migrate`, switches the stack's `deskpilot:live` tag and waits for the
 health check. If the new build doesn't turn healthy, it switches back to the previous image.
 Pushing to `main` is therefore a deploy to the NAS.

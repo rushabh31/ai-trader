@@ -44,11 +44,11 @@
     root.innerHTML = `
       <div class="lv-lock" data-l="lock" hidden>
         <span class="lv-lock-chip">${ic('lock')}Live</span>
-        <p class="lv-lock-text"><b>Locked.</b> Live trading is switched off on this server, so nothing on this page can turn it on. Only the person who runs this DeskPilot server can change that.</p>
+        <p class="lv-lock-text"><b>Locked.</b> Live trading is switched off on this server, so nothing on this page can turn it on. Only the person who runs this Ennead AI server can change that.</p>
       </div>
       <section class="st-group st-group-first" aria-labelledby="lv-h-where">
         <h3 class="st-group-h" id="lv-h-where">Where orders go</h3>
-        <p class="st-group-sub">The account every order from DeskPilot and your autopilot uses.</p>
+        <p class="st-group-sub">The account every order from Ennead AI and your autopilot uses.</p>
         <div class="card st-card lv-status" data-l="status">
           <span data-l="badge"><span class="skeleton lv-skel-badge"></span></span>
           <div class="lv-status-text"><p class="lv-status-title" data-l="active"><span class="skeleton st-skel-a"></span></p><p class="st-small" data-l="note"></p></div>
@@ -150,7 +150,7 @@
 
     q('steps').innerHTML = [
       stepRow(1, serverOn, 'The server allows live trading', serverOn ? 'On' : 'Off', serverOn ? 'pill-ok' : 'pill-warn',
-        'Only the person who runs this DeskPilot server can turn this on.'),
+        'Only the person who runs this Ennead AI server can turn this on.'),
       stepRow(2, connOk, 'A checked Alpaca live connection', connOk ? 'Checked' : lc ? 'Saved, not checked' : 'Not connected', connOk ? 'pill-ok' : '',
         lc && !connOk ? 'Choose Check again on the Alpaca live card in Connections.' : 'Your live keys are tested with Alpaca before they are saved.',
         connOk || managed ? '' : `<button type="button" class="btn btn-sm" data-l="go-conn">${ic('plug')}${lc ? 'Open Connections' : 'Connect'}</button>`),
@@ -189,7 +189,7 @@
       ? 'Ceilings for real-money orders. Yours are the ones set on the server.'
       : 'Your own ceilings for real-money orders. They can be lower than the server\'s, never higher.';
     q('preview').hidden = isLive || managed;
-    q('preview-text').textContent = `Real money. Every order from DeskPilot and your autopilot will use your live Alpaca account. Limits in effect: at most ${fmt.usd(eff.max_order_usd)} per buy, ${eff.max_orders_per_day ?? '—'} buys per day, and buying stops after a ${fmt.usd(eff.max_daily_loss_usd)} day loss.`;
+    q('preview-text').textContent = `Real money. Every order from Ennead AI and your autopilot will use your live Alpaca account. Limits in effect: at most ${fmt.usd(eff.max_order_usd)} per buy, ${eff.max_orders_per_day ?? '—'} buys per day, and buying stops after a ${fmt.usd(eff.max_daily_loss_usd)} day loss.`;
   }
 
   async function saveLimits(e) {
@@ -233,7 +233,7 @@
       const form = el('form', 'st-live-form');
       form.noValidate = true;
       form.innerHTML = `
-        <div class="notice notice-warn"><b>Real money.</b> Every order from DeskPilot and your autopilot will use your live Alpaca account.</div>
+        <div class="notice notice-warn"><b>Real money.</b> Every order from Ennead AI and your autopilot will use your live Alpaca account.</div>
         <ul class="st-facts">
           <li>The server allows live trading.</li>
           <li>Limits in effect: at most <b>${esc(fmt.usd(lim.max_order_usd))}</b> per buy, <b>${esc(lim.max_orders_per_day ?? '—')}</b> buys per day, and buying stops after a <b>${esc(fmt.usd(lim.max_daily_loss_usd))}</b> day loss.</li>
@@ -392,7 +392,7 @@
       // The session rotates; if the page reloads before this is read, say it again after.
       try { sessionStorage.setItem('st-pw-changed', String(Date.now())); } catch { /* storage blocked */ }
       if (Settings.restricted) {
-        UI.toast('Password changed. DeskPilot is ready.', { kind: 'ok' });
+        UI.toast('Password changed. Ennead AI is ready.', { kind: 'ok' });
         Settings.unrestrict();
       }
       loadSessions();

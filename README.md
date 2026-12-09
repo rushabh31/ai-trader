@@ -3,12 +3,12 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg">
-  <img src="assets/banner-light.svg" alt="Deskpilot: AI agents trade your desk, your limits decide, paper trading by default" width="1000">
+  <img src="assets/banner-light.svg" alt="Ennead AI: AI agents trade your desk, your limits decide, paper trading by default" width="1000">
 </picture>
 
-### Deskpilot: AI agents trade your desk. Your limits decide.
+### Ennead AI: AI agents trade your desk. Your limits decide.
 
-**[Website](https://rushabh.info/ai-trader/)** · **[Docs](https://rushabh.info/ai-trader/docs/)** · **[Contributing](CONTRIBUTING.md)**
+**[Website](https://rushabh.info/ennead.ai/)** · **[Docs](https://rushabh.info/ennead.ai/docs/)** · **[Contributing](CONTRIBUTING.md)**
 
 <p>
   <img alt="Rust" src="https://img.shields.io/badge/Rust-one_binary-B7410E?logo=rust&logoColor=white">
@@ -27,7 +27,7 @@
 
 ## What it is
 
-Deskpilot is a trading desk that runs on your own machine. It is one Rust binary; its command is
+Ennead AI is a trading desk that runs on your own machine. It is one Rust binary; its command is
 `adt`.
 
 - **A news bot** that judges each Alpaca headline with a model (TypeSafe's Jev by default) and, if
@@ -77,8 +77,8 @@ autopilot only reports, and Alpaca points at the paper account.
 You need a recent [Rust toolchain](https://rustup.rs) and a C compiler.
 
 ```bash
-git clone https://github.com/rushabh31/ai-trader.git
-cd ai-trader
+git clone https://github.com/rushabh31/ennead.ai.git
+cd ennead.ai
 cargo build --release
 export PATH="$PWD/target/release:$PATH"
 
@@ -92,7 +92,7 @@ Open http://127.0.0.1:8000/ and sign in. The desk always asks for a password, al
 machine. A short welcome flow then helps you connect a broker, pick a model and choose your risk;
 every step can be skipped. Add other people with `adt user add <name> --role trader` or the Admin
 page; they connect their own keys in Settings → Connections. See the
-[quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/) for paper keys.
+[quickstart](https://rushabh.info/ennead.ai/docs/getting-started/quickstart/) for paper keys.
 
 On tablets and desktops, press `/` to type a symbol or a command (`NVDA AN`, `BUY 5 NVDA`, `RULES`)
 and `?` for the list. Old links still work: `/desk` opens Home and `/account` opens Settings.
@@ -120,14 +120,14 @@ browser ─────► adt desk ──────► Home, Chart, Agents, O
 
 | Page | Contents |
 |---|---|
-| [Quickstart](https://rushabh.info/ai-trader/docs/getting-started/quickstart/) | Build, demo mode, paper keys |
-| [Configuration](https://rushabh.info/ai-trader/docs/getting-started/configuration/) | Every setting and its default |
-| [Agents](https://rushabh.info/ai-trader/docs/agents/) | News bot, autopilot, Claude's scheduled runs |
-| [Desk](https://rushabh.info/ai-trader/docs/desk/) | The five places, reading chart signals, commands, booked-profit rules |
-| [Accounts](https://rushabh.info/ai-trader/docs/accounts/) | Welcome flow, connections and models, trading rules, users, security and backups |
-| [Safety](https://rushabh.info/ai-trader/docs/safety/) | Defaults, order guard, real money |
-| [Operations](https://rushabh.info/ai-trader/docs/operations/) | Paper automation, services, troubleshooting |
-| [Reference](https://rushabh.info/ai-trader/docs/reference/cli/) | Commands, API, architecture |
+| [Quickstart](https://rushabh.info/ennead.ai/docs/getting-started/quickstart/) | Build, demo mode, paper keys |
+| [Configuration](https://rushabh.info/ennead.ai/docs/getting-started/configuration/) | Every setting and its default |
+| [Agents](https://rushabh.info/ennead.ai/docs/agents/) | News bot, autopilot, Claude's scheduled runs |
+| [Desk](https://rushabh.info/ennead.ai/docs/desk/) | The five places, reading chart signals, commands, booked-profit rules |
+| [Accounts](https://rushabh.info/ennead.ai/docs/accounts/) | Welcome flow, connections and models, trading rules, users, security and backups |
+| [Safety](https://rushabh.info/ennead.ai/docs/safety/) | Defaults, order guard, real money |
+| [Operations](https://rushabh.info/ennead.ai/docs/operations/) | Paper automation, services, troubleshooting |
+| [Reference](https://rushabh.info/ennead.ai/docs/reference/cli/) | Commands, API, architecture |
 
 The sources are in [apps/docs/content/docs](apps/docs/content/docs). Running it in Docker:
 [deploy/README.md](deploy/README.md).
@@ -146,7 +146,7 @@ The previous Python version is in the git history before the Rust rewrite.
 
 Based on [Ap6pack/ai-day-trader-agent](https://github.com/Ap6pack/ai-day-trader-agent), rewritten in
 Rust. MIT licensed; [LICENSE](LICENSE) keeps the original copyright notice. The interface follows the
-[Ennead](https://github.com/rushabh31/ennead.ai) design system. Charts are drawn with
+Ennead design system (its earlier standalone repo is gone). Charts are drawn with
 [TradingView](https://www.tradingview.com/) Lightweight Charts™ (Apache 2.0).
 
 ## Disclaimer

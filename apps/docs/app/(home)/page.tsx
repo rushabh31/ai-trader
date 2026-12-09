@@ -4,8 +4,8 @@ import { agentColors, Logo, type AgentName } from '@/components/brand';
 import { appName, basePath, repo } from '@/lib/shared';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Deskpilot · AI agents trade your desk. Your limits decide.' },
-  description: 'Deskpilot is a Rust trading desk where a news bot and an autopilot read the news and the chart, your limits in code decide, and paper trading is the default. Open source, MIT.',
+  title: { absolute: 'Ennead AI · AI agents trade your desk. Your limits decide.' },
+  description: 'Ennead AI is a Rust trading desk where a news bot and an autopilot read the news and the chart, your limits in code decide, and paper trading is the default. Open source, MIT.',
 };
 
 const steps = ['You set the limits', 'Read', 'Judge', 'Check', 'Trade'];
@@ -111,7 +111,7 @@ export default function HomePage() {
         <h2 className="text-center text-3xl font-bold tracking-tight">Try it with no keys</h2>
         <p className="mt-2 text-center text-fd-muted-foreground">Rust is all you need. Demo mode simulates the market.</p>
         <pre className="mt-6 overflow-x-auto rounded-xl border border-fd-border bg-fd-card p-5 text-left font-mono text-sm leading-relaxed">
-          <code>{`git clone ${repo}.git && cd ai-trader
+          <code>{`git clone ${repo}.git && cd ennead.ai
 cargo build --release
 ADT_ENV_FILE=/dev/null DESK_DEMO_MODE=true DESK_START_NEWSBOT=false ./target/release/adt desk`}</code>
         </pre>

@@ -1,4 +1,4 @@
-# Contributing to Deskpilot
+# Contributing to Ennead AI
 
 Thank you for your interest in contributing!
 

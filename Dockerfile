@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Deskpilot container image (the command inside is `adt`, also linked as `deskpilot`). See deploy/README.md for running it.
+# Ennead AI container image (the command inside is `adt`, also linked as `ennead`). See deploy/README.md for running it.
 #
 #   docker build -t adt:local .
 #
@@ -39,9 +39,9 @@ RUN apt-get update \
  && install -d -o 10001 -g 10001 -m 0700 /data /backups
 
 COPY --from=build /out/adt /usr/local/bin/adt
-# Deskpilot is the product, `adt` its command. The link is a convenience only: hooks,
+# Ennead AI is the product, `adt` its command. The link is a convenience only: hooks,
 # healthchecks and docs keep calling `adt`.
-RUN ln -s adt /usr/local/bin/deskpilot
+RUN ln -s adt /usr/local/bin/ennead
 COPY --chmod=0755 deploy/backup-loop.sh /usr/local/bin/backup-loop.sh
 COPY static /app/static
 
@@ -70,6 +70,6 @@ STOPSIGNAL SIGTERM
 ENTRYPOINT []
 CMD ["adt", "desk"]
 
-LABEL org.opencontainers.image.title="Deskpilot" \
-      org.opencontainers.image.description="Deskpilot: AI agents trade your desk, your limits decide (multi-user; command: adt)" \
+LABEL org.opencontainers.image.title="Ennead AI" \
+      org.opencontainers.image.description="Ennead AI: AI agents trade your desk, your limits decide (multi-user; command: adt)" \
       org.opencontainers.image.licenses="MIT"

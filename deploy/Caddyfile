@@ -1,4 +1,4 @@
-# TLS reverse proxy for the Deskpilot desk (compose profile "proxy"; see deploy/README.md).
+# TLS reverse proxy for the Ennead AI desk (compose profile "proxy"; see deploy/README.md).
 #
 # ADT_DOMAIN: the public DNS name pointing at this host (ports 80 and 443 reachable).
 # Caddy obtains and renews the certificate itself and keeps it in the caddy-data volume.

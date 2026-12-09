@@ -1,6 +1,6 @@
 # Plan
 
-> Note: this plan was written for the Python version. The product is now **Deskpilot**, a
+> Note: this plan was written for the Python version. The product is now **Ennead AI**, a
 > Rust binary whose command is `adt`; read `python -m trader.X` below as `adt X`. The v5 design
 > (providers in the UI, trading rules, chart signals, the mobile-first layout) is in
 > `docs/design/v5.md`.

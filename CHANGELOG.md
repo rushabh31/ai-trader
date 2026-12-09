@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Changed
+- The product is called Ennead AI (short name Ennead) instead of Deskpilot: page titles, the
+  wordmark, `adt --help`, notifications, the systemd description, docs, logos and the Docker
+  image (its convenience link is now `ennead`). The repo is `rushabh31/ennead.ai` and the docs
+  site moved to rushabh.info/ennead.ai. The command stays `adt`; env vars, cookies, DB paths and
+  order tags are unchanged.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added (v5: Deskpilot)

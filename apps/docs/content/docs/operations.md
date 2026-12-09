@@ -160,10 +160,10 @@ adt autopilot cron      # prints crontab lines with your real paths
 Suggested schedule (weekdays, `CRON_TZ=America/New_York`):
 
 ```
-25 9  * * 1-5  cd /path/to/ai-day-trader-agent && timeout 7h adt newsbot run >> data/newsbot.log 2>&1
-50 15 * * 1-5  cd /path/to/ai-day-trader-agent && adt newsbot flatten >> data/newsbot.log 2>&1
-20 16 * * 1-5  cd /path/to/ai-day-trader-agent && adt autopilot score >> data/autopilot.log 2>&1
-40 16 * * 1-5  cd /path/to/ai-day-trader-agent && adt autopilot review >> data/autopilot.log 2>&1
+25 9  * * 1-5  cd /path/to/ennead.ai && timeout 7h adt newsbot run >> data/newsbot.log 2>&1
+50 15 * * 1-5  cd /path/to/ennead.ai && adt newsbot flatten >> data/newsbot.log 2>&1
+20 16 * * 1-5  cd /path/to/ennead.ai && adt autopilot score >> data/autopilot.log 2>&1
+40 16 * * 1-5  cd /path/to/ennead.ai && adt autopilot review >> data/autopilot.log 2>&1
 ```
 
 Do not run cron's `newsbot run` and a desk-started bot at the same time: Alpaca allows one news

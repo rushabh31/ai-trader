@@ -387,7 +387,7 @@
     const exit = o.side === 'sell' && (type === 'limit' || type.startsWith('stop') || type === 'trailing_stop');
     if (a.leg) return `<span class="pf-by-wrap">${by(a.agent)}<span class="pf-by-note">automatic exit</span></span>`;
     if (a.agent === 'other') {
-      const note = exit ? 'exit order, agent not known' : 'not placed by a DeskPilot agent';
+      const note = exit ? 'exit order, agent not known' : 'not placed by a Ennead AI agent';
       return `<span class="pf-by-wrap">${by('other')}<span class="pf-by-note">${note}</span></span>`;
     }
     return by(a.agent);

@@ -5,25 +5,25 @@
  * src/brand.rs (a Rust test checks that they match), nothing else in the JavaScript. Load this
  * file before theme.js on every page. The command line stays `adt` permanently.
  *
- *   Brand.name                 'DeskPilot' (wordmark, toasts, notifications)
+ *   Brand.name                 'Ennead AI' (wordmark, toasts, notifications)
  *   Brand.shortName            PWA / tab short name
  *   Brand.tagline              the headline beside the sign-in form
  *   Brand.cli                  'adt'
- *   Brand.title(page)          '<page> · DeskPilot', or the bare name for an empty page
+ *   Brand.title(page)          '<page> · Ennead AI', or the bare name for an empty page
  *   Brand.setTitle(page)       sets document.title from Brand.title(page)
  *   Brand.updatedMessage       the toast shown when the server version changes under an open page
  *   Brand.homeLabel            aria-label of the wordmark link
  */
 const Brand = (() => {
   'use strict';
-  const name = 'DeskPilot';
+  const name = 'Ennead AI';
   const title = (page) => {
     const p = String(page ?? '').trim();
     return p ? `${p} · ${name}` : name;
   };
   return Object.freeze({
-    name: 'DeskPilot',
-    shortName: 'DeskPilot',
+    name: 'Ennead AI',
+    shortName: 'Ennead',
     tagline: 'Agents watch the market. Your rules decide.',
     cli: 'adt',
     title,

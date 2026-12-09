@@ -79,7 +79,7 @@ const Settings = (() => {
   /** One sentence for an API error, worded for a person. */
   function errText(err, fallback = 'That did not work.') {
     if (!err) return fallback;
-    if (unavailable(err)) return 'This needs a newer DeskPilot server.';
+    if (unavailable(err)) return 'This needs a newer Ennead AI server.';
     if (err.status === 429) return `Too many tries. Wait ${err.retryAfter || 60} seconds and try again.`;
     if (err.status === 503) return 'This server cannot store keys yet. The person who runs it can fix that with: adt auth keygen';
     if (err.status === 403 && err.code === 'forbidden' && S.user && S.user.role === 'viewer') return 'You have view-only access, so you cannot change this.';
@@ -228,7 +228,7 @@ const Settings = (() => {
       const main = document.getElementById('main');
       const box = el('div', 'notice notice-bad st-boot-error');
       box.setAttribute('role', 'alert');
-      box.textContent = err && err.network ? "Can't reach the DeskPilot server. Check that it is running, then reload this page." : `Settings could not load: ${errText(err)}`;
+      box.textContent = err && err.network ? "Can't reach the Ennead AI server. Check that it is running, then reload this page." : `Settings could not load: ${errText(err)}`;
       main.prepend(box);
       return;
     }

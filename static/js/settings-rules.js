@@ -153,7 +153,7 @@
     } catch (err) {
       if (err.redirecting) return;
       R.root.innerHTML = Settings.unavailable(err)
-        ? '<div class="notice notice-info" role="alert">Trading rules need a newer DeskPilot server. Until then the autopilot uses the server defaults.</div>'
+        ? '<div class="notice notice-info" role="alert">Trading rules need a newer Ennead AI server. Until then the autopilot uses the server defaults.</div>'
         : `<div class="notice notice-bad" role="alert"><b>Your rules could not load.</b> ${esc(Settings.sentence(Settings.errText(err)))} <button type="button" class="btn btn-sm rl-retry" data-r="retry">${ic('refresh')}Try again</button></div>`;
       const retry = R.root.querySelector('[data-r="retry"]');
       if (retry) retry.addEventListener('click', () => { Settings.busy(retry, true); load(); });

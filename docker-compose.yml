@@ -1,4 +1,4 @@
-# Deskpilot (command: adt): multi-user desk in Docker. Read deploy/README.md first.
+# Ennead AI (command: adt): multi-user desk in Docker. Read deploy/README.md first.
 #
 #   docker compose build
 #   docker compose run --rm migrate                 # create or upgrade auth.db

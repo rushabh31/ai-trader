@@ -313,7 +313,7 @@
     const box = S.root.querySelector('[data-c="order"]');
     const note = S.root.querySelector('[data-c="ordernote"]');
     const hide = (text) => { box.hidden = true; box.innerHTML = ''; note.hidden = !text; note.textContent = text || ''; };
-    if (S.sel === null) { hide('Choosing which model reads first needs a newer DeskPilot server.'); return; }
+    if (S.sel === null) { hide('Choosing which model reads first needs a newer Ennead AI server.'); return; }
     if (!S.sel) { hide(''); return; }
     const list = S.sel.judge_chain || [];
     const kinds = new Map((S.cx.providers || []).map((p) => [p.provider, p.kind]));

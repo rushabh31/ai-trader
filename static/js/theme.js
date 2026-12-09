@@ -21,15 +21,15 @@
   const assetQuery = ((document.currentScript?.src || '').match(/[?&]v=[^&]+/) || [''])[0].replace(/^&/, '?');
   const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: not remembered */ } };
-  // Dark is the default; light is a choice.
-  root.dataset.theme = read('adt_theme') === 'light' ? 'light' : 'dark';
+  // Light is the default; dark is a choice.
+  root.dataset.theme = read('adt_theme') === 'dark' ? 'dark' : 'light';
   if (read('adt_cb') === 'on') root.dataset.cb = 'on'; else delete root.dataset.cb;
   // The browser's own chrome follows the page theme, whatever the system says.
-  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#0A0C10' : '#F4F5F7'));
+  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#09090B' : '#F3F5FB'));
   syncChrome();
 
   function set(theme) {
-    root.dataset.theme = theme === 'light' ? 'light' : 'dark';
+    root.dataset.theme = theme === 'dark' ? 'dark' : 'light';
     write('adt_theme', root.dataset.theme);
     syncChrome();
     window.dispatchEvent(new Event('themechange'));
@@ -50,13 +50,13 @@
     if (!probe) { probe = document.createElement('i'); probe.hidden = true; document.body.appendChild(probe); }
     probe.style.color = `var(--${token})`;
     const parts = getComputedStyle(probe).color.match(/[\d.]+/g);
-    if (!parts) return '#8490A0';
+    if (!parts) return getComputedStyle(root).getPropertyValue('--text-3').trim();
     const [r, g, b, a = 1] = parts;
     return `rgba(${r}, ${g}, ${b}, ${alpha ?? a})`;
   }
 
   const chartOptions = (extra = {}) => ({
-    // Transparent: the card shows through. Axis figures are Inter with tabular numerals, like every figure.
+    // Transparent: the card shows through. Axis figures are Geist with tabular numerals, like every figure.
     layout: { background: { color: 'transparent' }, textColor: color('text-3'), fontFamily: getComputedStyle(root).getPropertyValue('--num').trim() || getComputedStyle(document.body).fontFamily, fontSize: 12, attributionLogo: false },
     grid: { vertLines: { visible: false }, horzLines: { color: color('text', 0.06) } },
     crosshair: {

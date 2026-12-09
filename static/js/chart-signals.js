@@ -46,7 +46,7 @@
 const ChartSignals = (() => {
   'use strict';
 
-  const BTN_H = 24;             // lane button height; its ::before makes the hit area 44 px
+  const BTN_H = 22;             // lane pill height; on touch the button itself is 44 px (chart.css)
   const PAD = 4;                // lane buttons closer than this overlap
   const RUN_GAP = 3;            // bars: signals this close on one side fold into one count
   const FAIL_GAP = 20 * 60;     // seconds: failures of one side by one agent this close fold together
@@ -135,12 +135,26 @@ const ChartSignals = (() => {
     stop: '<svg class="cs-tag-ic" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M4 1.5h4L10.5 4v4L8 10.5H4L1.5 8V4z"/></svg>',
   };
 
-  /** Width of a lane button from its content (Inter 12 px bold, tabular digits). */
+  /* Width of one digit in the lane font (the --num face, 12 px, weight 700). Measured, not assumed,
+     so a count such as "212" never clips whatever face the page loaded; reset when fonts finish loading. */
+  let digitW = 0;
+  const measureDigit = () => {
+    if (digitW) return digitW;
+    const cs = getComputedStyle(document.documentElement);
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return 7.8;
+    ctx.font = `700 12px ${cs.getPropertyValue('--num').trim() || cs.fontFamily}`;
+    digitW = Math.max(...[...'0123456789'].map((d) => ctx.measureText(d).width)) || 7.8;
+    return digitW;
+  };
+
+  /** Width of a lane button from its content: padding, border, arrow, then the digits. */
   function btnWidth(kind, label) {
     const digits = label ? String(label).length : 0;
-    if (kind === 'failed') return Math.round(12 + 20 + 3 + 12 + (digits ? 3 + digits * 7.3 : 0));
+    const text = digits ? 3 + digits * measureDigit() : 0;
+    if (kind === 'failed') return Math.round(13 + 16 + 3 + 12 + text + 2);
     if (kind === 'placed' && !digits) return BTN_H;
-    return Math.max(BTN_H, Math.round(12 + 9 + (digits ? 3 + digits * 7.3 : 0)));
+    return Math.max(BTN_H, Math.round(12 + 3 + 10 + text + 2));
   }
 
   function attach(chart, candleSeries, paneEl, opts = {}) {
@@ -255,6 +269,8 @@ const ChartSignals = (() => {
       if (raf || destroyed) return;
       raf = requestAnimationFrame(() => { raf = 0; layout(); });
     }
+    // Geist loads after first paint: measure the digits again once it is in.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { digitW = 0; schedule(); });
 
     /* ── lane items ── */
     function makeItem(lane, kind, side, members, xs) {
@@ -426,8 +442,8 @@ const ChartSignals = (() => {
     }
     function renderLanes(sigBars, runs, ord, { plotW, laneH, spacing }) {
       const frag = document.createDocumentFragment();
-      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: 0, width: plotW, height: laneH - 4, rx: 6 }));
-      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: laneH, width: plotW, height: laneH - 4, rx: 6 }));
+      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: 0, width: plotW, height: laneH - 4, rx: (laneH - 4) / 2 }));
+      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: laneH, width: plotW, height: laneH - 4, rx: (laneH - 4) / 2 }));
       const cols = [...sigBars.values()];
       const both = cols.some((c) => c.side === 'buy') && cols.some((c) => c.side === 'sell');
       const max = cols.reduce((m, c) => Math.max(m, c.members.length), 1);
@@ -482,6 +498,7 @@ const ChartSignals = (() => {
       return c.join(' ');
     }
     function renderButtons(row, laneH) {
+      const coarse = window.matchMedia('(pointer:coarse)').matches;
       const keep = new Set();
       const focusedKey = document.activeElement && list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       const ordered = row.slice().sort((a, b) => a.cx - b.cx || (a.lane === 'signals' ? -1 : 1));
@@ -511,10 +528,13 @@ const ChartSignals = (() => {
         b.setAttribute('aria-pressed', String(isSel));
         b.classList.toggle('is-selected', isSel);
         if (hot === it.key) b.classList.add('is-hot');
-        const top = (it.lane === 'signals' ? 0 : laneH) + Math.round((laneH - 4 - BTN_H) / 2);
+        const top = (it.lane === 'signals' ? 0 : laneH) + Math.round((laneH - 4 - (coarse ? 44 : BTN_H)) / 2);
         b.style.top = `${top}px`;
-        b.style.left = `${Math.round(it.cx - it.w / 2)}px`;
-        b.style.width = `${it.w}px`;
+        // On touch the button is the 44 px target and the pill (--bw) sits centred inside it.
+        const boxW = coarse ? Math.max(it.w, 44) : it.w;
+        b.style.left = `${Math.round(it.cx - boxW / 2)}px`;
+        b.style.width = `${boxW}px`;
+        b.style.setProperty('--bw', `${it.w}px`);
         b._item = it;
       }
       for (const [key, b] of buttons) if (!keep.has(key)) { b.remove(); buttons.delete(key); }

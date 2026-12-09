@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Agents</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</style>
+<style>
+body{margin:0}
+.dp{--bg:#07090D;--shell:#0B0E14;--s1:#10141B;--s2:#171C26;--s3:#202735;--line:#1D232E;--line2:#2D3545;--edge:#65718A;
+--tx:#F3F5F8;--tx2:#B5BDCA;--tx3:#8A95A8;--ac:#7CA8FF;--acS:#14223E;--acT:#06101F;
+--up:#3DDC97;--upS:#0E2C21;--upT:#03170E;--dn:#FF7B72;--dnS:#3A1918;--dnT:#1F0705;
+--pp:#B9A2FF;--ppS:#221B3F;--ppT:#120B2B;--lv:#F5B83D;--lvS:#372A0B;--lvT:#1C1300;--lvX:#F5B83D;
+--a1:#5CC8D7;--a2:#8FB4FF;--a3:#E6A6EC;--a4:#D9B98A;
+--hl:rgba(255,255,255,.045);--cardsh:inset 0 1px 0 rgba(255,255,255,.045);
+--sh2:0 16px 40px -12px rgba(0,0,0,.72),0 2px 6px rgba(0,0,0,.4);--sh3:0 40px 96px -24px rgba(0,0,0,.85),0 8px 24px rgba(0,0,0,.45);--scrim:rgba(3,5,9,.62);
+--e-out:cubic-bezier(.22,1,.36,1);--e-in:cubic-bezier(.4,0,1,1);
+font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.5;color:var(--tx);background:var(--bg);
+font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;position:relative}
+.dp[data-theme="light"]{--bg:#F4F5F7;--shell:#FFFFFF;--s1:#FFFFFF;--s2:#EFF1F4;--s3:#E2E6EB;--line:#E2E5EA;--line2:#C5CBD5;--edge:#7A8494;
+--tx:#0C1016;--tx2:#414B59;--tx3:#5A6575;--ac:#1F56E0;--acS:#E5EDFF;--acT:#FFFFFF;
+--up:#056E49;--upS:#DBF3E7;--upT:#FFFFFF;--dn:#B93127;--dnS:#FBE5E2;--dnT:#FFFFFF;
+--pp:#5F38C8;--ppS:#ECE6FB;--ppT:#FFFFFF;--lv:#F2B233;--lvS:#FFF1CF;--lvT:#1C1300;--lvX:#7F5200;
+--a1:#0B7285;--a2:#2A5BD0;--a3:#9A3AA6;--a4:#7A5A1E;
+--hl:rgba(255,255,255,0);--cardsh:0 1px 2px rgba(16,24,40,.05);
+--sh2:0 16px 40px -12px rgba(16,24,40,.22),0 2px 6px rgba(16,24,40,.08);--sh3:0 40px 96px -24px rgba(16,24,40,.32),0 8px 24px rgba(16,24,40,.1);--scrim:rgba(12,16,22,.38)}
+.dp[data-cb="on"]{--up:#6CB6FF;--upS:#12273F;--upT:#04182B;--dn:#FFA44D;--dnS:#38260F;--dnT:#1F1200}
+.dp[data-theme="light"][data-cb="on"]{--up:#1558B8;--upS:#DFEBFB;--upT:#FFFFFF;--dn:#A34F00;--dnS:#FBEBD8;--dnT:#FFFFFF}
+.dp *{box-sizing:border-box}
+sc-if,sc-for{display:contents}
+.dp button,.dp input,.dp select{font:inherit;color:inherit;font-variant-numeric:inherit}
+.dp button{cursor:pointer}
+.dp :focus-visible,.dp .is-focus{outline:2px solid var(--ac);outline-offset:2px}
+.dp a{color:var(--ac);text-underline-offset:3px}
+.dp h1,.dp h2,.dp h3,.dp p{margin:0}
+.dp svg{flex:none}
+/* type */
+.hero{font-size:56px;font-weight:650;letter-spacing:-.04em;line-height:1}
+.figl{font-size:34px;font-weight:650;letter-spacing:-.03em;line-height:1.1}
+.fig{font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.25}
+.h1{font-size:26px;font-weight:650;letter-spacing:-.025em;line-height:1.2}
+.h2{font-size:18px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+.h3{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.lbl{font-size:12px;font-weight:500;color:var(--tx3);line-height:1.35}
+.sm{font-size:13px}.xs{font-size:12px}.t2{color:var(--tx2)}.t3{color:var(--tx3)}.b{font-weight:600}
+.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:.92em}
+.nw{white-space:nowrap}.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* layout helpers */
+.row{display:flex;align-items:center}.col{display:flex;flex-direction:column}.sp{flex:1 1 0;min-width:0}
+.g4{gap:4px}.g6{gap:6px}.g8{gap:8px}.g12{gap:12px}.g16{gap:16px}.g24{gap:24px}
+.r{text-align:right}
+/* delta: arrow + sign, never colour alone */
+.d{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+.d.up,.up{color:var(--up)}.d.dn,.dn{color:var(--dn)}.d.flat{color:var(--tx2)}
+/* card */
+.card{background:var(--s1);border:1px solid var(--line);border-radius:16px;box-shadow:var(--cardsh)}
+.card-h{display:flex;align-items:center;gap:10px;padding:18px 20px 12px}
+.hr{height:1px;background:var(--line);border:0;margin:0}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:12px;border:1px solid transparent;font-weight:600;font-size:14px;
+white-space:nowrap;text-decoration:none;transition:background .12s var(--e-out),transform .12s var(--e-out),opacity .12s,box-shadow .12s;user-select:none}
+.btn:active,.btn.is-active{transform:scale(.975)}
+.btn-pri{background:var(--tx);color:var(--bg)}.btn-pri:hover,.btn-pri.is-hover{opacity:.9}.btn-pri:active,.btn-pri.is-active{opacity:.8}
+.btn-sec{background:var(--s2);border-color:var(--line2);color:var(--tx)}.btn-sec:hover,.btn-sec.is-hover{background:var(--s3)}.btn-sec:active,.btn-sec.is-active{background:var(--line2)}
+.btn-ghost{background:transparent;color:var(--tx2)}.btn-ghost:hover,.btn-ghost.is-hover{background:var(--s2);color:var(--tx)}.btn-ghost:active,.btn-ghost.is-active{background:var(--s3)}
+.btn-link{background:transparent;color:var(--ac);padding:0 8px}.btn-link:hover{background:var(--acS)}
+.btn-buy{background:var(--up);color:var(--upT)}.btn-sell{background:var(--dn);color:var(--dnT)}
+.btn-buy:hover,.btn-sell:hover,.btn-buy.is-hover,.btn-sell.is-hover{filter:brightness(1.07)}.btn-buy:active,.btn-sell:active,.btn-buy.is-active,.btn-sell.is-active{filter:brightness(.92)}
+.btn-stop{background:transparent;border-color:var(--line2);color:var(--dn)}.btn-stop:hover,.btn-stop.is-hover{background:var(--dnS)}
+.btn-danger{background:var(--dn);color:var(--dnT)}
+.btn-sm{height:36px;padding:0 12px;font-size:13px;border-radius:10px;gap:6px}
+.btn-lg{height:52px;font-size:15px;border-radius:14px;padding:0 20px}
+.btn-block{width:100%}
+.btn[disabled],.btn.is-dis{opacity:.42;cursor:not-allowed;transform:none}
+.btn.is-load{position:relative;color:transparent!important;pointer-events:none}
+.btn.is-load::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;border:2px solid var(--spin,var(--bg));border-right-color:transparent;animation:dpSpin .7s linear infinite}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:var(--tx2);transition:background .12s}
+.ibtn:hover{background:var(--s2);color:var(--tx)}.ibtn:active{background:var(--s3)}
+.ibtn-sm{width:36px;height:36px;border-radius:10px}
+/* segmented */
+.seg{display:inline-flex;padding:3px;gap:2px;background:var(--s2);border-radius:12px;border:1px solid var(--line)}
+.seg button{height:36px;min-width:44px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--tx2);font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;transition:background .16s var(--e-out),color .16s}
+.seg button:hover{color:var(--tx)}
+.seg button[aria-pressed="true"]{background:var(--s1);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.28),inset 0 0 0 1px var(--line2)}
+.seg button[aria-disabled="true"]{color:var(--tx3);cursor:not-allowed}
+.seg-block{display:flex}.seg-block button{flex:1;padding:0 8px}
+/* fields */
+.field{display:flex;flex-direction:column;gap:6px}
+.inp{height:44px;width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:12px;background:var(--bg);color:var(--tx);font-size:14px;outline:0;transition:border-color .12s,box-shadow .12s}
+.inp:hover,.inp.is-hover{border-color:var(--tx2)}
+.inp:focus,.inp.is-focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acS);outline:0}
+.inp.is-err{border-color:var(--dn);box-shadow:0 0 0 3px var(--dnS)}
+.inp[disabled],.inp.is-dis{opacity:.5;background:var(--s2)}
+.inp::placeholder{color:var(--tx3)}
+.help{font-size:12px;color:var(--tx3)}.help.err{color:var(--dn);display:flex;gap:6px;align-items:center}
+.sel{position:relative}.sel select,.sel .inp{appearance:none;-webkit-appearance:none;padding-right:36px}
+.sel>svg{position:absolute;right:12px;top:13px;pointer-events:none;color:var(--tx2)}
+.stepper{display:flex;gap:8px}.stepper .inp{text-align:center;font-weight:600;font-size:17px}
+.stepper button{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line2);background:var(--s2);color:var(--tx);display:inline-flex;align-items:center;justify-content:center}
+.stepper button:hover{background:var(--s3)}
+.sw{position:relative;width:44px;height:26px;border-radius:13px;border:1px solid var(--edge);background:var(--s3);padding:0;flex:none;transition:background .16s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--tx2);transition:transform .2s var(--e-out),background .16s}
+.sw[aria-checked="true"]{background:var(--ac);border-color:var(--ac)}.sw[aria-checked="true"]::after{transform:translateX(18px);background:var(--acT)}
+.range{-webkit-appearance:none;appearance:none;height:44px;background:transparent;accent-color:var(--ac);width:100%}
+/* chips and pills */
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line2);background:transparent;color:var(--tx2);font-weight:550;font-size:13px;white-space:nowrap;transition:background .12s,color .12s}
+.chip:hover,.chip.is-hover{background:var(--s2);color:var(--tx)}
+.chip[aria-pressed="true"]{background:var(--tx);border-color:var(--tx);color:var(--bg)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:var(--s2);color:var(--tx2);font-size:12px;font-weight:600;white-space:nowrap;line-height:1}
+.pill-ok{background:var(--upS);color:var(--up)}.pill-bad{background:var(--dnS);color:var(--dn)}.pill-pp{background:var(--ppS);color:var(--pp)}
+.pill-lv{background:var(--lvS);color:var(--lvX)}.pill-ac{background:var(--acS);color:var(--ac)}.pill-line{background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--up);flex:none;display:inline-block}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:var(--s3);color:var(--tx2);font-size:12px;font-weight:600;box-shadow:inset 0 -1px 0 var(--line2)}
+/* signal chip: side arrow + word + confidence; solid placed, outline signal only, struck failed */
+.sig{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:650;white-space:nowrap}
+.sig.buy{color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}.sig.sell{color:var(--dn);box-shadow:inset 0 0 0 1px var(--dn)}
+.sig.buy.placed{background:var(--up);color:var(--upT);box-shadow:none}.sig.sell.placed{background:var(--dn);color:var(--dnT);box-shadow:none}
+.sig.failed{color:var(--dn);box-shadow:inset 0 0 0 1px var(--dn);background:var(--dnS)}.sig.failed s{text-decoration-thickness:1.5px}
+.sig.mute{color:var(--tx2);box-shadow:inset 0 0 0 1px var(--line2)}
+/* agent glyph and symbol tile */
+.ag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--s2);color:var(--tx2);flex:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.ag.a1{color:var(--a1)}.ag.a2{color:var(--a2)}.ag.a3{color:var(--a3)}.ag.a4{color:var(--a4)}
+.ag-sm{width:22px;height:22px}
+.sym{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--s2);color:var(--tx);font-weight:700;font-size:12px;letter-spacing:0;flex:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.sym-lg{width:48px;height:48px;border-radius:14px;font-size:13px}
+/* table */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-size:12px;font-weight:500;color:var(--tx3);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:0 12px;height:64px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl tbody tr{transition:background .12s}.tbl tbody tr:hover,.tbl tbody tr.is-hover{background:var(--s2)}
+.tbl th.r,.tbl td.r{text-align:right}
+.tbl tr.is-sel{background:var(--acS)}
+/* stop to target track */
+.trk{position:relative;height:6px;border-radius:3px;background:var(--s3);width:120px;flex:none}
+.trk i{position:absolute;top:-4px;width:2px;height:14px;background:var(--tx3);border-radius:1px}
+.trk b{position:absolute;top:-4px;width:14px;height:14px;margin-left:-7px;border-radius:50%;border:3px solid var(--s1);background:var(--tx)}
+.trk b.up{background:var(--up)}.trk b.dn{background:var(--dn)}
+.trk em{position:absolute;top:0;height:6px;border-radius:3px;opacity:.45}
+.trk em.up{background:var(--up)}.trk em.dn{background:var(--dn)}
+/* popover, menu, tooltip */
+.pop{position:absolute;z-index:30;background:var(--s2);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--sh2);animation:dpPop .2s var(--e-out)}
+.menu{padding:6px;min-width:220px}
+.menu button,.menu a{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 10px;border:0;border-radius:10px;background:transparent;color:var(--tx);text-align:left;text-decoration:none;font-size:14px}
+.menu button:hover,.menu a:hover{background:var(--s3)}
+.menu button[aria-disabled="true"]{color:var(--tx3);cursor:not-allowed}.menu button[aria-disabled="true"]:hover{background:transparent}
+.tip{position:absolute;z-index:40;padding:7px 10px;border-radius:9px;background:var(--tx);color:var(--bg);font-size:12px;font-weight:550;white-space:nowrap;box-shadow:var(--sh2)}
+/* sheet */
+.scrim{position:absolute;inset:0;z-index:50;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:dpFade .2s var(--e-out)}
+.sheet{position:absolute;z-index:60;background:var(--s1);border:1px solid var(--line2);border-radius:24px;box-shadow:var(--sh3);animation:dpSheet .32s var(--e-out)}
+.sheet-h{display:flex;align-items:center;gap:12px;padding:20px 24px 12px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.facts dt,.facts dd{margin:0;padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.facts dt{color:var(--tx3)}.facts dd{text-align:right;font-weight:600}
+.facts dt:nth-last-child(2),.facts dd:last-child{border-bottom:0}
+/* toast */
+.toast{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 10px 10px 16px;border-radius:16px;background:var(--s2);border:1px solid var(--line2);box-shadow:var(--sh2);font-size:14px;animation:dpToast .32s var(--e-out)}
+/* notice */
+.note{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:var(--s2);font-size:13px;line-height:1.5;color:var(--tx2)}
+.note>svg{margin-top:1px}
+.note-bad{background:var(--dnS);color:var(--tx)}.note-bad>svg{color:var(--dn)}
+.note-ac{background:var(--acS);color:var(--tx)}.note-ac>svg{color:var(--ac)}
+.note-pp{background:var(--ppS);color:var(--tx)}.note-pp>svg{color:var(--pp)}
+.note-ok{background:var(--upS);color:var(--tx)}.note-ok>svg{color:var(--up)}
+/* tabs */
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--line)}
+.tabs button{position:relative;height:44px;padding:0;border:0;background:transparent;color:var(--tx3);font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.tabs button:hover{color:var(--tx)}
+.tabs button[aria-selected="true"]{color:var(--tx)}
+.tabs button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--tx);border-radius:2px 2px 0 0}
+/* skeleton, empty */
+.sk{display:block;border-radius:8px;background:linear-gradient(90deg,var(--s2) 0%,var(--s3) 45%,var(--s2) 90%);background-size:200% 100%;animation:dpShim 1.4s linear infinite}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:28px 24px;color:var(--tx3)}
+.empty .ei{width:48px;height:48px;border-radius:16px;background:var(--s2);color:var(--tx2);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+/* shell */
+.top{height:64px;display:flex;align-items:center;gap:4px;padding:0 24px;background:var(--shell);border-bottom:1px solid var(--line);position:relative;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--tx)!important;text-decoration:none;margin-right:24px}
+.nav{display:flex;height:64px}
+.nav a{position:relative;display:inline-flex;align-items:center;gap:8px;height:64px;padding:0 14px;color:var(--tx3);font-weight:550;font-size:14px;text-decoration:none;transition:color .12s}
+.nav a:hover{color:var(--tx)}
+.nav a[aria-current="page"]{color:var(--tx)}
+.nav a[aria-current="page"]::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;background:var(--tx);border-radius:2px 2px 0 0}
+.search{display:flex;align-items:center;gap:10px;height:40px;width:300px;padding:0 8px 0 12px;border-radius:12px;background:var(--s1);border:1px solid var(--edge);color:var(--tx3);font-size:14px;margin-right:8px}
+.user{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 8px 0 6px;border:0;border-radius:12px;background:transparent;color:var(--tx);font-weight:550}
+.user:hover{background:var(--s2)}
+.ava{width:30px;height:30px;border-radius:50%;background:var(--acS);color:var(--ac);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.rail{height:44px;display:flex;align-items:center;gap:12px;padding:0 24px;background:var(--shell);border-bottom:1px solid var(--line);font-size:13px;color:var(--tx2);position:relative;z-index:15}
+.dp[data-mode="paper"] .rail{background:linear-gradient(90deg,var(--ppS),var(--shell) 55%)}
+.modechip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 9px;border-radius:14px;font-weight:650;font-size:12.5px;white-space:nowrap}
+.modechip.m-sig{background:var(--s3);color:var(--tx)}.modechip.m-pp{background:var(--pp);color:var(--ppT)}
+.page{width:1240px;margin:0 auto;padding:28px 0 56px}
+/* chart bits */
+.axt{position:absolute;right:0;height:20px;padding:0 5px;border-radius:5px;font-size:12px;font-weight:650;display:flex;align-items:center;gap:4px;white-space:nowrap;line-height:1}
+.lane-btn{position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;min-width:22px;padding:0 7px;border-radius:11px;border:0;font-size:12px;font-weight:700;line-height:1;white-space:nowrap}
+.lane-btn::before{content:"";position:absolute;inset:-11px -6px}
+.lane-btn.buy{background:transparent;color:var(--up);box-shadow:inset 0 0 0 1.5px var(--up)}
+.lane-btn.sell{background:transparent;color:var(--dn);box-shadow:inset 0 0 0 1.5px var(--dn)}
+.lane-btn.placed{background:var(--up);color:var(--upT);box-shadow:none}
+.lane-btn.failed{background:var(--dnS);color:var(--dn);box-shadow:inset 0 0 0 1.5px var(--dn)}
+.lane-btn[aria-pressed="true"]{outline:2px solid var(--tx);outline-offset:2px}
+/* annotation (board notes, not product UI) */
+.anno{font-size:12px;font-weight:600;color:var(--ac);display:inline-flex;align-items:center;gap:6px}
+.stepn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--tx);color:var(--bg);font-size:12px;font-weight:700;flex:none}
+@keyframes dpSpin{to{transform:rotate(360deg)}}
+@keyframes dpShim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes dpPop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes dpFade{from{opacity:0}to{opacity:1}}
+@keyframes dpSheet{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes dpToast{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes dpPulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes dpTick{0%{background:var(--tickc,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.dp *{animation-duration:.01ms!important;animation-iteration-count:1!important}.dp .btn:active{transform:none}.dp .sk{animation:none}.dp .sw::after{transition:none}}
+</style>
+</helmet>
+<div class="dp" data-theme="{{ theme }}" data-mode="{{ mode }}" data-cb="{{ cb }}" style="width:1440px;min-height:1700px;">
+<header class="top">
+<a class="brand" href="Home.dc.html"><svg aria-hidden="true" width="30" height="30" sc-camel-view-box="0 0 30 30"><rect width="30" height="30" rx="9" style="fill:var(--tx)"></rect><path d="M15 6.5 22 22l-7-3.6L8 22z" style="fill:var(--bg)"></path></svg>Ennead AI</a>
+<nav class="nav" aria-label="Main"><a href="Home.dc.html"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg>Home</a><a href="Trade.dc.html"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M7 4v3M7 15v5M5 7h4v8H5zM17 3v5M17 14v6M15 8h4v6h-4z"></path></svg>Trade</a><a href="Agents.dc.html" aria-current="page"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 3v3M6 6h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM9 12v2M15 12v2M2 12v3M22 12v3"></path></svg>Agents</a><a href="Portfolio.dc.html"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M4 7h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"></path></svg>Portfolio</a><a href="Settings.dc.html"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"></path></svg>Settings</a></nav>
+<span class="sp"></span>
+<div class="search" role="search"><svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-3.5-3.5"></path></svg><span class="sp">Search a symbol or jump to a page</span><span class="kbd">/</span></div>
+<button type="button" class="ibtn" sc-camel-on-click="{{ toggleTheme }}" aria-label="Switch between dark and light theme"><sc-if value="{{ isDark }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"></path></svg></sc-if><sc-if value="{{ isLight }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></sc-if></button>
+<button type="button" class="user" aria-label="Account menu for rushabh"><span class="ava">R</span>rushabh<svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tx3)"><path d="M6 9l6 6 6-6"></path></svg></button>
+</header>
+<div class="rail">
+<sc-if value="{{ isSignals }}" hint-placeholder-val="{{ true }}"><span class="modechip m-sig"><svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path></svg>Signals only</span><span><b style="color:var(--tx)">Nothing is ordered.</b> The autopilot only shows what it would buy or sell.</span></sc-if>
+<sc-if value="{{ isPaper }}" hint-placeholder-val="{{ false }}"><span class="modechip m-pp"><svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4"></path></svg>Paper</span><span><b style="color:var(--tx)">Pretend money.</b> The autopilot places orders in your Alpaca paper account.</span></sc-if>
+<span class="sp"></span>
+<span class="row g6 nw"><span class="dot"></span>Streaming</span>
+<span class="row g6 nw t3" style="margin-left:8px"><svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>Live is locked</span>
+<div style="position:relative;margin-left:8px"><button type="button" class="btn btn-sm btn-sec" style="height:32px" sc-camel-on-click="{{ toggleMode }}" aria-haspopup="menu" aria-expanded="{{ modeOpen }}">Change mode<svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 9l6 6 6-6"></path></svg></button>
+<sc-if value="{{ modeOpen }}" hint-placeholder-val="{{ false }}"><div class="pop menu" role="menu" aria-label="Autopilot mode" style="right:0;top:42px;width:340px">
+<div class="lbl" style="padding:8px 10px 4px">Autopilot mode</div>
+<button type="button" role="menuitemradio" aria-checked="{{ isSignals }}" sc-camel-on-click="{{ setSignals }}"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path></svg><span class="sp"><span class="b" style="display:block">Signals only</span><span class="xs t3">Shows what it would do. Nothing is ordered.</span></span><sc-if value="{{ isSignals }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if></button>
+<button type="button" role="menuitemradio" aria-checked="{{ isPaper }}" sc-camel-on-click="{{ setPaper }}"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4"></path></svg><span class="sp"><span class="b" style="display:block">Paper</span><span class="xs t3">Places orders with pretend money.</span></span><sc-if value="{{ isPaper }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if></button>
+<button type="button" role="menuitemradio" aria-checked="false" aria-disabled="true"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg><span class="sp"><span class="b" style="display:block">Live</span><span class="xs t3">Locked. Live trading is switched off on this server.</span></span></button>
+</div></sc-if></div>
+</div>
+<main class="page">
+<div class="row g16" style="margin-bottom:24px"><div class="sp"><h1 class="h1">Agents</h1><p class="t3" style="margin-top:4px">Who trades for you, and how each one is doing</p></div>
+<div class="seg" role="group" aria-label="Time range"><sc-for list="{{ ranges }}" as="t" hint-placeholder-count="4"><button type="button" aria-pressed="{{ t.on }}" sc-camel-on-click="{{ t.pick }}">{{ t.id }}</button></sc-for></div>
+<button type="button" class="btn btn-stop"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M8 5v14M16 5v14"></path></svg>Pause trading</button></div>
+<section class="card" style="padding-bottom:6px" aria-label="How each agent is doing">
+<div style="padding:8px 8px 0"><sc-raw-table class="tbl"><sc-raw-thead><sc-raw-tr><sc-raw-th>Agent</sc-raw-th><sc-raw-th class="r">Booked profit, {{ rangeWord }}</sc-raw-th><sc-raw-th class="r">Entries</sc-raw-th><sc-raw-th class="r">Closed trades</sc-raw-th><sc-raw-th class="r">Won</sc-raw-th><sc-raw-th class="r">Open now</sc-raw-th><sc-raw-th class="r" style="width:120px"><span style="position:absolute;width:1px;height:1px;overflow:hidden">Control</span></sc-raw-th></sc-raw-tr></sc-raw-thead><sc-raw-tbody>
+<sc-raw-tr><sc-raw-td><span class="row g12"><span class="ag a1"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM15.5 8.5l-2 5-5 2 2-5z"></path></svg></span><span><span class="row g8"><span class="b">Autopilot</span><span class="pill pill-ok"><span class="dot" style="width:6px;height:6px"></span>Running</span></span><span class="xs t3" style="display:block">Scans the 10 most active stocks · next check in 4:29</span></span></span></sc-raw-td>
+<sc-raw-td class="r b">$0.00</sc-raw-td><sc-raw-td class="r"><span class="b">1 of 3</span> <span class="t3">today</span></sc-raw-td><sc-raw-td class="r">0</sc-raw-td><sc-raw-td class="r t3">–</sc-raw-td><sc-raw-td class="r"><span class="d up "><svg aria-hidden="true" width="9" height="9" sc-camel-view-box="0 0 10 10" style="fill:currentColor"><path d="M5 1l4.5 8h-9z"></path></svg>+$144.08</span></sc-raw-td><sc-raw-td class="r"><button type="button" class="btn btn-stop btn-sm"><svg aria-hidden="true" width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 6h12v12H6z"></path></svg>Stop</button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><span class="row g12"><span class="ag a2"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"></path></svg></span><span><span class="row g8"><span class="b">News bot</span><span class="pill ">Off</span></span><span class="xs t3" style="display:block">Scores headlines with an AI model</span></span></span></sc-raw-td>
+<sc-raw-td class="r b">$0.00</sc-raw-td><sc-raw-td class="r"><span class="b">0 of 5</span> <span class="t3">today</span></sc-raw-td><sc-raw-td class="r">0</sc-raw-td><sc-raw-td class="r t3">–</sc-raw-td><sc-raw-td class="r">$0.00</sc-raw-td><sc-raw-td class="r"><button type="button" class="btn btn-sec btn-sm"><svg aria-hidden="true" width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M7 4.5v15l12-7.5z"></path></svg>Start</button></sc-raw-td></sc-raw-tr>
+<sc-raw-tr><sc-raw-td><span class="row g12"><span class="ag a3"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"></path></svg></span><span><span class="row g8"><span class="b">You</span><span class="pill pill-line">Manual</span></span><span class="xs t3" style="display:block">Orders you send from the ticket</span></span></span></sc-raw-td>
+<sc-raw-td class="r b">$0.00</sc-raw-td><sc-raw-td class="r">0</sc-raw-td><sc-raw-td class="r">0</sc-raw-td><sc-raw-td class="r t3">–</sc-raw-td><sc-raw-td class="r">$0.00</sc-raw-td><sc-raw-td class="r"><a class="btn btn-ghost btn-sm" href="Trade.dc.html">Trade<svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a></sc-raw-td></sc-raw-tr>
+<sc-raw-tr style="background:var(--s2)"><sc-raw-td style="border-radius:10px 0 0 10px"><span class="row g12"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"></path></svg></span><span class="b">All agents</span></span></sc-raw-td><sc-raw-td class="r b">$0.00</sc-raw-td><sc-raw-td class="r b">1</sc-raw-td><sc-raw-td class="r b">0</sc-raw-td><sc-raw-td class="r t3">–</sc-raw-td><sc-raw-td class="r"><span class="d up "><svg aria-hidden="true" width="9" height="9" sc-camel-view-box="0 0 10 10" style="fill:currentColor"><path d="M5 1l4.5 8h-9z"></path></svg>+$145.51</span></sc-raw-td><sc-raw-td style="border-radius:0 10px 10px 0"></sc-raw-td></sc-raw-tr>
+</sc-raw-tbody></sc-raw-table></div>
+<p class="xs t3" style="padding:12px 20px 12px">An <b class="t2">entry</b> is a buy that opens a position; only entries count toward your daily limit. A <b class="t2">closed trade</b> is a position that was fully sold. <b class="t2">Open now</b> is the profit or loss on positions still held, and is never added to booked profit.</p>
+</section>
+<div style="display:grid;grid-template-columns:416px 800px;gap:24px;align-items:start;margin-top:24px">
+<div><section class="card" style="padding:20px" aria-label="Autopilot settings">
+<div class="row g12"><span class="ag a1"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM15.5 8.5l-2 5-5 2 2-5z"></path></svg></span><h2 class="h3 sp">Autopilot</h2><span class="pill pill-ok"><span class="dot" style="width:6px;height:6px"></span>Running</span></div>
+<div class="lbl" style="margin:18px 0 6px">Mode</div>
+<div class="seg seg-block" role="group" aria-label="Autopilot mode">
+<button type="button" aria-pressed="{{ isSignals }}" sc-camel-on-click="{{ setSignals }}"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path></svg>Signals only</button>
+<button type="button" aria-pressed="{{ isPaper }}" sc-camel-on-click="{{ setPaper }}"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4"></path></svg>Paper</button>
+<button type="button" aria-pressed="false" aria-disabled="true"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>Live</button></div>
+<sc-if value="{{ isSignals }}" hint-placeholder-val="{{ true }}"><p class="sm t2" style="margin-top:10px">It shows what it would buy or sell. Nothing is ordered.</p></sc-if>
+<sc-if value="{{ isPaper }}" hint-placeholder-val="{{ false }}"><p class="sm t2" style="margin-top:10px">It places orders with pretend money in your Alpaca paper account, each with a stop and a target.</p></sc-if>
+<p class="xs t3 row g6" style="margin-top:8px;align-items:flex-start"><svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="margin-top:2px"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg><span>Live (real money) is locked: it is switched off on this server. <a href="Settings.dc.html">See what unlocks it</a></span></p>
+<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:4px">
+<div class="row" style="min-height:44px"><span class="t3 sp">Paper trades go to</span><span class="b">Alpaca paper account</span></div></div>
+<div class="field" style="margin-top:8px"><label class="lbl" for="ag-sym">Stocks to watch</label><input id="ag-sym" class="inp" value="AUTO" sc-camel-on-change="{{ noop }}">
+<span class="help">AUTO picks today's most active stocks. Or type a list such as NVDA, TSLA. Leave it empty to use your watchlist.</span></div>
+<div class="row g6" style="flex-wrap:wrap;margin-top:10px"><span class="xs t3" style="width:100%">Watching now</span><span class="pill pill-line">AMD</span><span class="pill pill-line">GOOGL</span><span class="pill pill-line">AMZN</span><span class="pill pill-line">AAPL</span><span class="pill pill-line">MSFT</span><span class="pill pill-line">TSLA</span><span class="pill pill-line">NVDA</span><span class="pill pill-line">+3</span></div>
+<div class="row g8" style="margin-top:18px"><button type="button" class="btn btn-stop sp"><svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 6h12v12H6z"></path></svg>Stop autopilot</button><button type="button" class="btn btn-sec sp is-dis" aria-disabled="true">Save changes</button></div>
+<p class="xs t3" style="margin-top:12px">Your trading rules apply to every order. <a href="Settings.dc.html">Edit rules</a></p>
+</section><section class="card" style="padding:20px;margin-top:24px" aria-label="News bot">
+<div class="row g12"><span class="ag a2"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"></path></svg></span><h2 class="h3 sp">News bot</h2><span class="pill ">Off</span></div>
+<p class="sm t2" style="margin-top:10px">Reads headlines with Claude Sonnet 5.5 and scores them for each stock. It is off now, so signals come from the price chart only.</p>
+<button type="button" class="btn btn-sec btn-block" style="margin-top:14px"><svg aria-hidden="true" width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M7 4.5v15l12-7.5z"></path></svg>Start news bot</button>
+</section></div>
+<div><section class="card" style="padding-bottom:8px" aria-label="Activity">
+<div class="card-h"><h2 class="h3">Activity</h2><span class="sm t3 sp">Newest first · times in ET</span>
+<div class="seg" role="group" aria-label="How much to show"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3"><button type="button" aria-pressed="{{ t.on }}" sc-camel-on-click="{{ t.pick }}">{{ t.id }}</button></sc-for></div></div>
+<div class="row g8" style="padding:0 20px 14px"><span class="lbl">From</span><sc-for list="{{ froms }}" as="t" hint-placeholder-count="4"><button type="button" class="chip" aria-pressed="{{ t.on }}" sc-camel-on-click="{{ t.pick }}">{{ t.id }}</button></sc-for></div>
+<div style="padding:0 8px"><sc-for list="{{ rows }}" as="r" hint-placeholder-count="6"><div class="row g16" style="min-height:68px;padding:10px 12px;border-top:1px solid var(--line)">
+<span class="xs t3" style="width:40px;flex:none">{{ r.time }}</span><span style="width:108px;flex:none">
+<sc-if value="{{ r.kBuy }}" hint-placeholder-val="{{ true }}"><span class="sig buy placed"><svg aria-hidden="true" width="8" height="8" sc-camel-view-box="0 0 10 10" style="fill:currentColor"><path d="M5 1l4.5 8h-9z"></path></svg>{{ r.chip }}</span></sc-if><sc-if value="{{ r.kSell }}" hint-placeholder-val="{{ false }}"><span class="sig sell"><svg aria-hidden="true" width="8" height="8" sc-camel-view-box="0 0 10 10" style="fill:currentColor"><path d="M5 9l4.5-8h-9z"></path></svg>{{ r.chip }}</span></sc-if><sc-if value="{{ r.kHeld }}" hint-placeholder-val="{{ false }}"><span class="sig mute"><svg aria-hidden="true" width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M8 5v14M16 5v14"></path></svg>{{ r.chip }}</span></sc-if><sc-if value="{{ r.kQuiet }}" hint-placeholder-val="{{ false }}"><span class="sig mute"><svg aria-hidden="true" width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 4l8 4-8 4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"></path></svg>{{ r.chip }}</span></sc-if><sc-if value="{{ r.kFail }}" hint-placeholder-val="{{ false }}"><span class="sig failed"><svg aria-hidden="true" width="12" height="12" sc-camel-view-box="0 0 12 12"><path d="M6 10.5 1.5 3h9z" style="fill:currentColor"></path><path d="M1 11 11 1" style="stroke:var(--dnS)" stroke-width="3.2" stroke-linecap="round"></path><path d="M1 11 11 1" style="stroke:currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>{{ r.chip }}</span></sc-if></span>
+<div class="sp"><div class="b el">{{ r.title }}</div><div class="sm t3 el">{{ r.sub }}</div></div>
+<sc-if value="{{ r.rFilled }}" hint-placeholder-val="{{ true }}"><span class="pill pill-ok"><svg aria-hidden="true" width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Filled</span></sc-if><sc-if value="{{ r.rRule }}" hint-placeholder-val="{{ false }}"><span class="pill pill-line">Your rule</span></sc-if><sc-if value="{{ r.rFix }}" hint-placeholder-val="{{ false }}"><a class="btn btn-sec btn-sm" href="Trade.dc.html">Fix it</a></sc-if><sc-if value="{{ r.rShow }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn btn-ghost btn-sm">{{ r.more }}</button></sc-if>
+</div></sc-for>
+<sc-if value="{{ noRows }}" hint-placeholder-val="{{ false }}"><div class="empty" style="border-top:1px solid var(--line)"><span class="ei"><svg aria-hidden="true" width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M3 12h4l2.5-6 4 12 2.5-6h5"></path></svg></span><div class="b" style="color:var(--tx)">Nothing here yet</div><div class="sm">Try Everyone, or a wider filter.</div></div></sc-if></div>
+</section><section class="card" style="margin-top:24px" aria-label="Booked profit over time">
+<div class="card-h"><h2 class="h3">Booked profit over time</h2><span class="sm t3">Closed trades only</span></div>
+<div class="empty" style="padding:20px 24px 32px"><span class="ei"><svg aria-hidden="true" width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M7 4v3M7 15v5M5 7h4v8H5zM17 3v5M17 14v6M15 8h4v6h-4z"></path></svg></span><div class="b" style="color:var(--tx)">No closed trades {{ rangeWord }}</div>
+<div class="sm" style="max-width:420px">Booked profit shows up here when a position is fully sold. Your two open positions are <svg aria-hidden="true" width="8" height="8" sc-camel-view-box="0 0 10 10" style="fill:currentColor"><path d="M5 1l4.5 8h-9z"></path></svg> +$145.51 so far, which is not booked yet.</div></div>
+</section></div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;theme&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;dark&quot;, &quot;light&quot;], &quot;default&quot;: &quot;dark&quot;}, &quot;mode&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;signals&quot;, &quot;paper&quot;], &quot;default&quot;: &quot;signals&quot;}, &quot;colorblind&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: false}, &quot;$preview&quot;: {&quot;width&quot;: 1440, &quot;height&quot;: 1700}}">
+class Component extends DCLogic {
+  base() {
+    const p = this.props, s = this.state ?? {};
+    const theme = s.theme ?? p.theme ?? 'dark';
+    const mode = s.mode ?? p.mode ?? 'signals';
+    const modeOpen = s.modeOpen ?? false;
+    return {
+      theme, mode, cb: (p.colorblind ?? false) ? 'on' : 'off',
+      isDark: theme === 'dark', isLight: theme === 'light',
+      isSignals: mode === 'signals', isPaper: mode === 'paper',
+      modeOpen, toggleMode: () => this.setState({ modeOpen: !modeOpen }),
+      setSignals: () => this.setState({ mode: 'signals', modeOpen: false }),
+      setPaper: () => this.setState({ mode: 'paper', modeOpen: false }),
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      noop: () => {},
+    };
+  }
+  renderVals() {
+    const s = this.state ?? {};
+    const b = this.base();
+    return Object.assign(b, this.more(s, b));
+  }
+  more(s, b) {
+    const range = s.range ?? '1D', tab = s.tab ?? 'Important', from = s.from ?? 'Everyone';
+    const words = { '1D': 'today', '3D': 'last 3 days', '5D': 'last 5 days', '10D': 'last 10 days' };
+    const R = (time, who, k, chip, title, sub, r, more, lvl) => ({ time, who, chip, title, sub, more: more || '', lvl,
+      kBuy: k === 'buy', kSell: k === 'sell', kHeld: k === 'held', kQuiet: k === 'quiet', kFail: k === 'fail',
+      rFilled: r === 'filled', rRule: r === 'rule', rFix: r === 'fix', rShow: r === 'show' });
+    const all = [
+      R('15:20', 'Autopilot', 'quiet', 'Quiet', '126 checks since 14:02, no action', 'Best signal 60%, your rule needs 65% · AMD, GOOGL, AMZN, AAPL and 3 more', 'show', 'Show checks', 1),
+      R('15:20', 'Autopilot', 'sell', 'Sell 70%', 'MSFT sell signal ×17', 'Since 14:03 · 70% confidence · nothing ordered', 'show', 'Show all', 1),
+      R('14:31', 'Autopilot', 'buy', 'Buy', 'Bought AMD · 4 shares', 'Paper · stop 415.18, target 428.73', 'filled', '', 2),
+      R('14:02', 'Autopilot', 'held', 'Held back', 'TSLA buy signal at 80% was not ordered', 'TSLA was traded less than 60 minutes ago', 'rule', '', 1),
+      R('14:01', 'Autopilot', 'buy', 'Buy', 'Bought AMD · 4 shares', 'Paper · stop 414.60, target 429.15', 'filled', '', 2),
+      R('13:53', 'Autopilot', 'buy', 'Buy 80%', 'Bought TSLA · 2 shares', 'Paper · stop 356.23, target 365.36', 'filled', '', 2),
+      R('13:01', 'You', 'fail', 'Sell', 'Your sell of 11 TSLA failed, 4 tries', 'All 11 shares were held by stop and target orders', 'fix', '', 2),
+    ];
+    const rows = all.filter((r) => (from === 'Everyone' || r.who === from) && (tab !== 'Orders and fills' || r.lvl === 2));
+    const seg = (list, cur, key) => list.map((id) => ({ id, on: id === cur, pick: () => this.setState({ [key]: id }) }));
+    return {
+      rangeWord: words[range], rows, noRows: rows.length === 0,
+      ranges: seg(['1D', '3D', '5D', '10D'], range, 'range'),
+      tabs: seg(['Important', 'Orders and fills', 'Every check'], tab, 'tab'),
+      froms: seg(['Everyone', 'Autopilot', 'News bot', 'You'], from, 'from'),
+    };
+  }
+}
+</script>
+
+
+</body></html>

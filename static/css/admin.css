@@ -1,4 +1,4 @@
-/* Admin (/admin), v2 "Clear Signal": page styles on top of app.css. Each section is a titled group
+/* Admin (/admin), v3.1 "Clear Signal": page styles on top of app.css. Each section is a titled group
    (heading and one plain line above a card), as in the Settings board. Users are rows on a phone and
    a table from 768 px; the audit log does the same. Mobile-first, min-width queries only. */
 
@@ -42,7 +42,7 @@
 .admin-card-flush .empty-state{padding:var(--s4)}
 
 /* Temporary password sheet. */
-.admin-secret{display:block;padding:var(--s3) var(--s4);border-radius:var(--r-ctl);background:var(--bg);border:1px solid var(--border-strong);font:600 var(--t-card) var(--mono);letter-spacing:.02em;color:var(--text);word-break:break-all;user-select:all}
+.admin-secret{display:block;padding:var(--s3) var(--s4);border-radius:var(--r-ctl);background:var(--fill);font:600 var(--t-card) var(--mono);letter-spacing:.02em;color:var(--text);word-break:break-all;user-select:all}
 .admin-warn{margin:var(--s2) 0 0;padding-inline-start:var(--s5);display:flex;flex-direction:column;gap:var(--s1);color:var(--text-2)}
 .admin-warn b{color:var(--text)}
 

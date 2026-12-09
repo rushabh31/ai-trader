@@ -12,6 +12,12 @@ All notable changes to this project will be documented in this file.
   image (its convenience link is now `ennead`). The repo is `rushabh31/ennead.ai` and the docs
   site moved to rushabh.info/ennead.ai. The command stays `adt`; env vars, cookies, DB paths and
   order tags are unchanged.
+- Clear Signal v3.1 look on every page (spec: `docs/design/v6.md`): light theme by default,
+  Geist and Bricolage Grotesque type, a signal-blue accent for selection and the primary button,
+  capsule controls, 24px cards lifted by shadow, a glass top bar and a floating mode rail, and a
+  floating tab bar on phones. The trade chart's signal and order lanes use pill markers (solid
+  placed, outline signal only, crossed failed) with 44px targets on touch. Docs screenshots
+  regenerated.
 
 ## [0.3.0] - 2026-12-07
 

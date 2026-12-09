@@ -1,5 +1,5 @@
-/* Portfolio (/portfolio): page styles on top of app.css. Spec: design board Portfolio (v2 "Clear
-   Signal"), WhatChanged rows 10 and 11.
+/* Portfolio (/portfolio): page styles on top of app.css. Spec: docs/design/v6.md 4.4 (Clear
+   Signal v3.1), layout from the v2 Portfolio board.
    Hero summary (portfolio value + open profit, then today, booked and buying power), Positions with
    a stop-to-target track and a lots panel, Open orders grouped as exit pairs with "Cancel several",
    History, and the close-position sheet (confirm, working steps, result). On a phone the three
@@ -30,9 +30,8 @@
 .pf-hero-sub .delta{font-size:var(--t-card)}
 .pf-hero-sub .delta .arrow{width:9px;height:9px}
 .pf-hero-word{color:var(--text-3);font-size:var(--t-sm)}
-.pf-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--border)}
+.pf-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .pf-stat{min-width:0;padding:var(--s3) var(--s4)}
-.pf-stat+.pf-stat{border-left:1px solid var(--border)}
 .pf-stat-l{display:block;margin-bottom:var(--s1);font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
 .pf-stat-v,.pf-stat .delta{font:600 var(--t-card)/1.3 var(--num);font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
 .pf-stat .delta{white-space:normal;flex-wrap:wrap}
@@ -62,7 +61,7 @@
 .pf-sec-h{display:flex;align-items:center;gap:var(--s2) var(--s3);flex-wrap:wrap;min-height:36px;margin-bottom:var(--s1)}
 .pf-sec-sub{flex:1 1 220px;min-width:0;font-size:var(--t-xs);line-height:1.45;color:var(--text-3)}
 .pf-several{flex:none;margin-left:auto}
-.pf-several[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--ink-on)}
+.pf-several[aria-pressed=true]{background:var(--pri);border-color:transparent;color:var(--pri-ink)}
 .pf-flash{display:flex;gap:var(--s3);align-items:flex-start;margin:var(--s2) 0}
 .pf-flash .icon{color:var(--up);margin-top:1px}
 .pf-flash-body{display:block;color:var(--text-2)}
@@ -97,25 +96,25 @@
 .pf-lv{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s2)}
 .pf-lv>[data-f=levels]{display:inline-flex;align-items:center;min-height:28px}
 .pf-levels{display:inline-flex;align-items:center;gap:var(--s2);font-size:var(--t-sm)}
-.pf-trk{position:relative;display:inline-block;flex:none;width:100px;height:6px;border-radius:3px;background:var(--track)}
-.pf-trk em{position:absolute;top:0;left:var(--at,0);width:var(--w,0);height:6px;border-radius:3px;opacity:.45;background:var(--text-3)}
+.pf-trk{position:relative;display:inline-block;flex:none;width:100px;height:4px;border-radius:2px;background:var(--fill-2)}
+.pf-trk em{position:absolute;top:0;left:var(--at,0);width:var(--w,0);height:4px;border-radius:2px;opacity:.45;background:var(--text-3)}
 .pf-trk em.up{background:var(--up)}
 .pf-trk em.down{background:var(--down)}
-.pf-trk i{position:absolute;top:-4px;left:var(--at,0);width:2px;height:14px;margin-left:-1px;border-radius:1px;background:var(--text-3)}
-.pf-trk b{position:absolute;top:-4px;left:var(--at,0);width:14px;height:14px;margin-left:-7px;border-radius:50%;border:3px solid var(--surface);background:var(--text)}
+.pf-trk i{position:absolute;top:-5px;left:var(--at,0);width:2px;height:14px;margin-left:-1px;border-radius:1px;background:var(--text-3)}
+.pf-trk b{position:absolute;top:-5px;left:var(--at,0);width:14px;height:14px;margin-left:-7px;border-radius:50%;border:3px solid var(--surface);background:var(--text)}
 .pf-trk b.up{background:var(--up)}
 .pf-trk b.down{background:var(--down)}
 
 /* "4 lots" and its panel under the row. */
-.pf-lots-btn{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 var(--s2);border:0;border-radius:var(--r-chip);background:var(--raised);color:var(--text-2);font:600 var(--t-xs)/1 var(--font);cursor:pointer}
+.pf-lots-btn{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 var(--s2);border:0;border-radius:var(--r-chip);background:var(--fill);color:var(--text-2);font:600 var(--t-xs)/1 var(--font);cursor:pointer}
 .pf-lots-btn:hover{color:var(--text)}
 .pf-lots-btn .icon{transition:transform var(--d-reveal) var(--e-out)}
-.pf-lots-btn[aria-expanded=true]{background:var(--track);color:var(--text)}
+.pf-lots-btn[aria-expanded=true]{background:var(--fill-2);color:var(--text)}
 .pf-lots-btn[aria-expanded=true] .icon{transform:rotate(180deg)}
-.pf-lots-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pf-lots-btn:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .pf-table tbody tr.pf-lots-tr:hover td{background:transparent}
 .pf-lots-tr td{padding-top:0;white-space:normal}
-.pf-lots{margin-inline-start:48px;padding:var(--s1) var(--s2) var(--s2);border:1px solid var(--border);border-radius:var(--r-ctl);background:var(--bg);animation:pf-reveal var(--d-reveal) var(--e-out)}
+.pf-lots{margin-inline-start:48px;padding:var(--s1) var(--s2) var(--s2);border:0;border-radius:var(--r-ctl);background:var(--fill);box-shadow:none;animation:pf-reveal var(--d-reveal) var(--e-out)}
 .pf-lots-scroll{overflow-x:auto}
 .pf-lots-table{font-size:var(--t-sm)}
 .pf-lots-table th,.pf-lots-table td{padding:8px var(--s3)}
@@ -136,10 +135,10 @@
 .pf-table tbody tr.is-selected td{background:var(--accent-soft)}
 .pf-table td.pf-c-sel,.pf-table th.pf-c-sel{width:44px;padding-inline:var(--s2)}
 .pf-check{display:inline-flex;align-items:center;justify-content:center;width:var(--tap);height:var(--tap);margin:-10px 0;border-radius:var(--r-ctl);cursor:pointer}
-.pf-check:hover{background:var(--raised)}
-.pf-check input{width:20px;height:20px;margin:0;accent-color:var(--ink);cursor:pointer}
-.pf-check input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.pf-selbar{position:sticky;bottom:calc(var(--bar-h) + var(--safe-bottom) + var(--s2));z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3);padding:var(--s2) var(--s2) var(--s2) var(--s4);border:1px solid var(--border-strong);border-radius:var(--r-card);background:var(--raised);box-shadow:var(--sh-2);animation:pf-reveal var(--d-reveal) var(--e-out)}
+.pf-check:hover{background:var(--fill)}
+.pf-check input{width:20px;height:20px;margin:0;accent-color:var(--pri);cursor:pointer}
+.pf-check input:focus-visible{outline:var(--focus-ring);outline-offset:3px}
+.pf-selbar{position:sticky;bottom:calc(var(--bar-h) + var(--safe-bottom) + var(--s2));z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3);padding:var(--s2) var(--s2) var(--s2) var(--s4);border:1px solid var(--card-border);border-radius:var(--r-pill);background:var(--pop-bg);-webkit-backdrop-filter:saturate(180%) blur(24px);backdrop-filter:saturate(180%) blur(24px);box-shadow:var(--sh-2);animation:pf-reveal var(--d-reveal) var(--e-out)}
 .pf-selbar-t{flex:1 1 160px;min-width:0;font-size:var(--t-sm);font-weight:500;color:var(--text)}
 
 /* --- confirmation sheets --- */
@@ -174,12 +173,12 @@
 .pf-step-t{font-weight:600;color:var(--text)}
 .pf-step.is-done .pf-step-i{color:var(--up)}
 .pf-step.is-next .pf-step-i,.pf-step.is-next .pf-step-t{color:var(--text-3);font-weight:400}
-.pf-spin{display:block;width:18px;height:18px;border-radius:50%;border:2px solid var(--text);border-right-color:transparent;animation:spin .7s linear infinite}
-.pf-prog{position:relative;height:3px;margin-top:var(--s3);border-radius:2px;background:var(--track);overflow:hidden}
-.pf-prog::after{content:"";position:absolute;left:0;top:0;width:40%;height:3px;border-radius:2px;background:var(--text);animation:pf-prog 1.1s var(--e-out) infinite}
+.pf-spin{display:block;width:18px;height:18px;border-radius:50%;border:2px solid var(--pri);border-right-color:transparent;animation:spin .7s linear infinite}
+.pf-prog{position:relative;height:4px;margin-top:var(--s3);border-radius:2px;background:var(--fill-2);overflow:hidden}
+.pf-prog::after{content:"";position:absolute;left:0;top:0;width:40%;height:4px;border-radius:2px;background:var(--pri);animation:pf-prog 1.1s var(--e-out) infinite}
 @keyframes pf-prog{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-.pf-meter{position:relative;height:6px;margin-top:var(--s4);border-radius:3px;background:var(--track);overflow:hidden}
-.pf-meter>span{position:absolute;left:0;top:0;bottom:0;width:var(--w,0);border-radius:3px;background:var(--text);transition:width var(--d-reveal) var(--e-out)}
+.pf-meter{position:relative;height:4px;margin-top:var(--s4);border-radius:2px;background:var(--fill-2);overflow:hidden}
+.pf-meter>span{position:absolute;left:0;top:0;bottom:0;width:var(--w,0);border-radius:2px;background:var(--pri);transition:width var(--d-reveal) var(--e-out)}
 
 /* --- phone: every row is a card, every cell a labelled line --- */
 @media (max-width:767.98px){
@@ -216,7 +215,7 @@
   .pf-table>tbody>tr.pf-grp:first-child{padding-top:var(--s1);border-top:0}
   .pf-table>tbody>tr.pf-grp>td{justify-content:flex-start;padding:0}
   .pf-table>tbody>tr.pf-pair,.pf-table>tbody>tr.pf-single{margin-inline-start:var(--s2);padding-inline-start:var(--s3);border-top:0;border-left:2px solid var(--border)}
-  .pf-table>tbody>tr.is-selected{border-left-color:var(--ink)}
+  .pf-table>tbody>tr.is-selected{border-left-color:var(--pri)}
   .pf-table td.pf-c-sel{justify-content:flex-start;width:auto;min-height:var(--tap)}
   .pf-check{margin:0 0 0 calc(var(--s2) * -1)}
   .pf-table td.pf-c-words{text-align:end}
@@ -246,6 +245,8 @@
   .pf-stat{display:flex;flex-direction:column;justify-content:center}
 }
 
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.pf-selbar{background:var(--raised)}}
+@media (prefers-reduced-transparency:reduce){.pf-selbar{background:var(--raised);-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media (pointer:coarse){.pf-lots-btn{min-height:var(--tap)}}
 @media (prefers-reduced-motion:reduce){
   .pf-lots,.pf-selbar{animation:sheet-fade var(--d-reveal) ease-out}

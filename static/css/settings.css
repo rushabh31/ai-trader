@@ -1,13 +1,13 @@
-/* Settings page, v2 "Clear Signal" (board: Settings.dc.html, components: Foundations).
+/* Settings page, v3.1 "Clear Signal" (v6 spec 4.5; v2 board: Settings.dc.html).
    Mobile-first: min-width queries only (768/1024). Loaded after tokens.css and app.css.
    Every rule is scoped to this page by its prefix: st- (page frame and shared pieces),
    cx- (connections), rl- (trading rules), lv- (live trading), sc- (security), ap- (appearance),
    ac- (activity). Shell classes belong to ui.js and are not restyled.
    Shared pieces built here because app.css lacks them: the section nav row with an icon and an
-   ink rail, the group heading over a card (.st-group), the floating save bar (.st-savebar), the
+   accent-soft current row, the group heading over a card (.st-group), the floating save bar (.st-savebar), the
    select with a chevron (.st-sel) and the skeleton settings row (.st-skel-row). */
 
-body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1px 5px;border-radius:var(--r-chip);background:var(--raised)}
+body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1px 6px;border-radius:var(--r-ctl);background:var(--fill)}
 
 /* ── Page frame ── */
 .st-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--s2) var(--s3);margin-bottom:var(--s6)}
@@ -57,11 +57,10 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 
 /* The save bar: the board's toast shape, kept in reach (above the phone tab bar) while there is
    something to save, and the same shape again for "Rules saved" with Undo. */
-.st-savebar{position:sticky;bottom:calc(var(--bar-h) + var(--safe-bottom) + var(--s2));z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);margin-top:var(--s5);min-height:56px;padding:10px 10px 10px var(--s4);border-radius:var(--r-card);background:var(--raised);border:1px solid var(--border-strong);box-shadow:var(--sh-2);animation:st-rise var(--d-reveal) var(--e-out)}
+.st-savebar{position:sticky;bottom:calc(var(--bar-h) + var(--safe-bottom) + var(--s2));z-index:15;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);margin-top:var(--s5);min-height:56px;padding:10px 10px 10px var(--s4);border-radius:var(--r-card);background:var(--pop-bg);border:1px solid var(--card-border);box-shadow:var(--sh-2);animation:st-rise var(--d-reveal) var(--e-out)}
 .st-savebar[hidden]{display:none}
 .st-savebar-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
 .st-savebar-ico .icon{width:18px;height:18px}
-.st-savebar-ok{border-color:var(--border)}
 .st-savebar-ok .st-savebar-ico{background:var(--up-soft);color:var(--up)}
 .st-savebar-text{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:1px}
 .st-savebar-text b{font-weight:600;font-size:var(--t-md)}
@@ -72,11 +71,11 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 @keyframes st-fade{from{opacity:0}to{opacity:1}}
 
 /* ── Section nav: on a phone the list is the page and a section opens as its own view ── */
-.st-nav{padding:var(--s2);border:1px solid var(--border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1)}
+.st-nav{padding:var(--s2);border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1)}
 .st-nav-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
-.st-nav-link{display:flex;align-items:center;gap:var(--s3);min-height:60px;padding:var(--s2) var(--s3);border-radius:10px;color:var(--text);text-decoration:none;transition:background var(--d-press) var(--e-out)}
-.st-nav-link:hover{background:var(--raised);color:var(--text)}
-.st-nav-link:active{background:var(--track)}
+.st-nav-link{display:flex;align-items:center;gap:var(--s3);min-height:56px;padding:var(--s2) var(--s3);border-radius:var(--r-ctl);color:var(--text);text-decoration:none;transition:background var(--d-press) var(--e-out)}
+.st-nav-link:hover{background:var(--fill);color:var(--text)}
+.st-nav-link:active{background:var(--fill-2)}
 .st-nav-link:focus-visible{outline:var(--focus-ring);outline-offset:-2px}
 .st-nav-ico{display:inline-flex;flex:none;color:var(--text-3)}
 .st-nav-ico .icon{width:18px;height:18px}
@@ -84,9 +83,9 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .st-nav-label{font-weight:600;font-size:var(--t-md);line-height:1.3}
 .st-nav-sub{font-size:var(--t-xs);color:var(--text-3)}
 .st-chev{display:inline-flex;flex:none;color:var(--text-3)}
-/* The open section: a filled row with an ink rail, not an outline (an outline reads as focus). */
-.st-nav-link[aria-current=page]{background:var(--raised);box-shadow:inset 3px 0 0 var(--ink)}
-.st-nav-link[aria-current=page] .st-nav-ico{color:var(--text)}
+/* The open section: an accent-soft row with an accent icon, not an outline (an outline reads as focus). */
+.st-nav-link[aria-current=page]{background:var(--accent-soft)}
+.st-nav-link[aria-current=page] .st-nav-ico{color:var(--accent)}
 .st-nav-link[aria-current=page] .st-nav-sub{color:var(--text-2)}
 .st-detail .st-nav{display:none}
 .st-list .st-panes{display:none}
@@ -106,7 +105,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .cx-notices:empty{display:none}
 .cx-notices .btn{margin-inline-start:var(--s2)}
 /* One card per group: rows divided by a hairline, not a stack of separate cards. */
-.cx-cards{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1);overflow:hidden}
+.cx-cards{display:flex;flex-direction:column;border:1px solid var(--card-border);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--sh-1);overflow:hidden}
 .cx-cards.card{padding:0}
 .cx-cards>.cx-card{border:0;border-radius:0;background:none;box-shadow:none}
 .cx-cards>.cx-card+.cx-card{border-top:1px solid var(--border)}
@@ -140,7 +139,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .cx-warn{color:var(--live-text)}
 .cx-order-list{margin-top:var(--s3);border-top:1px solid var(--border)}
 .cx-order-row{gap:var(--s3)}
-.cx-order-n{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--raised);color:var(--text-2);font-weight:600;font-size:var(--t-sm)}
+.cx-order-n{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--fill);color:var(--text-2);font-weight:600;font-size:var(--t-sm)}
 .cx-order-btns{display:flex;gap:2px;flex:none}
 .cx-icon{min-width:var(--tap);padding:0}
 .cx-order-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s2) var(--s3);padding-top:var(--s3);border-top:1px solid var(--border)}
@@ -189,6 +188,16 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .rl-kind-wide .field-input,.rl-kind-wide .st-sel{width:100%}
 .rl-kind-range .rl-ctl{flex-wrap:nowrap}
 .rl-slider{flex:1 1 120px;min-width:80px;margin:0;height:var(--tap)}
+/* Slider: track --fill-2, filled part and thumb ring --accent (--pct is set by settings-rules.js). */
+.rl-slider{--pct:0%;appearance:none;-webkit-appearance:none;background:transparent;cursor:pointer}
+.rl-slider::-webkit-slider-runnable-track{height:6px;border-radius:var(--r-pill);background:linear-gradient(to right,var(--accent) var(--pct),var(--fill-2) var(--pct))}
+.rl-slider::-moz-range-track{height:6px;border-radius:var(--r-pill);background:var(--fill-2)}
+.rl-slider::-moz-range-progress{height:6px;border-radius:var(--r-pill);background:var(--accent)}
+.rl-slider::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:var(--surface);border:3px solid var(--accent);box-shadow:var(--sh-ctl)}
+.rl-slider::-moz-range-thumb{box-sizing:border-box;width:24px;height:24px;border-radius:50%;background:var(--surface);border:3px solid var(--accent);box-shadow:var(--sh-ctl)}
+.rl-slider:focus-visible::-webkit-slider-thumb{box-shadow:var(--focus-halo)}
+.rl-slider:focus-visible::-moz-range-thumb{box-shadow:var(--focus-halo)}
+.rl-slider:disabled{opacity:.5;cursor:not-allowed}
 .rl-input-row{display:flex;align-items:center;gap:var(--s2);flex:none}
 .rl-input-row .rl-num{width:84px;text-align:end;font-family:var(--num);font-variant-numeric:tabular-nums;font-weight:600}
 .rl-prefix{color:var(--text-3);font-size:var(--t-md)}
@@ -200,7 +209,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .rl-switch-text{font-size:var(--t-sm);color:var(--text-2);font-weight:600}
 .rl-null{display:inline-flex;align-items:center;gap:var(--s2);min-height:var(--tap);font-size:var(--t-sm);color:var(--text-2)}
 .rl-null input{width:20px;height:20px;accent-color:var(--accent)}
-.rl-derived{margin:0;padding:14px var(--s4);border-top:1px solid var(--border);background:var(--raised);font-size:var(--t-sm);color:var(--text-2)}
+.rl-derived{margin:0;padding:14px var(--s4);border-top:1px solid var(--border);background:var(--fill);font-size:var(--t-sm);color:var(--text-2)}
 .rl-derived:empty{display:none}
 .rl-reset{display:flex;margin-top:var(--s4)}
 .rl-form>.st-msg{margin-top:var(--s3)}
@@ -219,12 +228,12 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 .lv-status-title{margin:0;font:600 var(--t-card)/1.3 var(--font);color:var(--text)}
 .lv-status-title .skeleton{display:block;width:220px;max-width:100%;height:14px}
 .lv-skel-badge{width:72px;height:28px;border-radius:var(--r-chip)}
-.lv-badge-server{background:var(--raised);color:var(--text-2)}
+.lv-badge-server{background:var(--fill);color:var(--text-2)}
 .lv-unlock{padding-top:var(--s1)}
 .lv-steps{list-style:none;margin:0;padding:0}
 .lv-step{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--s3);padding:var(--s4) 0}
 .lv-step+.lv-step{border-top:1px solid var(--border)}
-.lv-step-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--raised);color:var(--text-3)}
+.lv-step-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--fill);color:var(--text-3)}
 .lv-step-ico .icon{width:14px;height:14px}
 .lv-step-done .lv-step-ico{background:var(--up-soft);color:var(--up)}
 .lv-step-main{flex:1 1 220px;min-width:0}
@@ -246,7 +255,7 @@ body[data-page=settings] code{font-family:var(--mono);font-size:.95em;padding:1p
 /* ── Security ── */
 .sc-pw-fields{display:grid;gap:var(--s4);max-width:420px}
 .sc-dev-card{padding-top:var(--s1);padding-bottom:var(--s1)}
-.sc-dev-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:var(--raised);color:var(--text-3)}
+.sc-dev-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:var(--fill);color:var(--text-3)}
 .sc-dev-ico .icon{width:18px;height:18px}
 .st-sessions .btn{white-space:nowrap}
 .st-sessions .pill .icon{width:13px;height:13px}

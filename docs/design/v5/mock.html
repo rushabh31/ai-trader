@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Home · Deskpilot (v5 mockup)</title>
+<title>Home · Ennead AI (v5 mockup)</title>
 <!-- Mockup only. Inline style and script are used so this file opens from disk; shipped pages must not (CSP). Data is invented. -->
 <style>
 :root{--bg:#090B10;--panel:#12161D;--panel2:#181D26;--panel3:#1F2531;--ink:255,255,255;--line:rgba(var(--ink),.075);--line2:rgba(var(--ink),.13);
@@ -88,7 +88,7 @@ body[data-v=signal] .sheet,body[data-v=signal] .scrim{display:none}.two{display:
 </head>
 <body data-v="home">
 <header class="top">
-  <a class="brand" href="#home"><i><svg viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/></svg></i>Deskpilot</a>
+  <a class="brand" href="#home"><i><svg viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/></svg></i>Ennead AI</a>
   <nav aria-label="Main"><a href="#home">Home</a><a href="#chart">Chart</a><a href="#agents">Agents</a><a href="#orders">Orders</a><a href="#settings">Settings</a></nav>
   <span class="cmd">Symbol or command &nbsp;/</span><span class="grow m-only"></span>
   <span class="pill demo">Paper</span><span class="pill ok"><span class="dot"></span><span class="d-only">Streaming</span></span>
@@ -214,7 +214,7 @@ body[data-v=signal] .sheet,body[data-v=signal] .scrim{display:none}.two{display:
   <button class="btn go wide">Continue</button><button class="btn ghost wide" style="margin-top:8px">Skip for now</button></div></main>
 
 <!-- LOGIN -->
-<main id="v-login"><div class="narrow card"><div class="brand" style="font-size:20px"><i><svg viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/></svg></i>Deskpilot</div><p class="sub" style="margin:8px 0 20px">AI agents trade your desk. Your limits decide.</p>
+<main id="v-login"><div class="narrow card"><div class="brand" style="font-size:20px"><i><svg viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/></svg></i>Ennead AI</div><p class="sub" style="margin:8px 0 20px">AI agents trade your desk. Your limits decide.</p>
   <div class="grid"><label class="field">Username<input autocomplete="username" value="owner"></label><label class="field">Password<input type="password" autocomplete="current-password" value="••••••••••••"></label><button class="btn go wide">Sign in</button></div></div></main>
 
 <nav class="tabs" aria-label="Main">
@@ -230,7 +230,7 @@ body[data-v=signal] .sheet,body[data-v=signal] .scrim{display:none}.two{display:
   function route(){var v=(location.hash||'#home').slice(1);if(!(v in TAB))v='home';document.body.dataset.v=v;
     if(new URLSearchParams(location.search).get('theme')==='light')document.documentElement.dataset.theme='light';
     document.querySelectorAll('.tabs a,.top nav a').forEach(function(a){if(a.getAttribute('href')==='#'+TAB[v])a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-    document.title=({home:'Home',chart:'NVDA 121.23',signal:'NVDA 121.23',agents:'Agents',orders:'Orders',settings:'Settings',rules:'Trading rules',welcome:'Welcome',login:'Sign in'})[v]+' · Deskpilot (v5 mockup)';
+    document.title=({home:'Home',chart:'NVDA 121.23',signal:'NVDA 121.23',agents:'Agents',orders:'Orders',settings:'Settings',rules:'Trading rules',welcome:'Welcome',login:'Sign in'})[v]+' · Ennead AI (v5 mockup)';
     if(v==='chart'||v==='signal')requestAnimationFrame(draw);}
   var N=64,bars=[],seed=7;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647;}
   (function(){var p=118.6;for(var i=0;i<N;i++){var drift=i<18?-0.02:i<40?0.11:i<50?-0.09:0.07,o=p,c=o+drift+(rnd()-.5)*.55,h=Math.max(o,c)+rnd()*.3,l=Math.min(o,c)-rnd()*.3;bars.push({o:o,h:h,l:l,c:c});p=c;}})();

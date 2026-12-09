@@ -426,10 +426,10 @@
     const a = S.autopilot;
     const fill = $('ap-bar');
     // Geometry only: the share of the interval that has passed, as a custom property.
-    if (!a || !a.running || !a.next_cycle_at || a.current_symbol) { fill.style.setProperty('--fill', a && a.running && a.current_symbol ? '100%' : '0%'); return; }
+    if (!a || !a.running || !a.next_cycle_at || a.current_symbol) { fill.style.setProperty('--ag-fill', a && a.running && a.current_symbol ? '100%' : '0%'); return; }
     const total = (num(a.config && a.config.interval_seconds) || 300) * 1000;
     const left = Math.max(0, (toMs(a.next_cycle_at) || 0) - API.now());
-    fill.style.setProperty('--fill', `${Math.round(Math.min(1, Math.max(0, 1 - left / total)) * 100)}%`);
+    fill.style.setProperty('--ag-fill', `${Math.round(Math.min(1, Math.max(0, 1 - left / total)) * 100)}%`);
   }
   function renderPilot() {
     const a = S.autopilot;

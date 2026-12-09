@@ -256,7 +256,7 @@
         <span class="field-hint" id="ob-secret-hint">Stored encrypted on your server and never shown again.</span></div>
       <p class="ob-hint">${demo() ? 'Demo mode: the keys are saved without being checked.' : 'We check the keys with Alpaca before saving. If the check fails, nothing is stored.'}</p>
       <p class="ob-msg" id="ob-broker-msg" role="status"></p>`;
-    const check = button('', 'btn btn-block ob-check', null, 'submit');
+    const check = button('', 'btn btn-go btn-block ob-check', null, 'submit');
     check.innerHTML = `${icon('plug', 'icon-md')}<span>${demo() ? 'Save and connect' : 'Check and connect'}</span>`;
     check.disabled = !canWrite();
     form.appendChild(check);

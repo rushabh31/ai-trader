@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>What changed</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</style>
+<style>
+body{margin:0}
+.dp{--bg:#07090D;--shell:#0B0E14;--s1:#10141B;--s2:#171C26;--s3:#202735;--line:#1D232E;--line2:#2D3545;--edge:#65718A;
+--tx:#F3F5F8;--tx2:#B5BDCA;--tx3:#8A95A8;--ac:#7CA8FF;--acS:#14223E;--acT:#06101F;
+--up:#3DDC97;--upS:#0E2C21;--upT:#03170E;--dn:#FF7B72;--dnS:#3A1918;--dnT:#1F0705;
+--pp:#B9A2FF;--ppS:#221B3F;--ppT:#120B2B;--lv:#F5B83D;--lvS:#372A0B;--lvT:#1C1300;--lvX:#F5B83D;
+--a1:#5CC8D7;--a2:#8FB4FF;--a3:#E6A6EC;--a4:#D9B98A;
+--hl:rgba(255,255,255,.045);--cardsh:inset 0 1px 0 rgba(255,255,255,.045);
+--sh2:0 16px 40px -12px rgba(0,0,0,.72),0 2px 6px rgba(0,0,0,.4);--sh3:0 40px 96px -24px rgba(0,0,0,.85),0 8px 24px rgba(0,0,0,.45);--scrim:rgba(3,5,9,.62);
+--e-out:cubic-bezier(.22,1,.36,1);--e-in:cubic-bezier(.4,0,1,1);
+font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.5;color:var(--tx);background:var(--bg);
+font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;position:relative}
+.dp[data-theme="light"]{--bg:#F4F5F7;--shell:#FFFFFF;--s1:#FFFFFF;--s2:#EFF1F4;--s3:#E2E6EB;--line:#E2E5EA;--line2:#C5CBD5;--edge:#7A8494;
+--tx:#0C1016;--tx2:#414B59;--tx3:#5A6575;--ac:#1F56E0;--acS:#E5EDFF;--acT:#FFFFFF;
+--up:#056E49;--upS:#DBF3E7;--upT:#FFFFFF;--dn:#B93127;--dnS:#FBE5E2;--dnT:#FFFFFF;
+--pp:#5F38C8;--ppS:#ECE6FB;--ppT:#FFFFFF;--lv:#F2B233;--lvS:#FFF1CF;--lvT:#1C1300;--lvX:#7F5200;
+--a1:#0B7285;--a2:#2A5BD0;--a3:#9A3AA6;--a4:#7A5A1E;
+--hl:rgba(255,255,255,0);--cardsh:0 1px 2px rgba(16,24,40,.05);
+--sh2:0 16px 40px -12px rgba(16,24,40,.22),0 2px 6px rgba(16,24,40,.08);--sh3:0 40px 96px -24px rgba(16,24,40,.32),0 8px 24px rgba(16,24,40,.1);--scrim:rgba(12,16,22,.38)}
+.dp[data-cb="on"]{--up:#6CB6FF;--upS:#12273F;--upT:#04182B;--dn:#FFA44D;--dnS:#38260F;--dnT:#1F1200}
+.dp[data-theme="light"][data-cb="on"]{--up:#1558B8;--upS:#DFEBFB;--upT:#FFFFFF;--dn:#A34F00;--dnS:#FBEBD8;--dnT:#FFFFFF}
+.dp *{box-sizing:border-box}
+sc-if,sc-for{display:contents}
+.dp button,.dp input,.dp select{font:inherit;color:inherit;font-variant-numeric:inherit}
+.dp button{cursor:pointer}
+.dp :focus-visible,.dp .is-focus{outline:2px solid var(--ac);outline-offset:2px}
+.dp a{color:var(--ac);text-underline-offset:3px}
+.dp h1,.dp h2,.dp h3,.dp p{margin:0}
+.dp svg{flex:none}
+/* type */
+.hero{font-size:56px;font-weight:650;letter-spacing:-.04em;line-height:1}
+.figl{font-size:34px;font-weight:650;letter-spacing:-.03em;line-height:1.1}
+.fig{font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.25}
+.h1{font-size:26px;font-weight:650;letter-spacing:-.025em;line-height:1.2}
+.h2{font-size:18px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+.h3{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.lbl{font-size:12px;font-weight:500;color:var(--tx3);line-height:1.35}
+.sm{font-size:13px}.xs{font-size:12px}.t2{color:var(--tx2)}.t3{color:var(--tx3)}.b{font-weight:600}
+.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:.92em}
+.nw{white-space:nowrap}.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* layout helpers */
+.row{display:flex;align-items:center}.col{display:flex;flex-direction:column}.sp{flex:1 1 0;min-width:0}
+.g4{gap:4px}.g6{gap:6px}.g8{gap:8px}.g12{gap:12px}.g16{gap:16px}.g24{gap:24px}
+.r{text-align:right}
+/* delta: arrow + sign, never colour alone */
+.d{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+.d.up,.up{color:var(--up)}.d.dn,.dn{color:var(--dn)}.d.flat{color:var(--tx2)}
+/* card */
+.card{background:var(--s1);border:1px solid var(--line);border-radius:16px;box-shadow:var(--cardsh)}
+.card-h{display:flex;align-items:center;gap:10px;padding:18px 20px 12px}
+.hr{height:1px;background:var(--line);border:0;margin:0}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:12px;border:1px solid transparent;font-weight:600;font-size:14px;
+white-space:nowrap;text-decoration:none;transition:background .12s var(--e-out),transform .12s var(--e-out),opacity .12s,box-shadow .12s;user-select:none}
+.btn:active,.btn.is-active{transform:scale(.975)}
+.btn-pri{background:var(--tx);color:var(--bg)}.btn-pri:hover,.btn-pri.is-hover{opacity:.9}.btn-pri:active,.btn-pri.is-active{opacity:.8}
+.btn-sec{background:var(--s2);border-color:var(--line2);color:var(--tx)}.btn-sec:hover,.btn-sec.is-hover{background:var(--s3)}.btn-sec:active,.btn-sec.is-active{background:var(--line2)}
+.btn-ghost{background:transparent;color:var(--tx2)}.btn-ghost:hover,.btn-ghost.is-hover{background:var(--s2);color:var(--tx)}.btn-ghost:active,.btn-ghost.is-active{background:var(--s3)}
+.btn-link{background:transparent;color:var(--ac);padding:0 8px}.btn-link:hover{background:var(--acS)}
+.btn-buy{background:var(--up);color:var(--upT)}.btn-sell{background:var(--dn);color:var(--dnT)}
+.btn-buy:hover,.btn-sell:hover,.btn-buy.is-hover,.btn-sell.is-hover{filter:brightness(1.07)}.btn-buy:active,.btn-sell:active,.btn-buy.is-active,.btn-sell.is-active{filter:brightness(.92)}
+.btn-stop{background:transparent;border-color:var(--line2);color:var(--dn)}.btn-stop:hover,.btn-stop.is-hover{background:var(--dnS)}
+.btn-danger{background:var(--dn);color:var(--dnT)}
+.btn-sm{height:36px;padding:0 12px;font-size:13px;border-radius:10px;gap:6px}
+.btn-lg{height:52px;font-size:15px;border-radius:14px;padding:0 20px}
+.btn-block{width:100%}
+.btn[disabled],.btn.is-dis{opacity:.42;cursor:not-allowed;transform:none}
+.btn.is-load{position:relative;color:transparent!important;pointer-events:none}
+.btn.is-load::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;border:2px solid var(--spin,var(--bg));border-right-color:transparent;animation:dpSpin .7s linear infinite}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:var(--tx2);transition:background .12s}
+.ibtn:hover{background:var(--s2);color:var(--tx)}.ibtn:active{background:var(--s3)}
+.ibtn-sm{width:36px;height:36px;border-radius:10px}
+/* segmented */
+.seg{display:inline-flex;padding:3px;gap:2px;background:var(--s2);border-radius:12px;border:1px solid var(--line)}
+.seg button{height:36px;min-width:44px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--tx2);font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;transition:background .16s var(--e-out),color .16s}
+.seg button:hover{color:var(--tx)}
+.seg button[aria-pressed="true"]{background:var(--s1);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.28),inset 0 0 0 1px var(--line2)}
+.seg button[aria-disabled="true"]{color:var(--tx3);cursor:not-allowed}
+.seg-block{display:flex}.seg-block button{flex:1;padding:0 8px}
+/* fields */
+.field{display:flex;flex-direction:column;gap:6px}
+.inp{height:44px;width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:12px;background:var(--bg);color:var(--tx);font-size:14px;outline:0;transition:border-color .12s,box-shadow .12s}
+.inp:hover,.inp.is-hover{border-color:var(--tx2)}
+.inp:focus,.inp.is-focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acS);outline:0}
+.inp.is-err{border-color:var(--dn);box-shadow:0 0 0 3px var(--dnS)}
+.inp[disabled],.inp.is-dis{opacity:.5;background:var(--s2)}
+.inp::placeholder{color:var(--tx3)}
+.help{font-size:12px;color:var(--tx3)}.help.err{color:var(--dn);display:flex;gap:6px;align-items:center}
+.sel{position:relative}.sel select,.sel .inp{appearance:none;-webkit-appearance:none;padding-right:36px}
+.sel>svg{position:absolute;right:12px;top:13px;pointer-events:none;color:var(--tx2)}
+.stepper{display:flex;gap:8px}.stepper .inp{text-align:center;font-weight:600;font-size:17px}
+.stepper button{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line2);background:var(--s2);color:var(--tx);display:inline-flex;align-items:center;justify-content:center}
+.stepper button:hover{background:var(--s3)}
+.sw{position:relative;width:44px;height:26px;border-radius:13px;border:1px solid var(--edge);background:var(--s3);padding:0;flex:none;transition:background .16s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--tx2);transition:transform .2s var(--e-out),background .16s}
+.sw[aria-checked="true"]{background:var(--ac);border-color:var(--ac)}.sw[aria-checked="true"]::after{transform:translateX(18px);background:var(--acT)}
+.range{-webkit-appearance:none;appearance:none;height:44px;background:transparent;accent-color:var(--ac);width:100%}
+/* chips and pills */
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line2);background:transparent;color:var(--tx2);font-weight:550;font-size:13px;white-space:nowrap;transition:background .12s,color .12s}
+.chip:hover,.chip.is-hover{background:var(--s2);color:var(--tx)}
+.chip[aria-pressed="true"]{background:var(--tx);border-color:var(--tx);color:var(--bg)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:var(--s2);color:var(--tx2);font-size:12px;font-weight:600;white-space:nowrap;line-height:1}
+.pill-ok{background:var(--upS);color:var(--up)}.pill-bad{background:var(--dnS);color:var(--dn)}.pill-pp{background:var(--ppS);color:var(--pp)}
+.pill-lv{background:var(--lvS);color:var(--lvX)}.pill-ac{background:var(--acS);color:var(--ac)}.pill-line{background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--up);flex:none;display:inline-block}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:var(--s3);color:var(--tx2);font-size:12px;font-weight:600;box-shadow:inset 0 -1px 0 var(--line2)}
+/* signal chip: side arrow + word + confidence; solid placed, outline signal only, struck failed */
+.sig{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:650;white-space:nowrap}
+.sig.buy{color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}.sig.sell{color:var(--dn);box-shadow:inset 0 0 0 1px var(--dn)}
+.sig.buy.placed{background:var(--up);color:var(--upT);box-shadow:none}.sig.sell.placed{background:var(--dn);color:var(--dnT);box-shadow:none}
+.sig.failed{color:var(--dn);box-shadow:inset 0 0 0 1px var(--dn);background:var(--dnS)}.sig.failed s{text-decoration-thickness:1.5px}
+.sig.mute{color:var(--tx2);box-shadow:inset 0 0 0 1px var(--line2)}
+/* agent glyph and symbol tile */
+.ag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--s2);color:var(--tx2);flex:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.ag.a1{color:var(--a1)}.ag.a2{color:var(--a2)}.ag.a3{color:var(--a3)}.ag.a4{color:var(--a4)}
+.ag-sm{width:22px;height:22px}
+.sym{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--s2);color:var(--tx);font-weight:700;font-size:12px;letter-spacing:0;flex:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.sym-lg{width:48px;height:48px;border-radius:14px;font-size:13px}
+/* table */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-size:12px;font-weight:500;color:var(--tx3);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:0 12px;height:64px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl tbody tr{transition:background .12s}.tbl tbody tr:hover,.tbl tbody tr.is-hover{background:var(--s2)}
+.tbl th.r,.tbl td.r{text-align:right}
+.tbl tr.is-sel{background:var(--acS)}
+/* stop to target track */
+.trk{position:relative;height:6px;border-radius:3px;background:var(--s3);width:120px;flex:none}
+.trk i{position:absolute;top:-4px;width:2px;height:14px;background:var(--tx3);border-radius:1px}
+.trk b{position:absolute;top:-4px;width:14px;height:14px;margin-left:-7px;border-radius:50%;border:3px solid var(--s1);background:var(--tx)}
+.trk b.up{background:var(--up)}.trk b.dn{background:var(--dn)}
+.trk em{position:absolute;top:0;height:6px;border-radius:3px;opacity:.45}
+.trk em.up{background:var(--up)}.trk em.dn{background:var(--dn)}
+/* popover, menu, tooltip */
+.pop{position:absolute;z-index:30;background:var(--s2);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--sh2);animation:dpPop .2s var(--e-out)}
+.menu{padding:6px;min-width:220px}
+.menu button,.menu a{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 10px;border:0;border-radius:10px;background:transparent;color:var(--tx);text-align:left;text-decoration:none;font-size:14px}
+.menu button:hover,.menu a:hover{background:var(--s3)}
+.menu button[aria-disabled="true"]{color:var(--tx3);cursor:not-allowed}.menu button[aria-disabled="true"]:hover{background:transparent}
+.tip{position:absolute;z-index:40;padding:7px 10px;border-radius:9px;background:var(--tx);color:var(--bg);font-size:12px;font-weight:550;white-space:nowrap;box-shadow:var(--sh2)}
+/* sheet */
+.scrim{position:absolute;inset:0;z-index:50;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:dpFade .2s var(--e-out)}
+.sheet{position:absolute;z-index:60;background:var(--s1);border:1px solid var(--line2);border-radius:24px;box-shadow:var(--sh3);animation:dpSheet .32s var(--e-out)}
+.sheet-h{display:flex;align-items:center;gap:12px;padding:20px 24px 12px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.facts dt,.facts dd{margin:0;padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.facts dt{color:var(--tx3)}.facts dd{text-align:right;font-weight:600}
+.facts dt:nth-last-child(2),.facts dd:last-child{border-bottom:0}
+/* toast */
+.toast{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 10px 10px 16px;border-radius:16px;background:var(--s2);border:1px solid var(--line2);box-shadow:var(--sh2);font-size:14px;animation:dpToast .32s var(--e-out)}
+/* notice */
+.note{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:var(--s2);font-size:13px;line-height:1.5;color:var(--tx2)}
+.note>svg{margin-top:1px}
+.note-bad{background:var(--dnS);color:var(--tx)}.note-bad>svg{color:var(--dn)}
+.note-ac{background:var(--acS);color:var(--tx)}.note-ac>svg{color:var(--ac)}
+.note-pp{background:var(--ppS);color:var(--tx)}.note-pp>svg{color:var(--pp)}
+.note-ok{background:var(--upS);color:var(--tx)}.note-ok>svg{color:var(--up)}
+/* tabs */
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--line)}
+.tabs button{position:relative;height:44px;padding:0;border:0;background:transparent;color:var(--tx3);font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.tabs button:hover{color:var(--tx)}
+.tabs button[aria-selected="true"]{color:var(--tx)}
+.tabs button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--tx);border-radius:2px 2px 0 0}
+/* skeleton, empty */
+.sk{display:block;border-radius:8px;background:linear-gradient(90deg,var(--s2) 0%,var(--s3) 45%,var(--s2) 90%);background-size:200% 100%;animation:dpShim 1.4s linear infinite}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:28px 24px;color:var(--tx3)}
+.empty .ei{width:48px;height:48px;border-radius:16px;background:var(--s2);color:var(--tx2);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+/* shell */
+.top{height:64px;display:flex;align-items:center;gap:4px;padding:0 24px;background:var(--shell);border-bottom:1px solid var(--line);position:relative;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--tx)!important;text-decoration:none;margin-right:24px}
+.nav{display:flex;height:64px}
+.nav a{position:relative;display:inline-flex;align-items:center;gap:8px;height:64px;padding:0 14px;color:var(--tx3);font-weight:550;font-size:14px;text-decoration:none;transition:color .12s}
+.nav a:hover{color:var(--tx)}
+.nav a[aria-current="page"]{color:var(--tx)}
+.nav a[aria-current="page"]::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;background:var(--tx);border-radius:2px 2px 0 0}
+.search{display:flex;align-items:center;gap:10px;height:40px;width:300px;padding:0 8px 0 12px;border-radius:12px;background:var(--s1);border:1px solid var(--edge);color:var(--tx3);font-size:14px;margin-right:8px}
+.user{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 8px 0 6px;border:0;border-radius:12px;background:transparent;color:var(--tx);font-weight:550}
+.user:hover{background:var(--s2)}
+.ava{width:30px;height:30px;border-radius:50%;background:var(--acS);color:var(--ac);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.rail{height:44px;display:flex;align-items:center;gap:12px;padding:0 24px;background:var(--shell);border-bottom:1px solid var(--line);font-size:13px;color:var(--tx2);position:relative;z-index:15}
+.dp[data-mode="paper"] .rail{background:linear-gradient(90deg,var(--ppS),var(--shell) 55%)}
+.modechip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 9px;border-radius:14px;font-weight:650;font-size:12.5px;white-space:nowrap}
+.modechip.m-sig{background:var(--s3);color:var(--tx)}.modechip.m-pp{background:var(--pp);color:var(--ppT)}
+.page{width:1240px;margin:0 auto;padding:28px 0 56px}
+/* chart bits */
+.axt{position:absolute;right:0;height:20px;padding:0 5px;border-radius:5px;font-size:12px;font-weight:650;display:flex;align-items:center;gap:4px;white-space:nowrap;line-height:1}
+.lane-btn{position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;min-width:22px;padding:0 7px;border-radius:11px;border:0;font-size:12px;font-weight:700;line-height:1;white-space:nowrap}
+.lane-btn::before{content:"";position:absolute;inset:-11px -6px}
+.lane-btn.buy{background:transparent;color:var(--up);box-shadow:inset 0 0 0 1.5px var(--up)}
+.lane-btn.sell{background:transparent;color:var(--dn);box-shadow:inset 0 0 0 1.5px var(--dn)}
+.lane-btn.placed{background:var(--up);color:var(--upT);box-shadow:none}
+.lane-btn.failed{background:var(--dnS);color:var(--dn);box-shadow:inset 0 0 0 1.5px var(--dn)}
+.lane-btn[aria-pressed="true"]{outline:2px solid var(--tx);outline-offset:2px}
+/* annotation (board notes, not product UI) */
+.anno{font-size:12px;font-weight:600;color:var(--ac);display:inline-flex;align-items:center;gap:6px}
+.stepn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--tx);color:var(--bg);font-size:12px;font-weight:700;flex:none}
+@keyframes dpSpin{to{transform:rotate(360deg)}}
+@keyframes dpShim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes dpPop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes dpFade{from{opacity:0}to{opacity:1}}
+@keyframes dpSheet{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes dpToast{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes dpPulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes dpTick{0%{background:var(--tickc,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.dp *{animation-duration:.01ms!important;animation-iteration-count:1!important}.dp .btn:active{transform:none}.dp .sk{animation:none}.dp .sw::after{transition:none}}
+</style>
+</helmet>
+<div class="dp" data-theme="{{ theme }}" data-mode="{{ mode }}" data-cb="{{ cb }}" style="width:1440px;min-height:2100px;">
+<main class="page" style="padding-top:56px">
+<div class="anno" style="margin-bottom:8px">What changed</div>
+<h1 style="font-size:44px;font-weight:650;letter-spacing:-.035em;line-height:1.1">v1 problem, v2 answer</h1>
+<p class="t2" style="font-size:17px;margin-top:12px;max-width:820px">Every feature and every number from the live app is still here. What changed is where things sit, what they say, and how they answer a press.</p>
+<section class="card" style="margin-top:32px;padding-bottom:4px">
+<div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;padding:14px 20px" class="lbl"><span>#</span><span>Where</span><span>Problem in v1 (live now)</span><span></span><span>Answer in v2</span></div>
+<div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">01</span><span class="sm b">Trade chart</span><p class="t2">Signals, orders, labels and connectors all sat on the candles. Your words: "this is still not readable".</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Candles are kept clear. Signals and orders move to two lanes under the price; only real fills are drawn on it. Price labels live on the axis and step apart.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">02</span><span class="sm b">Trade chart</span><p class="t2">The details card printed the broker's HTTP 403 address and JSON over the chart.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>One sentence, the fix as a button, raw reply folded away. The card opens downward over the volume bars, never over the price.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">03</span><span class="sm b">Order ticket</span><p class="t2">You could send a sell the broker was certain to refuse, because every share was held by exit orders.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>The ticket shows "25 held · 0 free to sell" and offers "Cancel exits and sell" before anything is sent. <span class="pill pill-ac">needs server</span></p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">04</span><span class="sm b">Orders</span><p class="t2">After a fill or a failure there was a green or red message and nothing to do next.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Every result carries its next step: sell them back, view position, fix it. Toasts carry undo.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">05</span><span class="sm b">Trade chart</span><p class="t2">Fourteen switches above the chart.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Candle size stays visible. Indicators and markers fold into one Chart options menu.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">06</span><span class="sm b">Everywhere</span><p class="t2">Every region was the same grey bordered card, so nothing led the eye. Your words: "doesn't look production grade".</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>One hero figure per page, four levels of depth, cards only for real objects, and an ink primary button so green and red belong to buy and sell alone.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">07</span><span class="sm b">Everywhere</span><p class="t2">Buttons gave little feedback; states were uneven.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Hover, pressed, focus, disabled and loading are specified for every control, with a 120 ms press and progress inside the button.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">08</span><span class="sm b">Home</span><p class="t2">Account numbers with no context, and a failed order you only found by opening the chart.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Equity leads with today's curve, and a single "needs you" card surfaces the failed sell with its fix. <span class="pill pill-ac">needs server</span></p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">09</span><span class="sm b">Agents</span><p class="t2">Four identical metric cards to compare by eye.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>One table: agents as rows, the same four numbers as columns, a total underneath, controls on the row.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">10</span><span class="sm b">Portfolio</span><p class="t2">Twelve open-order rows of Stop and Limit for two positions.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Six exit pairs in plain words ("sell if it rises to", "sell if it falls to"), with Cancel several.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">11</span><span class="sm b">Portfolio</span><p class="t2">Close was one red button and a short confirm.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>A sheet states what is sold, what you get and what happens to the exits, shows each step, then the booked result. <span class="pill pill-ac">needs server</span></p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">12</span><span class="sm b">Mode</span><p class="t2">"Change mode" was a link to another page.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>A menu in the mode bar on every page. Live is listed, locked, and says why.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">13</span><span class="sm b">First run</span><p class="t2">Signals, Paper and Live looked like three choices; only one worked.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Four steps with real choices only. Paper is recommended; Live is stated as locked, not offered.</p></div><div style="display:grid;grid-template-columns:44px 130px 1fr 28px 1fr;gap:16px;align-items:start;padding:16px 20px;border-top:1px solid var(--line)">
+<span class="t3 b">14</span><span class="sm b">Phone</span><p class="t2">Review and details were desktop cards squeezed down.</p><span class="t3" style="margin-top:2px"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><p>Bottom sheets, a fixed Buy and Sell bar, lanes that keep a 390 px chart readable.</p></div></section>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px;align-items:start">
+<section class="card" style="padding:20px 20px 8px"><div class="row g8"><h2 class="h2 sp">Needs server work</h2><span class="pill pill-ac">needs server</span></div><p class="sm t3" style="margin:4px 0 12px">Everything else is HTML, CSS and JS on the data the pages already load.</p>
+<div class="row g12" style="align-items:flex-start;padding:12px 0"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg></span><div><div class="b">Equity through the day (Home curve)</div><div class="sm t3">One read-only endpoint that passes on the broker's account history. Without it, Home shows the hero figure and today's change with no line.</div></div></div>
+<div class="row g12" style="align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg></span><div><div class="b">Cancel the exits and sell, as one step</div><div class="sm t3">One server call that cancels the stop and target on the chosen shares, sells, and puts the exits back if the sell fails. Doing it from the browser could stop half way. Close position uses the same call.</div></div></div>
+<div class="row g12" style="align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg></span><div><div class="b">Free shares on the ticket</div><div class="sm t3">Can be worked out in the browser from positions and open orders. A field from the broker would be more exact.</div></div></div>
+<div class="row g12" style="align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"></path></svg></span><div><div class="b">Exit pairs and Cancel several</div><div class="sm t3">Pairing a stop with its target uses the lot links the server already sends. Cancel several is the existing cancel call, repeated.</div></div></div>
+</section>
+<section class="card" style="padding:20px 20px 8px"><h2 class="h2">Kept on purpose</h2><p class="sm t3" style="margin:4px 0 12px">The parts of v1 that were already right.</p>
+<div class="row g12" style="align-items:flex-start;padding:12px 0"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></span><div><div class="b">Live trading stays locked on every screen</div><div class="sm t3">Shown as locked in the mode menu, Agents, Settings and first run. Nothing in this design turns it on.</div></div></div>
+<div class="row g12" style="align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path></svg></span><div><div class="b">The mode bar, and arrow plus sign on every figure</div><div class="sm t3">Signals only, Paper and the colour-blind palette work as before, with the same meanings.</div></div></div>
+<div class="row g12" style="align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M7 4v3M7 15v5M5 7h4v8H5zM17 3v5M17 14v6M15 8h4v6h-4z"></path></svg></span><div><div class="b">The stack</div><div class="sm t3">Vanilla HTML, CSS and JS, Lightweight Charts for candles with the lanes as an overlay, no inline styles or scripts in the build, self-hosted Inter.</div></div></div>
+<div class="row g12" style="align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)"><span class="ag"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5v.5"></path></svg></span><div><div class="b">Sample figures in these boards</div><div class="sm t3">Numbers come from the 8 December screenshots. The four TSLA lots, yesterday's closed trade, NVDA's price, the three signal inputs and the Aggressive and Balanced presets are stand-ins.</div></div></div>
+</section></div></main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;theme&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;dark&quot;, &quot;light&quot;], &quot;default&quot;: &quot;dark&quot;}, &quot;colorblind&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: false}, &quot;$preview&quot;: {&quot;width&quot;: 1440, &quot;height&quot;: 2100}}">
+class Component extends DCLogic {
+  base() {
+    const p = this.props, s = this.state ?? {};
+    const theme = s.theme ?? p.theme ?? 'dark';
+    const mode = s.mode ?? p.mode ?? 'signals';
+    const modeOpen = s.modeOpen ?? false;
+    return {
+      theme, mode, cb: (p.colorblind ?? false) ? 'on' : 'off',
+      isDark: theme === 'dark', isLight: theme === 'light',
+      isSignals: mode === 'signals', isPaper: mode === 'paper',
+      modeOpen, toggleMode: () => this.setState({ modeOpen: !modeOpen }),
+      setSignals: () => this.setState({ mode: 'signals', modeOpen: false }),
+      setPaper: () => this.setState({ mode: 'paper', modeOpen: false }),
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      noop: () => {},
+    };
+  }
+  renderVals() {
+    const s = this.state ?? {};
+    const b = this.base();
+    return Object.assign(b, this.more(s, b));
+  }
+  more(s, b) {
+    return {};
+  }
+}
+</script>
+
+
+</body></html>

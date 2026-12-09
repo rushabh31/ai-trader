@@ -284,8 +284,10 @@
     const nul = R.root.querySelector(`[data-null="${CSS.escape(k)}"]`);
     if (nul) { nul.checked = v === null; input.disabled = v === null || !Settings.canWrite(); }
     const sl = R.root.querySelector(`[data-slider="${CSS.escape(k)}"]`);
-    if (sl && v !== null && v !== undefined) sl.value = shown(k, v);
+    if (sl && v !== null && v !== undefined) { sl.value = shown(k, v); fillSlider(sl); }
   }
+  /* The filled part of a slider track: WebKit has no ::-progress, so the CSS reads --pct. */
+  function fillSlider(sl) { sl.style.setProperty('--pct', `${((sl.value - sl.min) / (sl.max - sl.min || 1)) * 100}%`); }
 
   /* ═══ editing ═══ */
   function parseInput(k, raw) {
@@ -350,6 +352,7 @@
       const v = roundTo(Number(t.value) / 100, b.step || 0.01);
       R.draft[k] = v;
       R.root.querySelector(`#rl-${CSS.escape(k)}`).value = shown(k, v);
+      fillSlider(t);
       setError(k, '');
     } else if (b.unit === 'flag') {
       R.draft[k] = t.checked;
@@ -360,7 +363,7 @@
       if (p.error) { if (e.type === 'change') setError(k, p.error); R.draft[k] = Symbol.for('invalid'); } else {
         R.draft[k] = p.value;
         const sl = R.root.querySelector(`[data-slider="${CSS.escape(k)}"]`);
-        if (sl) sl.value = shown(k, p.value);
+        if (sl) { sl.value = shown(k, p.value); fillSlider(sl); }
         if (e.type === 'change') setError(k, problem(k, p.value, R.draft));
         else if (!problem(k, p.value, R.draft)) setError(k, '');
       }

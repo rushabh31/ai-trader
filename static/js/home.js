@@ -85,8 +85,9 @@
       const steps = [['broker', 'Connect a broker'], ['model', 'Pick a model'], ['risk', 'Set your risk']];
       const done = steps.filter(([k]) => o.steps?.[k]).length;
       $('setup-count').textContent = `${done} of ${steps.length} done`;
-      $('setup-steps').innerHTML = steps.map(([k, label]) => `<li class="home-step${o.steps?.[k] ? ' is-done' : ''}">`
-        + `<span class="home-step-mark" aria-hidden="true">${o.steps?.[k] ? UI.icon('check') : ''}</span>${esc(label)}<span class="sr-only">${o.steps?.[k] ? ', done' : ', to do'}</span></li>`).join('');
+      const cur = steps.findIndex(([k]) => !o.steps?.[k]);
+      $('setup-steps').innerHTML = steps.map(([k, label], i) => `<li class="home-step${o.steps?.[k] ? ' is-done' : i === cur ? ' is-cur' : ''}">`
+        + `<span class="home-step-mark" aria-hidden="true">${o.steps?.[k] ? UI.icon('check') : i + 1}</span>${esc(label)}<span class="sr-only">${o.steps?.[k] ? ', done' : ', to do'}</span></li>`).join('');
       $('setup-go').href = '/welcome';
       $('setup-go').textContent = done ? 'Continue setup' : 'Start setup';
       card.hidden = false;

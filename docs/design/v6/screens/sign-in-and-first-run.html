@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Sign in and first run</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+</style>
+<style>
+body{margin:0}
+.dp{--bg:#07090D;--shell:#0B0E14;--s1:#10141B;--s2:#171C26;--s3:#202735;--line:#1D232E;--line2:#2D3545;--edge:#65718A;
+--tx:#F3F5F8;--tx2:#B5BDCA;--tx3:#8A95A8;--ac:#7CA8FF;--acS:#14223E;--acT:#06101F;
+--up:#3DDC97;--upS:#0E2C21;--upT:#03170E;--dn:#FF7B72;--dnS:#3A1918;--dnT:#1F0705;
+--pp:#B9A2FF;--ppS:#221B3F;--ppT:#120B2B;--lv:#F5B83D;--lvS:#372A0B;--lvT:#1C1300;--lvX:#F5B83D;
+--a1:#5CC8D7;--a2:#8FB4FF;--a3:#E6A6EC;--a4:#D9B98A;
+--hl:rgba(255,255,255,.045);--cardsh:inset 0 1px 0 rgba(255,255,255,.045);
+--sh2:0 16px 40px -12px rgba(0,0,0,.72),0 2px 6px rgba(0,0,0,.4);--sh3:0 40px 96px -24px rgba(0,0,0,.85),0 8px 24px rgba(0,0,0,.45);--scrim:rgba(3,5,9,.62);
+--e-out:cubic-bezier(.22,1,.36,1);--e-in:cubic-bezier(.4,0,1,1);
+font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-size:14px;line-height:1.5;color:var(--tx);background:var(--bg);
+font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;position:relative}
+.dp[data-theme="light"]{--bg:#F4F5F7;--shell:#FFFFFF;--s1:#FFFFFF;--s2:#EFF1F4;--s3:#E2E6EB;--line:#E2E5EA;--line2:#C5CBD5;--edge:#7A8494;
+--tx:#0C1016;--tx2:#414B59;--tx3:#5A6575;--ac:#1F56E0;--acS:#E5EDFF;--acT:#FFFFFF;
+--up:#056E49;--upS:#DBF3E7;--upT:#FFFFFF;--dn:#B93127;--dnS:#FBE5E2;--dnT:#FFFFFF;
+--pp:#5F38C8;--ppS:#ECE6FB;--ppT:#FFFFFF;--lv:#F2B233;--lvS:#FFF1CF;--lvT:#1C1300;--lvX:#7F5200;
+--a1:#0B7285;--a2:#2A5BD0;--a3:#9A3AA6;--a4:#7A5A1E;
+--hl:rgba(255,255,255,0);--cardsh:0 1px 2px rgba(16,24,40,.05);
+--sh2:0 16px 40px -12px rgba(16,24,40,.22),0 2px 6px rgba(16,24,40,.08);--sh3:0 40px 96px -24px rgba(16,24,40,.32),0 8px 24px rgba(16,24,40,.1);--scrim:rgba(12,16,22,.38)}
+.dp[data-cb="on"]{--up:#6CB6FF;--upS:#12273F;--upT:#04182B;--dn:#FFA44D;--dnS:#38260F;--dnT:#1F1200}
+.dp[data-theme="light"][data-cb="on"]{--up:#1558B8;--upS:#DFEBFB;--upT:#FFFFFF;--dn:#A34F00;--dnS:#FBEBD8;--dnT:#FFFFFF}
+.dp *{box-sizing:border-box}
+sc-if,sc-for{display:contents}
+.dp button,.dp input,.dp select{font:inherit;color:inherit;font-variant-numeric:inherit}
+.dp button{cursor:pointer}
+.dp :focus-visible,.dp .is-focus{outline:2px solid var(--ac);outline-offset:2px}
+.dp a{color:var(--ac);text-underline-offset:3px}
+.dp h1,.dp h2,.dp h3,.dp p{margin:0}
+.dp svg{flex:none}
+/* type */
+.hero{font-size:56px;font-weight:650;letter-spacing:-.04em;line-height:1}
+.figl{font-size:34px;font-weight:650;letter-spacing:-.03em;line-height:1.1}
+.fig{font-size:20px;font-weight:600;letter-spacing:-.015em;line-height:1.25}
+.h1{font-size:26px;font-weight:650;letter-spacing:-.025em;line-height:1.2}
+.h2{font-size:18px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+.h3{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.lbl{font-size:12px;font-weight:500;color:var(--tx3);line-height:1.35}
+.sm{font-size:13px}.xs{font-size:12px}.t2{color:var(--tx2)}.t3{color:var(--tx3)}.b{font-weight:600}
+.mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:.92em}
+.nw{white-space:nowrap}.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+/* layout helpers */
+.row{display:flex;align-items:center}.col{display:flex;flex-direction:column}.sp{flex:1 1 0;min-width:0}
+.g4{gap:4px}.g6{gap:6px}.g8{gap:8px}.g12{gap:12px}.g16{gap:16px}.g24{gap:24px}
+.r{text-align:right}
+/* delta: arrow + sign, never colour alone */
+.d{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+.d.up,.up{color:var(--up)}.d.dn,.dn{color:var(--dn)}.d.flat{color:var(--tx2)}
+/* card */
+.card{background:var(--s1);border:1px solid var(--line);border-radius:16px;box-shadow:var(--cardsh)}
+.card-h{display:flex;align-items:center;gap:10px;padding:18px 20px 12px}
+.hr{height:1px;background:var(--line);border:0;margin:0}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 16px;border-radius:12px;border:1px solid transparent;font-weight:600;font-size:14px;
+white-space:nowrap;text-decoration:none;transition:background .12s var(--e-out),transform .12s var(--e-out),opacity .12s,box-shadow .12s;user-select:none}
+.btn:active,.btn.is-active{transform:scale(.975)}
+.btn-pri{background:var(--tx);color:var(--bg)}.btn-pri:hover,.btn-pri.is-hover{opacity:.9}.btn-pri:active,.btn-pri.is-active{opacity:.8}
+.btn-sec{background:var(--s2);border-color:var(--line2);color:var(--tx)}.btn-sec:hover,.btn-sec.is-hover{background:var(--s3)}.btn-sec:active,.btn-sec.is-active{background:var(--line2)}
+.btn-ghost{background:transparent;color:var(--tx2)}.btn-ghost:hover,.btn-ghost.is-hover{background:var(--s2);color:var(--tx)}.btn-ghost:active,.btn-ghost.is-active{background:var(--s3)}
+.btn-link{background:transparent;color:var(--ac);padding:0 8px}.btn-link:hover{background:var(--acS)}
+.btn-buy{background:var(--up);color:var(--upT)}.btn-sell{background:var(--dn);color:var(--dnT)}
+.btn-buy:hover,.btn-sell:hover,.btn-buy.is-hover,.btn-sell.is-hover{filter:brightness(1.07)}.btn-buy:active,.btn-sell:active,.btn-buy.is-active,.btn-sell.is-active{filter:brightness(.92)}
+.btn-stop{background:transparent;border-color:var(--line2);color:var(--dn)}.btn-stop:hover,.btn-stop.is-hover{background:var(--dnS)}
+.btn-danger{background:var(--dn);color:var(--dnT)}
+.btn-sm{height:36px;padding:0 12px;font-size:13px;border-radius:10px;gap:6px}
+.btn-lg{height:52px;font-size:15px;border-radius:14px;padding:0 20px}
+.btn-block{width:100%}
+.btn[disabled],.btn.is-dis{opacity:.42;cursor:not-allowed;transform:none}
+.btn.is-load{position:relative;color:transparent!important;pointer-events:none}
+.btn.is-load::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;border:2px solid var(--spin,var(--bg));border-right-color:transparent;animation:dpSpin .7s linear infinite}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:var(--tx2);transition:background .12s}
+.ibtn:hover{background:var(--s2);color:var(--tx)}.ibtn:active{background:var(--s3)}
+.ibtn-sm{width:36px;height:36px;border-radius:10px}
+/* segmented */
+.seg{display:inline-flex;padding:3px;gap:2px;background:var(--s2);border-radius:12px;border:1px solid var(--line)}
+.seg button{height:36px;min-width:44px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--tx2);font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;transition:background .16s var(--e-out),color .16s}
+.seg button:hover{color:var(--tx)}
+.seg button[aria-pressed="true"]{background:var(--s1);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.28),inset 0 0 0 1px var(--line2)}
+.seg button[aria-disabled="true"]{color:var(--tx3);cursor:not-allowed}
+.seg-block{display:flex}.seg-block button{flex:1;padding:0 8px}
+/* fields */
+.field{display:flex;flex-direction:column;gap:6px}
+.inp{height:44px;width:100%;padding:0 12px;border:1px solid var(--edge);border-radius:12px;background:var(--bg);color:var(--tx);font-size:14px;outline:0;transition:border-color .12s,box-shadow .12s}
+.inp:hover,.inp.is-hover{border-color:var(--tx2)}
+.inp:focus,.inp.is-focus{border-color:var(--ac);box-shadow:0 0 0 3px var(--acS);outline:0}
+.inp.is-err{border-color:var(--dn);box-shadow:0 0 0 3px var(--dnS)}
+.inp[disabled],.inp.is-dis{opacity:.5;background:var(--s2)}
+.inp::placeholder{color:var(--tx3)}
+.help{font-size:12px;color:var(--tx3)}.help.err{color:var(--dn);display:flex;gap:6px;align-items:center}
+.sel{position:relative}.sel select,.sel .inp{appearance:none;-webkit-appearance:none;padding-right:36px}
+.sel>svg{position:absolute;right:12px;top:13px;pointer-events:none;color:var(--tx2)}
+.stepper{display:flex;gap:8px}.stepper .inp{text-align:center;font-weight:600;font-size:17px}
+.stepper button{width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--line2);background:var(--s2);color:var(--tx);display:inline-flex;align-items:center;justify-content:center}
+.stepper button:hover{background:var(--s3)}
+.sw{position:relative;width:44px;height:26px;border-radius:13px;border:1px solid var(--edge);background:var(--s3);padding:0;flex:none;transition:background .16s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--tx2);transition:transform .2s var(--e-out),background .16s}
+.sw[aria-checked="true"]{background:var(--ac);border-color:var(--ac)}.sw[aria-checked="true"]::after{transform:translateX(18px);background:var(--acT)}
+.range{-webkit-appearance:none;appearance:none;height:44px;background:transparent;accent-color:var(--ac);width:100%}
+/* chips and pills */
+.chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line2);background:transparent;color:var(--tx2);font-weight:550;font-size:13px;white-space:nowrap;transition:background .12s,color .12s}
+.chip:hover,.chip.is-hover{background:var(--s2);color:var(--tx)}
+.chip[aria-pressed="true"]{background:var(--tx);border-color:var(--tx);color:var(--bg)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:var(--s2);color:var(--tx2);font-size:12px;font-weight:600;white-space:nowrap;line-height:1}
+.pill-ok{background:var(--upS);color:var(--up)}.pill-bad{background:var(--dnS);color:var(--dn)}.pill-pp{background:var(--ppS);color:var(--pp)}
+.pill-lv{background:var(--lvS);color:var(--lvX)}.pill-ac{background:var(--acS);color:var(--ac)}.pill-line{background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--up);flex:none;display:inline-block}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:var(--s3);color:var(--tx2);font-size:12px;font-weight:600;box-shadow:inset 0 -1px 0 var(--line2)}
+/* signal chip: side arrow + word + confidence; solid placed, outline signal only, struck failed */
+.sig{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:650;white-space:nowrap}
+.sig.buy{color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}.sig.sell{color:var(--dn);box-shadow:inset 0 0 0 1px var(--dn)}
+.sig.buy.placed{background:var(--up);color:var(--upT);box-shadow:none}.sig.sell.placed{background:var(--dn);color:var(--dnT);box-shadow:none}
+.sig.failed{color:var(--dn);box-shadow:inset 0 0 0 1px var(--dn);background:var(--dnS)}.sig.failed s{text-decoration-thickness:1.5px}
+.sig.mute{color:var(--tx2);box-shadow:inset 0 0 0 1px var(--line2)}
+/* agent glyph and symbol tile */
+.ag{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--s2);color:var(--tx2);flex:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.ag.a1{color:var(--a1)}.ag.a2{color:var(--a2)}.ag.a3{color:var(--a3)}.ag.a4{color:var(--a4)}
+.ag-sm{width:22px;height:22px}
+.sym{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--s2);color:var(--tx);font-weight:700;font-size:12px;letter-spacing:0;flex:none;box-shadow:inset 0 0 0 1px var(--line2)}
+.sym-lg{width:48px;height:48px;border-radius:14px;font-size:13px}
+/* table */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-size:12px;font-weight:500;color:var(--tx3);text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:0 12px;height:64px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl tbody tr{transition:background .12s}.tbl tbody tr:hover,.tbl tbody tr.is-hover{background:var(--s2)}
+.tbl th.r,.tbl td.r{text-align:right}
+.tbl tr.is-sel{background:var(--acS)}
+/* stop to target track */
+.trk{position:relative;height:6px;border-radius:3px;background:var(--s3);width:120px;flex:none}
+.trk i{position:absolute;top:-4px;width:2px;height:14px;background:var(--tx3);border-radius:1px}
+.trk b{position:absolute;top:-4px;width:14px;height:14px;margin-left:-7px;border-radius:50%;border:3px solid var(--s1);background:var(--tx)}
+.trk b.up{background:var(--up)}.trk b.dn{background:var(--dn)}
+.trk em{position:absolute;top:0;height:6px;border-radius:3px;opacity:.45}
+.trk em.up{background:var(--up)}.trk em.dn{background:var(--dn)}
+/* popover, menu, tooltip */
+.pop{position:absolute;z-index:30;background:var(--s2);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--sh2);animation:dpPop .2s var(--e-out)}
+.menu{padding:6px;min-width:220px}
+.menu button,.menu a{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:8px 10px;border:0;border-radius:10px;background:transparent;color:var(--tx);text-align:left;text-decoration:none;font-size:14px}
+.menu button:hover,.menu a:hover{background:var(--s3)}
+.menu button[aria-disabled="true"]{color:var(--tx3);cursor:not-allowed}.menu button[aria-disabled="true"]:hover{background:transparent}
+.tip{position:absolute;z-index:40;padding:7px 10px;border-radius:9px;background:var(--tx);color:var(--bg);font-size:12px;font-weight:550;white-space:nowrap;box-shadow:var(--sh2)}
+/* sheet */
+.scrim{position:absolute;inset:0;z-index:50;background:var(--scrim);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:dpFade .2s var(--e-out)}
+.sheet{position:absolute;z-index:60;background:var(--s1);border:1px solid var(--line2);border-radius:24px;box-shadow:var(--sh3);animation:dpSheet .32s var(--e-out)}
+.sheet-h{display:flex;align-items:center;gap:12px;padding:20px 24px 12px}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.facts dt,.facts dd{margin:0;padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.facts dt{color:var(--tx3)}.facts dd{text-align:right;font-weight:600}
+.facts dt:nth-last-child(2),.facts dd:last-child{border-bottom:0}
+/* toast */
+.toast{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 10px 10px 16px;border-radius:16px;background:var(--s2);border:1px solid var(--line2);box-shadow:var(--sh2);font-size:14px;animation:dpToast .32s var(--e-out)}
+/* notice */
+.note{display:flex;gap:12px;padding:14px 16px;border-radius:14px;background:var(--s2);font-size:13px;line-height:1.5;color:var(--tx2)}
+.note>svg{margin-top:1px}
+.note-bad{background:var(--dnS);color:var(--tx)}.note-bad>svg{color:var(--dn)}
+.note-ac{background:var(--acS);color:var(--tx)}.note-ac>svg{color:var(--ac)}
+.note-pp{background:var(--ppS);color:var(--tx)}.note-pp>svg{color:var(--pp)}
+.note-ok{background:var(--upS);color:var(--tx)}.note-ok>svg{color:var(--up)}
+/* tabs */
+.tabs{display:flex;gap:24px;border-bottom:1px solid var(--line)}
+.tabs button{position:relative;height:44px;padding:0;border:0;background:transparent;color:var(--tx3);font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.tabs button:hover{color:var(--tx)}
+.tabs button[aria-selected="true"]{color:var(--tx)}
+.tabs button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--tx);border-radius:2px 2px 0 0}
+/* skeleton, empty */
+.sk{display:block;border-radius:8px;background:linear-gradient(90deg,var(--s2) 0%,var(--s3) 45%,var(--s2) 90%);background-size:200% 100%;animation:dpShim 1.4s linear infinite}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:28px 24px;color:var(--tx3)}
+.empty .ei{width:48px;height:48px;border-radius:16px;background:var(--s2);color:var(--tx2);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+/* shell */
+.top{height:64px;display:flex;align-items:center;gap:4px;padding:0 24px;background:var(--shell);border-bottom:1px solid var(--line);position:relative;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-.02em;color:var(--tx)!important;text-decoration:none;margin-right:24px}
+.nav{display:flex;height:64px}
+.nav a{position:relative;display:inline-flex;align-items:center;gap:8px;height:64px;padding:0 14px;color:var(--tx3);font-weight:550;font-size:14px;text-decoration:none;transition:color .12s}
+.nav a:hover{color:var(--tx)}
+.nav a[aria-current="page"]{color:var(--tx)}
+.nav a[aria-current="page"]::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;background:var(--tx);border-radius:2px 2px 0 0}
+.search{display:flex;align-items:center;gap:10px;height:40px;width:300px;padding:0 8px 0 12px;border-radius:12px;background:var(--s1);border:1px solid var(--edge);color:var(--tx3);font-size:14px;margin-right:8px}
+.user{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 8px 0 6px;border:0;border-radius:12px;background:transparent;color:var(--tx);font-weight:550}
+.user:hover{background:var(--s2)}
+.ava{width:30px;height:30px;border-radius:50%;background:var(--acS);color:var(--ac);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.rail{height:44px;display:flex;align-items:center;gap:12px;padding:0 24px;background:var(--shell);border-bottom:1px solid var(--line);font-size:13px;color:var(--tx2);position:relative;z-index:15}
+.dp[data-mode="paper"] .rail{background:linear-gradient(90deg,var(--ppS),var(--shell) 55%)}
+.modechip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px 0 9px;border-radius:14px;font-weight:650;font-size:12.5px;white-space:nowrap}
+.modechip.m-sig{background:var(--s3);color:var(--tx)}.modechip.m-pp{background:var(--pp);color:var(--ppT)}
+.page{width:1240px;margin:0 auto;padding:28px 0 56px}
+/* chart bits */
+.axt{position:absolute;right:0;height:20px;padding:0 5px;border-radius:5px;font-size:12px;font-weight:650;display:flex;align-items:center;gap:4px;white-space:nowrap;line-height:1}
+.lane-btn{position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;min-width:22px;padding:0 7px;border-radius:11px;border:0;font-size:12px;font-weight:700;line-height:1;white-space:nowrap}
+.lane-btn::before{content:"";position:absolute;inset:-11px -6px}
+.lane-btn.buy{background:transparent;color:var(--up);box-shadow:inset 0 0 0 1.5px var(--up)}
+.lane-btn.sell{background:transparent;color:var(--dn);box-shadow:inset 0 0 0 1.5px var(--dn)}
+.lane-btn.placed{background:var(--up);color:var(--upT);box-shadow:none}
+.lane-btn.failed{background:var(--dnS);color:var(--dn);box-shadow:inset 0 0 0 1.5px var(--dn)}
+.lane-btn[aria-pressed="true"]{outline:2px solid var(--tx);outline-offset:2px}
+/* annotation (board notes, not product UI) */
+.anno{font-size:12px;font-weight:600;color:var(--ac);display:inline-flex;align-items:center;gap:6px}
+.stepn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--tx);color:var(--bg);font-size:12px;font-weight:700;flex:none}
+@keyframes dpSpin{to{transform:rotate(360deg)}}
+@keyframes dpShim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes dpPop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes dpFade{from{opacity:0}to{opacity:1}}
+@keyframes dpSheet{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes dpToast{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes dpPulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes dpTick{0%{background:var(--tickc,transparent)}100%{background:transparent}}
+@media (prefers-reduced-motion:reduce){.dp *{animation-duration:.01ms!important;animation-iteration-count:1!important}.dp .btn:active{transform:none}.dp .sk{animation:none}.dp .sw::after{transition:none}}
+
+.ostep{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:8px 12px;border:0;border-radius:12px;background:transparent;color:var(--tx);text-align:left}
+.ostep:hover{background:var(--s2)}
+.ostep .on{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none;background:var(--s2);color:var(--tx3);box-shadow:inset 0 0 0 1px var(--line2)}
+.ostep[data-st="cur"]{background:var(--s2)}.ostep[data-st="cur"] .on{background:var(--tx);color:var(--bg);box-shadow:none}
+.ostep[data-st="done"] .on{background:var(--upS);color:var(--up);box-shadow:none}
+.ocard{display:flex;align-items:center;gap:16px;width:100%;min-height:76px;padding:14px 16px;border-radius:16px;border:1px solid var(--line2);background:var(--s1);color:var(--tx);text-align:left;transition:border-color .12s,background .12s,box-shadow .12s}
+.ocard:hover{background:var(--s2)}
+.ocard[aria-pressed="true"]{border-color:var(--tx);box-shadow:inset 0 0 0 1px var(--tx)}
+.oradio{width:22px;height:22px;border-radius:50%;border:2px solid var(--edge);flex:none;position:relative}
+.ocard[aria-pressed="true"] .oradio{border-color:var(--tx)}
+.ocard[aria-pressed="true"] .oradio::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--tx)}
+.btn[data-off="true"]{opacity:.42;cursor:not-allowed}
+</style>
+</helmet>
+<div class="dp" data-theme="{{ theme }}" data-mode="{{ mode }}" data-cb="{{ cb }}" style="width:1440px;min-height:1800px;">
+<div style="display:flex;width:1440px;height:900px;overflow:hidden;position:relative">
+<section aria-label="About Ennead AI" style="width:720px;flex:none;padding:56px 72px;background:var(--shell);border-right:1px solid var(--line);display:flex;flex-direction:column;position:relative;overflow:hidden">
+<svg aria-hidden="true" width="720" height="420" sc-camel-view-box="0 0 720 420" style="position:absolute;left:0;bottom:0;opacity:.9">
+<defs><linearGradient id="dg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--ac);stop-opacity:.22"></stop><stop offset="1" style="stop-color:var(--ac);stop-opacity:0"></stop></linearGradient></defs>
+<polygon points="0,420 0.0,380.0 12.2,363.8 24.4,350.6 36.6,346.2 48.8,356.5 61.0,334.5 73.2,311.7 85.4,305.4 97.6,299.6 109.8,308.7 122.0,330.9 134.2,332.5 146.4,322.2 158.6,340.7 170.8,318.6 183.1,328.0 195.3,337.4 207.5,357.4 219.7,324.0 231.9,305.0 244.1,278.4 256.3,266.4 268.5,286.8 280.7,290.8 292.9,285.4 305.1,301.3 317.3,270.4 329.5,272.1 341.7,285.9 353.9,262.5 366.1,277.9 378.3,248.4 390.5,245.4 402.7,236.9 414.9,240.1 427.1,235.3 439.3,247.3 451.5,267.6 463.7,241.5 475.9,250.7 488.1,229.5 500.3,240.2 512.5,208.3 524.7,180.7 536.9,160.9 549.2,140.6 561.4,130.4 573.6,112.0 585.8,127.5 598.0,123.3 610.2,99.4 622.4,110.5 634.6,81.2 646.8,53.9 659.0,53.4 671.2,55.4 683.4,52.5 695.6,53.3 707.8,20.0 720.0,20.8 720,420" fill="url(#dg)"></polygon><polyline points="0.0,380.0 12.2,363.8 24.4,350.6 36.6,346.2 48.8,356.5 61.0,334.5 73.2,311.7 85.4,305.4 97.6,299.6 109.8,308.7 122.0,330.9 134.2,332.5 146.4,322.2 158.6,340.7 170.8,318.6 183.1,328.0 195.3,337.4 207.5,357.4 219.7,324.0 231.9,305.0 244.1,278.4 256.3,266.4 268.5,286.8 280.7,290.8 292.9,285.4 305.1,301.3 317.3,270.4 329.5,272.1 341.7,285.9 353.9,262.5 366.1,277.9 378.3,248.4 390.5,245.4 402.7,236.9 414.9,240.1 427.1,235.3 439.3,247.3 451.5,267.6 463.7,241.5 475.9,250.7 488.1,229.5 500.3,240.2 512.5,208.3 524.7,180.7 536.9,160.9 549.2,140.6 561.4,130.4 573.6,112.0 585.8,127.5 598.0,123.3 610.2,99.4 622.4,110.5 634.6,81.2 646.8,53.9 659.0,53.4 671.2,55.4 683.4,52.5 695.6,53.3 707.8,20.0 720.0,20.8" fill="none" style="stroke:var(--ac)" stroke-width="1.5" opacity=".55"></polyline></svg>
+<div class="brand" style="font-size:20px;position:relative"><svg aria-hidden="true" width="34" height="34" sc-camel-view-box="0 0 30 30"><rect width="30" height="30" rx="9" style="fill:var(--tx)"></rect><path d="M15 6.5 22 22l-7-3.6L8 22z" style="fill:var(--bg)"></path></svg>Ennead AI</div>
+<span style="flex:1"></span>
+<h1 style="font-size:52px;line-height:1.06;font-weight:650;letter-spacing:-.04em;max-width:540px;position:relative">Agents watch the market. Your rules decide.</h1>
+<ul style="list-style:none;margin:40px 0 0;padding:0;display:flex;flex-direction:column;gap:20px;max-width:500px;position:relative">
+<li class="row g16" style="align-items:flex-start"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path></svg></span><div><div class="b" style="font-size:16px">Starts in signals only</div><div class="t3">Agents show what they would do. Nothing is ordered until you say so.</div></div></li>
+<li class="row g16" style="align-items:flex-start"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4"></path></svg></span><div><div class="b" style="font-size:16px">Practise with pretend money</div><div class="t3">Paper trading on Alpaca, with the same rules and the same screens.</div></div></li>
+<li class="row g16" style="align-items:flex-start"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg></span><div><div class="b" style="font-size:16px">Real money stays locked</div><div class="t3">Live trading is switched off on this server until its owner unlocks it.</div></div></li>
+</ul>
+<span style="flex:1.2"></span>
+<p class="sm t3" style="position:relative">US stocks through Alpaca. Self-hosted: your keys stay on your server.</p>
+</section>
+<main style="flex:1;display:flex;flex-direction:column;padding:16px 24px">
+<div class="row" style="justify-content:flex-end"><button type="button" class="ibtn" sc-camel-on-click="{{ toggleTheme }}" aria-label="Switch between dark and light theme"><sc-if value="{{ isDark }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"></path></svg></sc-if><sc-if value="{{ isLight }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg></sc-if></button></div>
+<div style="flex:1;display:flex;align-items:center;justify-content:center"><form style="width:400px">
+<h2 style="font-size:32px;font-weight:650;letter-spacing:-.03em">Sign in</h2>
+<p class="t3" style="margin:6px 0 28px;font-size:15px">Welcome back to your desk.</p>
+<div class="field"><label class="lbl" for="lg-u" style="font-size:13px">Username</label><input id="lg-u" class="inp" style="height:52px;font-size:16px" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+<div class="field" style="margin-top:16px"><label class="lbl" for="lg-p" style="font-size:13px">Password</label>
+<div style="position:relative"><input id="lg-p" class="inp" type="{{ pwType }}" style="height:52px;font-size:16px;padding-right:80px" autocomplete="current-password"><button type="button" class="btn btn-link btn-sm" sc-camel-on-click="{{ togglePw }}" aria-pressed="{{ shown }}" style="position:absolute;right:4px;top:4px;height:44px;min-width:64px">{{ pwLabel }}</button></div></div>
+<a class="btn btn-pri btn-lg btn-block" href="Home.dc.html" style="margin-top:24px">Sign in</a>
+<p class="sm t3" style="margin-top:20px">Accounts are created by an admin. Forgot your password? Ask an admin to reset it.</p>
+</form></div>
+<p class="xs t3" style="text-align:center;padding-bottom:8px">Signing in on a shared computer? Sign out from the account menu when you are done.</p>
+</main></div><div style="display:flex;width:1440px;height:900px;overflow:hidden;border-top:1px dashed var(--line2)">
+<aside style="width:400px;flex:none;padding:40px 40px;background:var(--shell);border-right:1px solid var(--line);display:flex;flex-direction:column">
+<div class="brand" style="font-size:18px"><svg aria-hidden="true" width="30" height="30" sc-camel-view-box="0 0 30 30"><rect width="30" height="30" rx="9" style="fill:var(--tx)"></rect><path d="M15 6.5 22 22l-7-3.6L8 22z" style="fill:var(--bg)"></path></svg>Ennead AI</div>
+<h1 class="h2" style="margin-top:56px;font-size:22px">Set up your desk</h1><p class="t3" style="margin-top:4px">Four short steps. Nothing is ordered until you say so.</p>
+<div role="list" style="margin:28px 0 0;display:flex;flex-direction:column;gap:4px"><sc-for list="{{ steps }}" as="t" hint-placeholder-count="4"><div role="listitem"><button type="button" class="ostep" data-st="{{ t.st }}" sc-camel-on-click="{{ t.go }}" aria-current="{{ t.cur }}"><span class="on"><sc-if value="{{ t.done }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></sc-if><sc-if value="{{ t.todo }}" hint-placeholder-val="{{ true }}">{{ t.n }}</sc-if></span><span><span class="b" style="display:block">{{ t.title }}</span><span class="xs t3">{{ t.sub }}</span></span></button></div></sc-for></div>
+<span class="sp"></span>
+<p class="sm t3 row g8" style="align-items:flex-start"><svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="margin-top:2px"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6zM9 12l2.2 2.2L15 10.5"></path></svg><span>You can leave and come back. Finished steps are saved.</span></p>
+</aside>
+<main style="flex:1;display:flex;flex-direction:column">
+<div style="flex:1;display:flex;align-items:center;justify-content:center"><div style="width:560px">
+<div class="lbl" style="margin-bottom:10px;font-size:13px">Step {{ stepN }} of 4</div>
+<sc-if value="{{ is1 }}" hint-placeholder-val="{{ true }}"><h2 class="h1" style="font-size:30px">Connect your Alpaca paper account</h2>
+<p class="t2" style="margin:8px 0 24px;font-size:15px">Paper means pretend money. Ennead AI uses it to practise safely. You can find both keys on Alpaca's paper dashboard, under API keys.</p>
+<sc-if value="{{ notConnected }}" hint-placeholder-val="{{ true }}"><div class="field"><label class="lbl" for="ob-k" style="font-size:13px">Key ID</label><input id="ob-k" class="inp mono" placeholder="PK…" autocomplete="off" spellcheck="false"></div>
+<div class="field" style="margin-top:16px"><label class="lbl" for="ob-s" style="font-size:13px">Secret key</label><input id="ob-s" class="inp mono" type="password" autocomplete="off"><span class="help">Stored encrypted on your server and never shown again.</span></div>
+<button type="button" class="btn btn-sec btn-block" style="margin-top:20px" sc-camel-on-click="{{ connect }}"><svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"></path></svg>Check and connect</button></sc-if>
+<sc-if value="{{ connected }}" hint-placeholder-val="{{ false }}"><div class="note note-ok" role="status"><svg aria-hidden="true" width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM8 12.5l2.8 2.8L16 9.5"></path></svg><div><b>Connected to Alpaca paper.</b> Key <span class="mono">····EPRZ</span> works, and the account has $100,000.00 of pretend money ready.<div style="margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" sc-camel-on-click="{{ disconnect }}">Use different keys</button></div></div></div></sc-if></sc-if><sc-if value="{{ is2 }}" hint-placeholder-val="{{ false }}"><h2 class="h1" style="font-size:30px">Pick a model to read the news</h2>
+<p class="t2" style="margin:8px 0 24px;font-size:15px">Optional. An AI model can score headlines for each stock. Signals from the price chart work without one, and you can add a model later in Settings.</p>
+<div class="col g12"><button type="button" class="ocard" aria-pressed="{{ m1On }}" sc-camel-on-click="{{ m1Pick }}"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"></path></svg></span><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Claude, by Anthropic</span></span><span class="sm t3" style="display:block;margin-top:2px">A general model. You bring your own key.</span></span><span class="oradio"></span></button><button type="button" class="ocard" aria-pressed="{{ m2On }}" sc-camel-on-click="{{ m2Pick }}"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"></path></svg></span><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Typesafe System One</span></span><span class="sm t3" style="display:block;margin-top:2px">Built for judging single headlines.</span></span><span class="oradio"></span></button><button type="button" class="ocard" aria-pressed="{{ m0On }}" sc-camel-on-click="{{ m0Pick }}"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Skip for now</span></span><span class="sm t3" style="display:block;margin-top:2px">Use price signals only. The news bot stays off.</span></span><span class="oradio"></span></button></div></sc-if><sc-if value="{{ is3 }}" hint-placeholder-val="{{ false }}"><h2 class="h1" style="font-size:30px">How careful should the agents be?</h2>
+<p class="t2" style="margin:8px 0 24px;font-size:15px">Pick a starting point. You can change every number later in Settings, under Trading rules.</p>
+<div class="col g12"><button type="button" class="ocard" aria-pressed="{{ p3On }}" sc-camel-on-click="{{ p3Pick }}"><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Conservative</span><span class="pill pill-ac">Good first choice</span></span><span class="sm t3" style="display:block;margin-top:2px">Act at 65% confidence or more · 3 entries a day · 0.25% of equity at risk per trade</span></span><span class="oradio"></span></button><button type="button" class="ocard" aria-pressed="{{ p2On }}" sc-camel-on-click="{{ p2Pick }}"><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Balanced</span></span><span class="sm t3" style="display:block;margin-top:2px">Act at 60% confidence or more · 4 entries a day · 0.35% at risk per trade</span></span><span class="oradio"></span></button><button type="button" class="ocard" aria-pressed="{{ p1On }}" sc-camel-on-click="{{ p1Pick }}"><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Aggressive</span></span><span class="sm t3" style="display:block;margin-top:2px">Act at 55% confidence or more · 5 entries a day · 0.5% at risk per trade</span></span><span class="oradio"></span></button></div></sc-if><sc-if value="{{ is4 }}" hint-placeholder-val="{{ false }}"><h2 class="h1" style="font-size:30px">How do you want to start?</h2>
+<p class="t2" style="margin:8px 0 24px;font-size:15px">Either way, no real money is involved. You can switch at any time from the bar at the top of every page.</p>
+<div class="col g12"><button type="button" class="ocard" aria-pressed="{{ g2On }}" sc-camel-on-click="{{ g2Pick }}"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h4"></path></svg></span><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Paper</span><span class="pill pill-pp">Recommended</span></span><span class="sm t3" style="display:block;margin-top:2px">The autopilot places orders with pretend money, so you see real fills, stops and targets.</span></span><span class="oradio"></span></button><button type="button" class="ocard" aria-pressed="{{ g1On }}" sc-camel-on-click="{{ g1Pick }}"><span class="ag" style="width:40px;height:40px"><svg aria-hidden="true" width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"></path></svg></span><span class="sp"><span class="row g8"><span class="b" style="font-size:15px">Signals only</span></span><span class="sm t3" style="display:block;margin-top:2px">The autopilot only shows what it would buy or sell. Nothing is ordered.</span></span><span class="oradio"></span></button></div>
+<p class="sm t3 row g8" style="margin-top:16px"><svg aria-hidden="true" width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"></path></svg>Live trading with real money is locked on this server. It is not a choice here.</p></sc-if>
+</div></div>
+<div class="row g12" style="padding:20px 40px;border-top:1px solid var(--line)">
+<sc-if value="{{ canBack }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn btn-ghost" sc-camel-on-click="{{ back }}"><svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M15 6l-6 6 6 6"></path></svg>Back</button></sc-if><span class="sp"></span>
+<sc-if value="{{ is2 }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn btn-ghost" sc-camel-on-click="{{ next }}">Skip</button></sc-if>
+<sc-if value="{{ notLast }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn btn-pri" data-off="{{ blocked }}" sc-camel-on-click="{{ next }}">Continue<svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button></sc-if>
+<sc-if value="{{ is4 }}" hint-placeholder-val="{{ false }}"><a class="btn btn-pri" href="Home.dc.html">{{ startLabel }}<svg aria-hidden="true" width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style=""><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a></sc-if>
+</div></main></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;theme&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;dark&quot;, &quot;light&quot;], &quot;default&quot;: &quot;dark&quot;}, &quot;colorblind&quot;: {&quot;editor&quot;: &quot;boolean&quot;, &quot;default&quot;: false}, &quot;$preview&quot;: {&quot;width&quot;: 1440, &quot;height&quot;: 1800}}">
+class Component extends DCLogic {
+  base() {
+    const p = this.props, s = this.state ?? {};
+    const theme = s.theme ?? p.theme ?? 'dark';
+    const mode = s.mode ?? p.mode ?? 'signals';
+    const modeOpen = s.modeOpen ?? false;
+    return {
+      theme, mode, cb: (p.colorblind ?? false) ? 'on' : 'off',
+      isDark: theme === 'dark', isLight: theme === 'light',
+      isSignals: mode === 'signals', isPaper: mode === 'paper',
+      modeOpen, toggleMode: () => this.setState({ modeOpen: !modeOpen }),
+      setSignals: () => this.setState({ mode: 'signals', modeOpen: false }),
+      setPaper: () => this.setState({ mode: 'paper', modeOpen: false }),
+      toggleTheme: () => this.setState({ theme: theme === 'dark' ? 'light' : 'dark' }),
+      noop: () => {},
+    };
+  }
+  renderVals() {
+    const s = this.state ?? {};
+    const b = this.base();
+    return Object.assign(b, this.more(s, b));
+  }
+  more(s, b) {
+    const shown = s.shown ?? false, step = s.step ?? 1, connected = s.connected ?? false;
+    const model = s.model ?? 'm0', preset = s.preset ?? 'p3', go = s.go ?? 'g2';
+    const titles = [['Connect a broker', 'Alpaca paper keys'], ['Pick a model', 'Optional'], ['Set your risk', 'Three presets'], ['Start', 'Paper or signals only']];
+    const blocked = step === 1 && !connected;
+    const pick = (key, id) => ({ [id + 'On']: (key === 'model' ? model : key === 'preset' ? preset : go) === id, [id + 'Pick']: () => this.setState({ [key]: id }) });
+    return Object.assign({
+      shown, pwType: shown ? 'text' : 'password', pwLabel: shown ? 'Hide' : 'Show', togglePw: () => this.setState({ shown: !shown }),
+      stepN: step, is1: step === 1, is2: step === 2, is3: step === 3, is4: step === 4, notLast: step < 4, canBack: step > 1, blocked,
+      connected, notConnected: !connected, connect: () => this.setState({ connected: true }), disconnect: () => this.setState({ connected: false }),
+      next: () => { if (!blocked) this.setState({ step: Math.min(4, step + 1) }); }, back: () => this.setState({ step: Math.max(1, step - 1) }),
+      startLabel: go === 'g2' ? 'Start in Paper' : 'Start in signals only',
+      steps: titles.map((t, i) => ({ n: i + 1, title: t[0], sub: t[1], st: i + 1 === step ? 'cur' : (i + 1 < step ? 'done' : 'todo'), cur: i + 1 === step ? 'step' : 'false',
+        done: i + 1 < step, todo: i + 1 >= step, go: () => { if (i + 1 <= step || connected) this.setState({ step: i + 1 }); } })),
+    }, pick('model', 'm0'), pick('model', 'm1'), pick('model', 'm2'), pick('preset', 'p1'), pick('preset', 'p2'), pick('preset', 'p3'), pick('go', 'g1'), pick('go', 'g2'));
+  }
+}
+</script>
+
+
+</body></html>

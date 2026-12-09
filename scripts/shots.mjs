@@ -19,7 +19,7 @@
 //   - visible text under 12 px
 //   - exactly one <h1>
 //   - Chart page, phone: the chart and the Buy and Sell buttons inside the first screen
-//   - Chart signal link (/chart/NVDA?signal=<id> of a seeded trade): the signal's details open
+//   - Chart signal link (/trade/NVDA?signal=<id> of a seeded trade): the signal's details open
 //   - console errors, uncaught exceptions, CSP violations, failed same-origin requests
 // It writes `report.json` and the PNGs to --out (default: $ADT_SHOTS_OUT, else a new temp
 // directory) and exits 1 when any check fails, unless --report-only.
@@ -101,11 +101,11 @@ const ALL_PAGES = [
   ['login', '/login', false],
   ['welcome', '/welcome', true],
   ['home', '/', true],
-  ['chart', '/chart/NVDA', true],
+  ['chart', '/trade/NVDA', true],
   // A Home or Agents signal link: the chart opens with that signal's details ({signal} is filled in after seeding).
-  ['chart-signal', '/chart/NVDA?signal={signal}', true],
+  ['chart-signal', '/trade/NVDA?signal={signal}', true],
   ['agents', '/agents', true],
-  ['orders', '/orders', true],
+  ['orders', '/portfolio', true],
   ['settings', '/settings', true],
   ['settings-connections', '/settings#connections', true],
   ['settings-rules', '/settings#rules', true],
@@ -363,7 +363,7 @@ function measureInPage(opts) {
   }
   // A ?signal= link: that signal's details are open (a card on desktop, a sheet on a phone).
   const signal = opts.signal ? {
-    open: [...document.querySelectorAll('.sd-h')].some(visible),
+    open: [...document.querySelectorAll('.mc-h')].some(visible),
     toast: [...document.querySelectorAll('.toast')].map((t) => t.innerText.trim()).join(' | '),
   } : null;
   return {

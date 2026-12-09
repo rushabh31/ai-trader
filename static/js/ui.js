@@ -588,7 +588,7 @@ const UI = (() => {
       + `<nav class="app-nav" aria-label="Main">${PLACES.map((p) => `<a class="app-nav-link" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('')}</nav>`
       + `<span class="app-top-space"></span>`
       + `<form class="app-cmd" role="search" autocomplete="off">${icon('search')}<label class="sr-only" for="app-cmd-input">Search symbols and commands</label>`
-      + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Search symbols and commands" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
+      + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Search a symbol or page" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
       + `<span class="app-top-action"></span>`
       + `<button type="button" class="app-icon-btn app-theme" aria-label="Switch to the light theme">${icon('sun')}</button>`
       + `<div class="app-user" hidden></div>`;

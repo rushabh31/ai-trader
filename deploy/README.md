@@ -333,4 +333,5 @@ checks `main` once a minute, builds each new commit as `ennead-ai:<short id>`, b
 database, runs `adt db migrate`, switches the stack's `ennead-ai:live` tag and waits for the
 health check. If the new build doesn't turn healthy, it switches back to the previous image.
 Pushing to `main` is therefore a deploy to the NAS. The watcher lives on the NAS, outside this
-repo; on the NAS the stack, containers and data folder keep their older `deskpilot` names.
+repo. On the NAS the stack, containers and data folder are named `ennead-ai`, and the app is at
+ennead.patelhome.cloud.

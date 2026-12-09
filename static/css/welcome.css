@@ -5,12 +5,15 @@
    .ob-*  first run: a progress rail beside one step, Back and Continue in a footer bar */
 
 /* --- sign-in ------------------------------------------------------------------------------- */
+/* Phone and tablet: the form first, then the three points. From 1024px: the board's two
+   panels, the story on the left (headline, points, a quiet curve) and the bare form on the right. */
 body.lg{background:var(--bg)}
-.lg-main{gap:var(--s6);padding-top:max(10vh,calc(var(--s8) + var(--safe-top)))}
+.lg-wrap{display:flex;flex-direction:column;min-height:100dvh}
+.lg-main{order:1;gap:var(--s6);padding-top:max(8vh,calc(var(--s8) + var(--safe-top)));min-height:0;flex:1}
 .lg-card{max-width:440px;padding:var(--s6) var(--s5)}
-.lg-brand{font-size:20px;gap:10px}
+.lg-brand{font-size:20px;gap:10px;position:relative}
 .lg-brand .app-logo{width:32px;height:32px}
-.lg-tagline{margin:var(--s2) 0 var(--s6);font-size:var(--t-sm);color:var(--text-3)}
+.lg-brand-sm{margin-bottom:var(--s6)}
 .lg-h{margin:0;font:650 var(--t-xl)/1.15 var(--font);letter-spacing:-.03em;color:var(--text)}
 .lg-sub{margin:6px 0 var(--s6);font-size:var(--t-card);color:var(--text-3)}
 .lg-form{display:flex;flex-direction:column;gap:var(--s4)}
@@ -29,19 +32,41 @@ body.lg{background:var(--bg)}
 .lg-state{display:flex;flex-direction:column;gap:var(--s4)}
 .lg-sk{height:52px;border-radius:var(--r-ctl)}
 .lg-sk-go{margin-top:var(--s2);border-radius:14px}
+.lg-foot{max-width:440px;margin:0;text-align:center;font-size:var(--t-xs);color:var(--text-3)}
 
-.lg-points{display:flex;flex-direction:column;gap:var(--s4);width:100%;max-width:440px;list-style:none;margin:0;padding:0 var(--s1)}
-.lg-point{display:flex;gap:var(--s3);align-items:flex-start;font-size:var(--t-sm);color:var(--text-3)}
-.lg-point b{display:block;font-weight:600;font-size:var(--t-md);color:var(--text)}
-.lg-point-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--raised);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border)}
-.lg-point-ico .icon{width:18px;height:18px}
-.lg-foot{display:flex;flex-direction:column;gap:var(--s1);max-width:440px;text-align:center;font-size:var(--t-xs);color:var(--text-3)}
+.lg-side{order:2;position:relative;overflow:hidden;display:flex;flex-direction:column;padding:var(--s7) calc(var(--s5) + var(--safe-right)) calc(var(--s7) + var(--safe-bottom)) calc(var(--s5) + var(--safe-left));background:var(--shell);border-top:1px solid var(--border)}
+.lg-side > .lg-brand,.lg-grow,.lg-deco{display:none}
+.lg-hero{position:relative;margin:0;max-width:540px;font:650 28px/1.1 var(--font);letter-spacing:-.035em;color:var(--text)}
+.lg-points{position:relative;display:flex;flex-direction:column;gap:var(--s5);max-width:500px;list-style:none;margin:var(--s6) 0 0;padding:0}
+.lg-point{display:flex;gap:var(--s4);align-items:flex-start;font-size:var(--t-sm);line-height:1.45;color:var(--text-3)}
+.lg-point b{display:block;margin-bottom:2px;font-weight:600;font-size:16px;color:var(--text)}
+.lg-point-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border-radius:50%;background:var(--raised);color:var(--text-2);box-shadow:inset 0 0 0 1px var(--border)}
+.lg-point-ico .icon{width:20px;height:20px}
+.lg-side-foot{position:relative;margin:var(--s6) 0 0;font-size:var(--t-sm);color:var(--text-3)}
+.lg-deco{position:absolute;left:0;bottom:0;width:100%;height:47%;opacity:.9;pointer-events:none}
+.lg-deco-s1{stop-color:var(--accent);stop-opacity:.22}
+.lg-deco-s2{stop-color:var(--accent);stop-opacity:0}
+.lg-deco-line{fill:none;stroke:var(--accent);stroke-width:1.5;opacity:.55;vector-effect:non-scaling-stroke}
 
 @media (min-width:768px){
   .lg-card{padding:var(--s7) var(--s7) var(--s6)}
   .lg-h{font-size:32px}
-  .lg-points{flex-direction:row;max-width:880px;gap:var(--s5);padding:0}
-  .lg-point{flex:1 1 0;flex-direction:column;gap:var(--s2)}
+  .lg-hero{font-size:40px}
+}
+
+@media (min-width:1024px){
+  .lg-wrap{flex-direction:row;height:100dvh;min-height:640px}
+  .lg-side{order:0;flex:0 0 50%;max-width:720px;padding:56px 72px;border-top:0;border-right:1px solid var(--border)}
+  .lg-side > .lg-brand{display:flex}
+  .lg-grow,.lg-deco{display:block}
+  .lg-grow{flex:1}
+  .lg-grow-2{flex:1.2}
+  .lg-hero{font-size:clamp(40px,3.6vw,52px);line-height:1.06;letter-spacing:-.04em}
+  .lg-points{margin-top:40px;gap:20px}
+  .lg-side-foot{margin-top:0}
+  .lg-main{flex:1;justify-content:flex-start;min-height:0;padding:var(--s8) var(--s5) var(--s3);overflow-y:auto}
+  .lg-brand-sm{display:none}
+  .lg-card{max-width:400px;margin:auto 0;padding:0;background:none;border:0;box-shadow:none;border-radius:0}
   .lg-foot{max-width:none}
 }
 

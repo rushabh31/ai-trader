@@ -10,7 +10,7 @@ pub const APP_NAME: &str = "DeskPilot";
 /// Short name (PWA, browser tab).
 pub const APP_SHORT_NAME: &str = "DeskPilot";
 /// Tagline under the wordmark (login card, banners).
-pub const APP_TAGLINE: &str = "AI agents trade your desk. Your limits decide.";
+pub const APP_TAGLINE: &str = "Agents watch the market. Your rules decide.";
 /// The command line. Permanent: the order-guard hook runs `target/release/adt`.
 pub const CLI_NAME: &str = "adt";
 

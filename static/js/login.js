@@ -18,6 +18,7 @@
   let lockTimer = null;
 
   $('brand-name').textContent = Brand.name;
+  $('brand-name-side').textContent = Brand.name;
   $('tagline').textContent = Brand.tagline;
   $('setup-cmd').textContent = `${Brand.cli} user add <name>`;
   Brand.setTitle('Sign in');

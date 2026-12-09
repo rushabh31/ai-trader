@@ -7,7 +7,7 @@
  *
  *   Brand.name                 'DeskPilot' (wordmark, toasts, notifications)
  *   Brand.shortName            PWA / tab short name
- *   Brand.tagline              under the wordmark on the login card
+ *   Brand.tagline              the headline beside the sign-in form
  *   Brand.cli                  'adt'
  *   Brand.title(page)          '<page> · DeskPilot', or the bare name for an empty page
  *   Brand.setTitle(page)       sets document.title from Brand.title(page)
@@ -24,7 +24,7 @@ const Brand = (() => {
   return Object.freeze({
     name: 'DeskPilot',
     shortName: 'DeskPilot',
-    tagline: 'AI agents trade your desk. Your limits decide.',
+    tagline: 'Agents watch the market. Your rules decide.',
     cli: 'adt',
     title,
     setTitle(page) { document.title = title(page); },

@@ -15,7 +15,8 @@ use crate::config::{env_f64, secret};
 use crate::params::{AnalysisParams, ExitMethod, SizingMethod};
 use crate::technicals::{self, Bar, StrategySignal};
 use crate::util::{f, opt_num, pyround, trunc};
-use crate::{dividends, jev, market_feed, news_sources, sizing, timeutil};
+use crate::{dividends, edge, jev, market_feed, news_sources, sizing, timeutil};
+use chrono::Utc;
 
 pub const SENTIMENT_ARTICLES: usize = 10;
 
@@ -230,7 +231,7 @@ pub fn default_capital() -> f64 {
 
 /// Fuse precomputed strategy signals into the analysis result (pure), with the user's
 /// sizing and exit rules.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, dead_code)] // kept: today's signature, used by tests
 pub fn combine_with(
     symbol: &str,
     bars_tf: &str,
@@ -244,6 +245,31 @@ pub fn combine_with(
     capital_source: &str,
     params: &AnalysisParams,
 ) -> Value {
+    combine_with_edge(symbol, bars_tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, params, None)
+}
+
+/// `combine_with` plus the edge model's estimate (`edge.rs`), when one was computed.
+///
+/// The estimate is always shown (`edge`, and a clause on `reason`). In `enforce` mode a
+/// BUY's `confidence` becomes the edge confidence (P(expected value after costs > 0)),
+/// `confidence_kind` says so, today's number moves to `legacy_confidence`, and a BUY that
+/// passes is sized down to the capped Kelly risk if that is smaller. SELLs keep today's
+/// numbers: exits are not what the model judges.
+#[allow(clippy::too_many_arguments)]
+pub fn combine_with_edge(
+    symbol: &str,
+    bars_tf: &str,
+    technical: StrategySignal,
+    ind: technicals::Indicators,
+    sentiment: StrategySignal,
+    dividend: StrategySignal,
+    price: Option<f64>,
+    capital: f64,
+    held: f64,
+    capital_source: &str,
+    params: &AnalysisParams,
+    edge: Option<edge::Estimate>,
+) -> Value {
     let fused = fuse(&[("technical", &technical), ("sentiment", &sentiment), ("dividend", &dividend)]);
     let bar_seconds = market_feed::timeframe(bars_tf).map(|t| t.1).unwrap_or(900);
     // The stop does not depend on the quantity; risk-based sizing needs it first.
@@ -251,12 +277,18 @@ pub fn combine_with(
         Some(p) if p > 0.0 => risk_parameters_with(&fused.signal, 0, p, ind.atr, capital, params).get("stop_loss").and_then(f),
         _ => None,
     };
-    let qty = match price {
+    let mut qty = match price {
         Some(p) if p > 0.0 => {
             position_size_with(&fused.signal, fused.confidence, p, capital, ind.volatility, bar_seconds, held, stop, params)
         }
         _ => 0,
     };
+    let enforced = edge.as_ref().filter(|e| e.mode == edge::Mode::Enforce && fused.signal == "BUY");
+    if let (Some(e), Some(p), Some(st)) = (enforced, price, stop) {
+        if e.passes {
+            qty = qty.min(edge::kelly_qty(e, capital, p - st));
+        }
+    }
     let risk = match price {
         Some(p) if p > 0.0 => risk_parameters_with(&fused.signal, qty, p, ind.atr, capital, params),
         _ => json!({}),
@@ -265,13 +297,17 @@ pub fn combine_with(
     if fused.signal == "SELL" && qty == 0 {
         reason.push_str(" · long only: nothing held to sell");
     }
-    json!({
+    if let Some(e) = &edge {
+        reason.push_str(&format!(" · edge: {}", e.summary));
+    }
+    let confidence = enforced.map(|e| e.confidence).unwrap_or(fused.confidence);
+    let mut out = json!({
         "symbol": symbol,
         "timestamp": timeutil::iso(timeutil::now()),
         "recommendation": fused.signal,
         "signal": fused.signal,
         "quantity": qty,
-        "confidence": fused.confidence,
+        "confidence": confidence,
         "primary_strategy": fused.primary_strategy,
         "primary_reason": reason,
         "reason": reason,
@@ -285,7 +321,15 @@ pub fn combine_with(
         "capital_source": capital_source,
         "held": held,
         "timeframe": bars_tf,
-    })
+    });
+    if let Some(e) = &edge {
+        out["edge"] = json!(e);
+        out["confidence_kind"] = json!(if enforced.is_some() { "edge" } else { "legacy" });
+        if enforced.is_some() {
+            out["legacy_confidence"] = json!(fused.confidence);
+        }
+    }
+    out
 }
 
 /// `analyze` with a user's analysis rules and, optionally, a sentiment signal the caller
@@ -304,19 +348,37 @@ pub async fn analyze_with(
 ) -> Result<Value> {
     let symbol = symbol.to_uppercase();
     let tf = if market_feed::timeframe(&params.timeframe).is_some() { params.timeframe.clone() } else { "15Min".to_string() };
-    let bars: Vec<Bar> = market_feed::get_bars(&symbol, &tf, 300).await?.bars;
-    let (technical, ind) = technicals::technical_signal(&bars);
+    let settings = edge::Settings::from_env();
+    let bars: Vec<Bar> = market_feed::get_bars(&symbol, &tf, edge_bars(&settings)).await?.bars;
+    let (technical, ind) = technicals::technical_signal(technical_window(&bars));
     let mut price = ind.current_price;
+    let quote =
+        if price.is_none() || settings.mode != edge::Mode::Off { market_feed::get_quotes(std::slice::from_ref(&symbol)).await.remove(&symbol) } else { None };
     if price.is_none() {
-        price = market_feed::get_quotes(&[symbol.clone()]).await.get(&symbol).and_then(|q| q.get("last")).and_then(f);
+        price = quote.as_ref().and_then(|q| q.get("last")).and_then(f);
     }
+    let edge = (settings.mode != edge::Mode::Off).then(|| edge::evaluate(&bars, quote.as_ref(), &tf, params, &settings, Utc::now()));
     // Sentiment and dividend data are independent: fetch them concurrently.
     let (sentiment, dividend) = match sentiment {
         Some(s) => (s, dividends::dividend_signal(&symbol, price).await),
         None => tokio::join!(sentiment_signal_with(&symbol, params), dividends::dividend_signal(&symbol, price)),
     };
     let capital = capital.unwrap_or_else(default_capital);
-    Ok(combine_with(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, params))
+    Ok(combine_with_edge(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, params, edge))
+}
+
+/// Bars to fetch: today's 300, or enough for the edge model's 11 sessions when it is on.
+pub fn edge_bars(s: &edge::Settings) -> i64 {
+    if s.mode == edge::Mode::Off {
+        edge::TECHNICAL_WINDOW as i64
+    } else {
+        edge::BARS_NEEDED
+    }
+}
+
+/// The technical score's window: the newest 300 bars, as before the edge model.
+pub fn technical_window(bars: &[Bar]) -> &[Bar] {
+    &bars[bars.len().saturating_sub(edge::TECHNICAL_WINDOW)..]
 }
 
 /// Run the three strategies on a symbol (network) and combine them.
@@ -443,6 +505,38 @@ mod tests {
         assert_eq!(out["quantity"], 10);
         assert_eq!(out["risk_parameters"]["stop_loss"], 98.0);
         assert_eq!(out["risk_parameters"]["total_risk"], 20.0);
+    }
+
+    fn edge_est(mode: edge::Mode, passes: bool, confidence: f64, risk_frac: f64) -> edge::Estimate {
+        let mut e = edge::Estimate::bare(edge::Status::Ok, mode, "test edge");
+        (e.passes, e.confidence, e.risk_frac) = (passes, confidence, risk_frac);
+        e
+    }
+
+    #[test]
+    fn the_edge_estimate_shows_in_advise_and_decides_buys_in_enforce() {
+        let (_, ind) = technicals::technical_signal(&crate::technicals::tests::series(80));
+        let p = AnalysisParams { sizing_method: SizingMethod::RiskBased, exit_method: ExitMethod::Percent, stop_loss_pct: 2.0, risk_per_trade_pct: 0.5, ..params() };
+        let run = |sigs: &str, e: Option<edge::Estimate>| {
+            combine_with_edge("X", "15Min", sig(sigs, 0.8), ind, sig("HOLD", 0.0), sig("HOLD", 0.0), Some(100.0), 10000.0, 0.0, "test", &p, e)
+        };
+        let legacy = run("BUY", None);
+        assert!(legacy.get("edge").is_none() && legacy.get("confidence_kind").is_none());
+        // Advise: shown, nothing else changes.
+        let advise = run("BUY", Some(edge_est(edge::Mode::Advise, true, 0.99, 0.001)));
+        assert_eq!((&advise["confidence"], &advise["quantity"]), (&legacy["confidence"], &legacy["quantity"]));
+        assert_eq!(advise["confidence_kind"], "legacy");
+        assert!(advise["reason"].as_str().unwrap().ends_with(" · edge: test edge"));
+        // Enforce: the edge confidence, and Kelly caps the size: 0.1% of 10,000 over a $2 stop = 5.
+        let enforce = run("BUY", Some(edge_est(edge::Mode::Enforce, true, 0.95, 0.001)));
+        assert_eq!((enforce["confidence"].as_f64(), enforce["confidence_kind"].as_str()), (Some(0.95), Some("edge")));
+        assert_eq!(enforce["legacy_confidence"], legacy["confidence"]);
+        assert_eq!(enforce["quantity"], 5);
+        assert_eq!(enforce["risk_parameters"]["total_risk"], 10.0);
+        // A SELL keeps today's numbers in enforce mode.
+        let sell = run("SELL", Some(edge_est(edge::Mode::Enforce, false, 0.0, 0.0)));
+        assert_eq!(sell["confidence_kind"], "legacy");
+        assert_eq!(sell["confidence"], run("SELL", None)["confidence"]);
     }
 
     const PY_SIZE_A: i64 = 4;

@@ -494,15 +494,25 @@ impl UserData {
             return analysis::analyze_with(&symbol, Some(capital), held, capital_source, &params, Some(sentiment)).await;
         }
         let tf = if market_feed::timeframe(&params.timeframe).is_some() { params.timeframe.clone() } else { analysis::timeframe() };
-        let bars = self.market.bars(&symbol, &tf, 300).await?.bars;
-        let (technical, ind) = technicals::technical_signal(&bars);
+        let settings = crate::edge::Settings::from_env();
+        let edge_on = settings.mode != crate::edge::Mode::Off;
+        let bars = self.market.bars(&symbol, &tf, analysis::edge_bars(&settings)).await?.bars;
+        let (technical, ind) = technicals::technical_signal(analysis::technical_window(&bars));
         let mut price = ind.current_price;
+        let quote = if price.is_none() || edge_on {
+            self.market.quotes(std::slice::from_ref(&symbol)).await.remove(&symbol)
+        } else {
+            None
+        };
         if price.is_none() {
-            price = self.market.quotes(std::slice::from_ref(&symbol)).await.get(&symbol).and_then(|q| q.get("last")).and_then(f);
+            price = quote.as_ref().and_then(|q| q.get("last")).and_then(f);
         }
+        let edge = edge_on.then(|| crate::edge::evaluate(&bars, quote.as_ref(), &tf, &params, &settings, Utc::now()));
         let sentiment = self.sentiment(&symbol).await;
         let dividend = StrategySignal::hold("Dividend: not available on per-user market data");
-        Ok(analysis::combine_with(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &params))
+        Ok(analysis::combine_with_edge(
+            &symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &params, edge,
+        ))
     }
 
     /// The autopilot's analysis hook for this user. Always `analyze` (v5): headlines on the

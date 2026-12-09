@@ -40,7 +40,7 @@ const RoomLayers = (() => {
     min_price: 'price floor', market_closed: 'market closed', entry_window: 'entry window',
     max_open_positions: 'open position cap', max_position_usd: 'position size cap', max_symbol_pct: 'per-stock cap',
     allowed_symbols: 'allowed list', blocked_symbols: 'blocked list', quantity_zero: 'size came to zero',
-    live_limit: 'live ceiling', signals_mode: 'signals only',
+    live_limit: 'live ceiling', signals_mode: 'signals only', no_edge: 'no edge after costs',
   };
   const EXIT_WORD = { target: 'at the target', stop: 'at the stop', close: 'before the close', signal: 'on a sell signal', manual: 'by you' };
 

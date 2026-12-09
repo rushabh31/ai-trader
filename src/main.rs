@@ -23,6 +23,7 @@ mod db;
 mod desk;
 mod desk_v2;
 mod dividends;
+mod edge;
 mod guard;
 mod http;
 mod jev;

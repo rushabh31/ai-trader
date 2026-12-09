@@ -584,8 +584,15 @@ impl AutoTrader {
                 format!("quantity 0{}", if rec == "SELL" { " (nothing held to sell)" } else { "" }),
             )));
         }
-        let conf = r["confidence"].as_f64().unwrap_or(0.0);
-        if conf < lim.min_confidence {
+        // Edge mode `enforce` (edge.rs): a BUY needs a measured edge after costs; the legacy
+        // confidence floor does not apply to it. Everything else keeps the floor.
+        if rec == "BUY" && r["confidence_kind"].as_str() == Some("edge") {
+            if !r["edge"]["passes"].as_bool().unwrap_or(false) {
+                let why = r["edge"]["summary"].as_str().unwrap_or("no measured edge after costs");
+                return Ok(Some(Block::new(SkipRule::NoEdge, format!("no edge after costs: {why}"))));
+            }
+        } else if r["confidence"].as_f64().unwrap_or(0.0) < lim.min_confidence {
+            let conf = r["confidence"].as_f64().unwrap_or(0.0);
             return Ok(Some(Block::new(SkipRule::MinConfidence, format!("confidence {} < {}", pct0(conf), pct0(lim.min_confidence)))));
         }
         if price < lim.min_price {
@@ -680,6 +687,7 @@ impl AutoTrader {
             skip_rule: block.and_then(|b| b.rule),
             order_id: order_id.map(str::to_string),
             signal_id: Some(signal_id.clone()),
+            edge: r.get("edge").cloned(),
         };
         let detail = match block {
             Some(b) => format!("{rec} not placed - {}", b.reason),
@@ -1006,6 +1014,30 @@ mod tests {
         fn from_env_defaults() -> Self {
             TradeParams::code_defaults().limits()
         }
+    }
+
+    fn edge_buy(passes: bool, conf: f64) -> Result_ {
+        Arc::new(move |s, _| {
+            let mut v = analysis_result(s, "BUY", 5, conf);
+            v["confidence_kind"] = json!("edge");
+            v["edge"] = json!({"passes": passes, "summary": "No edge found: expected -0.05R"});
+            v
+        })
+    }
+
+    #[tokio::test]
+    async fn enforced_edge_decides_buys_instead_of_the_confidence_floor() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), edge_buy(false, 0.0));
+        let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["skip_rule"], "no_edge", "{out:?}");
+        assert!(out[0]["reason"].as_str().unwrap().starts_with("no edge after costs: No edge found"), "{out:?}");
+        assert!(broker.orders.lock().is_empty());
+        // A measured edge trades even though 0.3 is under the legacy 0.5 floor: the two
+        // numbers are on different scales, and in enforce mode the edge decides.
+        let (_d, p) = pilot_with(broker.clone(), edge_buy(true, 0.3));
+        let out = p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(out[0]["action"], "buy", "{out:?}");
     }
 
     #[tokio::test]

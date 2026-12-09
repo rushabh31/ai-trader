@@ -62,6 +62,7 @@
     max_position_usd: 'over your position size cap', max_symbol_pct: 'over your per-stock cap',
     allowed_symbols: 'not on your allowed list', blocked_symbols: 'on your blocked list',
     quantity_zero: 'the size came to zero', live_limit: 'over the live ceiling', signals_mode: 'signals only',
+    no_edge: 'no measured edge after costs',
   };
   const SIDE = { buy: 'Buy', sell: 'Sell' };
   const EXIT = {

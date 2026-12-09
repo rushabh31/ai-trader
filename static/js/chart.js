@@ -28,7 +28,7 @@
   const MODE_PLACE = { signals: 'signals only', record: 'local portfolio', paper: 'Alpaca paper', live: 'Alpaca live' };
   // How a trade ended, after "sold at 120.42".
   const EXIT_HOW = { target: 'at the target', stop: 'at the stop', close: 'in the end-of-day close-out', signal: 'on a sell signal', manual: 'by hand' };
-  const RULES = new Set(['min_confidence', 'max_trades_per_day', 'cooldown', 'min_price', 'entry_window', 'max_open_positions', 'max_position_usd', 'max_symbol_pct', 'allowed_symbols', 'blocked_symbols', 'signals_mode', 'live_limit']);
+  const RULES = new Set(['min_confidence', 'max_trades_per_day', 'cooldown', 'min_price', 'entry_window', 'max_open_positions', 'max_position_usd', 'max_symbol_pct', 'allowed_symbols', 'blocked_symbols', 'signals_mode', 'live_limit', 'no_edge']);
   const SYMBOL_RE = /^[A-Z][A-Z.]{0,9}$/;
   const REFRESH_TYPES = new Set(['order_submitted', 'order_skipped', 'order_failed', 'order_cancelled', 'decision', 'news_signal', 'flatten', 'fill', 'autopilot_signal']);
   const POS_TYPES = new Set(['order_submitted', 'order_failed', 'order_cancelled', 'flatten', 'fill']);

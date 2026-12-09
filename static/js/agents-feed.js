@@ -37,7 +37,7 @@
     all: ['No checks yet', 'Every check an agent makes shows here, including the ones that did nothing.'],
   };
   // Skip rules that mean "the check did nothing": they fold into a Quiet line.
-  const QUIET_RULES = new Set(['min_confidence', 'quantity_zero', 'market_closed']);
+  const QUIET_RULES = new Set(['min_confidence', 'no_edge', 'quantity_zero', 'market_closed']);
 
   const esc = (s) => Theme.esc(s);
   const icon = (name) => UI.icon(name, 'icon-sm');

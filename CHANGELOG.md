@@ -24,6 +24,15 @@ All notable changes to this project will be documented in this file.
   exit is never newly blocked.
 
 ### Added
+- Edge model for trade confidence (`docs/design/edge-confidence.md`): a confidence that is the
+  measured chance that a BUY, traded with the autopilot's own bracket, makes money after costs.
+  `scripts/fit_edge.py` fits it walk-forward from past bars and writes an out-of-sample verdict;
+  `src/edge.rs` scores live candidates from finished regular-session bars and the quoted spread.
+  `EDGE_MODE=advise` (default) shows and journals the estimate and changes no trade;
+  `EDGE_MODE=enforce` lets a BUY through only with a measured edge (new skip rule `no_edge`) and
+  sizes it by quarter Kelly at most; `EDGE_MODE=off` is exactly the previous behaviour. The
+  shipped model is an index-proxy fit whose verdict is "no edge"; refit it on Alpaca history of
+  the traded symbols before relying on it.
 - Agent Room on Agents: one chart that shows the autopilot's real steps (pick, read, score,
   decide, check your rules, order, filled, holding, exit), plus the news bot, Claude and your own
   trades, as phases, step lanes and a caption built from the journal and live events. It follows

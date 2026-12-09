@@ -1,0 +1,206 @@
+{
+ "schema": 1,
+ "version": "20261209T165941Z",
+ "status": "no_edge",
+ "fitted_at": "2026-12-09T16:59:41Z",
+ "trade": {
+  "timeframe": "15Min",
+  "stop_mult": 2.0,
+  "target_mult": 3.0,
+  "flatten_bar": 25,
+  "last_signal_bar": 23
+ },
+ "training": {
+  "from": "2005-01-03",
+  "to": "2020-05-13",
+  "instruments": [
+   "SPXUSD",
+   "NAS100_USD",
+   "US2000_USD"
+  ],
+  "sessions": 3832,
+  "rows": 115392,
+  "data_note": "Index proxies (S&P 500, Nasdaq 100, Russell 2000 1-minute bars from the FutureSharks/financial-data collection), not the stocks the autopilot trades. Refit on Alpaca history of your own symbols.",
+  "ref_cost_bps": 6.0,
+  "lambda_frac": 0.01,
+  "exits": {
+   "stop": 0.275,
+   "target": 0.106,
+   "flatten": 0.618
+  }
+ },
+ "features": [
+  "rsi_c",
+  "macd_h",
+  "ema_d",
+  "mom_open",
+  "trend_d",
+  "vol_regime",
+  "gap",
+  "t_left"
+ ],
+ "mean": [
+  0.10101592,
+  -0.00536852,
+  0.19658399,
+  0.02688422,
+  0.32524044,
+  0.01428144,
+  0.07950646,
+  0.53846154
+ ],
+ "sd": [
+  0.71265117,
+  0.26513267,
+  1.73148716,
+  0.8550912,
+  1.20379956,
+  0.25437133,
+  0.54188789,
+  0.2655425
+ ],
+ "intercept": -0.30418141,
+ "coef": [
+  -0.17194994,
+  0.15247447,
+  -0.01496789,
+  0.01450579,
+  -0.0755843,
+  0.04001896,
+  0.10437879,
+  0.09491464
+ ],
+ "buckets": [
+  {
+   "score_max": -0.44907,
+   "n": 7661,
+   "days": 786,
+   "p_win": 0.4318,
+   "raw_gross_ev_r": 0.0254,
+   "raw_se_r": 0.0269,
+   "gross_ev_r": 0.0197,
+   "ev_sd_r": 0.0237
+  },
+  {
+   "score_max": -0.343198,
+   "n": 7661,
+   "days": 1187,
+   "p_win": 0.446,
+   "raw_gross_ev_r": 0.0436,
+   "raw_se_r": 0.023,
+   "gross_ev_r": 0.024,
+   "ev_sd_r": 0.0209
+  },
+  {
+   "score_max": -0.273802,
+   "n": 7661,
+   "days": 1470,
+   "p_win": 0.4542,
+   "raw_gross_ev_r": 0.0559,
+   "raw_se_r": 0.0199,
+   "gross_ev_r": 0.0251,
+   "ev_sd_r": 0.0185
+  },
+  {
+   "score_max": -0.21918,
+   "n": 7660,
+   "days": 1636,
+   "p_win": 0.4542,
+   "raw_gross_ev_r": 0.0397,
+   "raw_se_r": 0.0191,
+   "gross_ev_r": 0.0254,
+   "ev_sd_r": 0.0178
+  },
+  {
+   "score_max": -0.16895,
+   "n": 7661,
+   "days": 1734,
+   "p_win": 0.4542,
+   "raw_gross_ev_r": 0.0224,
+   "raw_se_r": 0.0182,
+   "gross_ev_r": 0.0257,
+   "ev_sd_r": 0.0171
+  },
+  {
+   "score_max": -0.120808,
+   "n": 7661,
+   "days": 1752,
+   "p_win": 0.4549,
+   "raw_gross_ev_r": 0.0075,
+   "raw_se_r": 0.0184,
+   "gross_ev_r": 0.0256,
+   "ev_sd_r": 0.0172
+  },
+  {
+   "score_max": -0.069007,
+   "n": 7660,
+   "days": 1698,
+   "p_win": 0.4611,
+   "raw_gross_ev_r": 0.0397,
+   "raw_se_r": 0.0194,
+   "gross_ev_r": 0.0253,
+   "ev_sd_r": 0.0181
+  },
+  {
+   "score_max": -0.008564,
+   "n": 7661,
+   "days": 1573,
+   "p_win": 0.4611,
+   "raw_gross_ev_r": 0.0314,
+   "raw_se_r": 0.0204,
+   "gross_ev_r": 0.0249,
+   "ev_sd_r": 0.0189
+  },
+  {
+   "score_max": 0.079105,
+   "n": 7661,
+   "days": 1371,
+   "p_win": 0.4611,
+   "raw_gross_ev_r": 0.0114,
+   "raw_se_r": 0.023,
+   "gross_ev_r": 0.024,
+   "ev_sd_r": 0.0209
+  },
+  {
+   "score_max": null,
+   "n": 7661,
+   "days": 911,
+   "p_win": 0.4611,
+   "raw_gross_ev_r": 0.0102,
+   "raw_se_r": 0.0276,
+   "gross_ev_r": 0.0223,
+   "ev_sd_r": 0.0242
+  }
+ ],
+ "r2_mean": 0.72,
+ "avg_win_r": 0.672,
+ "avg_loss_r": 0.753,
+ "oos": {
+  "selection_days": 2545,
+  "confirmation_days": 1026,
+  "trials": 1,
+  "t_hurdle": 1.96,
+  "gate": {
+   "min_confidence": 0.9,
+   "min_ev_r": 0.03
+  },
+  "gated_n": 0,
+  "gated_days": 0,
+  "gated_ev_r": null,
+  "gated_t": null,
+  "gated_ev_r_2x_cost": null,
+  "gated_ci90_r": null,
+  "brier": 0.24378,
+  "brier_base": 0.24458,
+  "max_confidence": 0.791,
+  "all_candidates_ev_r": -0.1693,
+  "all_candidates_t": -10.59,
+  "checks": {
+   "enough_trades": false,
+   "t_above_hurdle": false,
+   "positive_at_2x_cost": false,
+   "brier_beats_base_rate": true,
+   "positive_in_both_halves": false
+  }
+ }
+}

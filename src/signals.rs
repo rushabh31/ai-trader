@@ -100,6 +100,8 @@ pub enum SkipRule {
     QuantityZero,
     LiveLimit,
     SignalsMode,
+    /// Edge mode `enforce`: the BUY has no measured edge after costs (`edge.rs`).
+    NoEdge,
 }
 
 /// The trading mode a signal was produced under: `signals | record | paper | live`.
@@ -393,6 +395,8 @@ fn rule_of(reason: &str) -> Option<SkipRule> {
     let r = reason.to_ascii_lowercase();
     let rule = if r.contains("signals only") || r.contains("execution off") {
         SkipRule::SignalsMode
+    } else if r.contains("no edge") {
+        SkipRule::NoEdge
     } else if r.contains("confidence") {
         SkipRule::MinConfidence
     } else if r.contains("daily trade limit") || r.contains("trades a day") {
@@ -1328,6 +1332,10 @@ pub struct AutopilotSignalPayload {
     pub order_id: Option<String>,
     /// Same id the socket's `order_submitted` / `order_skipped` / `decision` events carry.
     pub signal_id: Option<String>,
+    /// The edge model's estimate (`edge.rs`), when edge mode is on: kept so that advise mode
+    /// can later be checked against what the trades did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Value>,
 }
 
 #[cfg(test)]
@@ -1434,6 +1442,7 @@ mod tests {
             skip_rule: rule,
             order_id: order_id.map(str::to_string),
             signal_id: None,
+            edge: None,
         })
         .unwrap()
     }
@@ -1466,6 +1475,7 @@ mod tests {
             skip_rule: Some(SkipRule::MinConfidence),
             order_id: None,
             signal_id: None,
+            edge: None,
         };
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["skip_rule"], "min_confidence");

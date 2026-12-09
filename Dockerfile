@@ -44,6 +44,8 @@ COPY --from=build /out/adt /usr/local/bin/adt
 RUN ln -s adt /usr/local/bin/ennead
 COPY --chmod=0755 deploy/backup-loop.sh /usr/local/bin/backup-loop.sh
 COPY static /app/static
+# The edge model (edge.rs): refit with scripts/fit_edge.py, or mount a newer one over it.
+COPY models /app/models
 
 # ADT_ENV_FILE=/dev/null: the container never reads a .env; settings come from the
 # environment and secrets from /run/secrets via NAME_FILE.

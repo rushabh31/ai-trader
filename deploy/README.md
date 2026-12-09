@@ -325,3 +325,11 @@ within `stop_grace_period` (30 s).
 | A backup failed | `docker compose logs backup`. "nothing to back up" means the data volume is empty. Each failed round is retried at the next interval. Half-written snapshots are never left as `adt-*`, only as `.adt-*.partial`, and those are cleared after a day. |
 | `database is locked` | The volume is on network storage, or two stacks share one volume. Use local disk and one app instance per volume. The agents run in-process, so a second instance would trade twice. |
 | Port 8080 already in use | Set `ADT_HTTP_PORT` in `deploy/adt.env` and pass `--env-file deploy/adt.env`. |
+
+## Home NAS: automatic updates
+
+The home NAS install follows `main`. A small watcher there (Portainer stack `nas-autodeploy`)
+checks `main` once a minute, builds each new commit as `deskpilot:<short id>`, backs up the
+database, runs `adt db migrate`, switches the stack's `deskpilot:live` tag and waits for the
+health check. If the new build doesn't turn healthy, it switches back to the previous image.
+Pushing to `main` is therefore a deploy to the NAS.

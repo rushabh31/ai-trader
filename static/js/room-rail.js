@@ -26,7 +26,9 @@ const RoomRail = (() => {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (n, c) => (window.UI && UI.icon ? UI.icon(n, c) : '');
   const timeEt = (ts) => (isNum(ts) && window.UI ? UI.fmt.etHm(ts * 1000) : '');
-  const phone = () => !(window.matchMedia && window.matchMedia('(min-width: 768px)').matches);
+  const phone = () => !(window.matchMedia && window.matchMedia('(min-width: 721px)').matches);
+  // A touch screen at any width gets 44 px lane rows (v8 rule 0.8).
+  const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   const LAND_Q = '(max-height: 500px) and (orientation: landscape)';
   const landFull = (st) => !!(st && st.fullscreen && window.matchMedia && window.matchMedia(LAND_Q).matches);
   const $ = (id) => document.getElementById(id);
@@ -273,7 +275,7 @@ const RoomRail = (() => {
     // landscape full screen: a "Steps" row under the three shows the rest
     const extra = landFull(st) && STEPS().filter((s) => inView.has(s.id)).length > 3;
     root.hidden = !rows.length;
-    const rowH = phone() ? 44 : 22;
+    const rowH = phone() || coarse() ? 44 : 22;
     body.style.height = `${(rows.length + (extra ? 1 : 0)) * rowH + 8}px`;
     if (box) {
       plot.style.left = `${box.left}px`;
@@ -377,7 +379,7 @@ const RoomRail = (() => {
     Room.on('focus', () => { played = ''; });
     Room.on('fullscreen', () => { allRows = false; rowsKey = ''; });
     window.addEventListener('themechange', schedule);
-    const mq = window.matchMedia && window.matchMedia('(min-width: 768px)');
+    const mq = window.matchMedia && window.matchMedia('(min-width: 721px)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => { rowsKey = ''; schedule(); });
     const lq = window.matchMedia && window.matchMedia(LAND_Q);
     if (lq && lq.addEventListener) lq.addEventListener('change', () => { rowsKey = ''; schedule(); });

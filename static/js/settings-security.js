@@ -339,7 +339,12 @@
         <div class="st-group-row"><div><h3 class="st-group-h" id="sc-h-dev">Signed-in devices</h3><p class="st-group-sub">Every browser signed in as you. Sign out any you do not recognise.</p></div>
           <button type="button" class="btn btn-sm" data-s="others">Sign out everywhere else…</button></div>
         <div class="card st-card sc-dev-card"><ul class="list st-sessions" data-s="sessions"><li>${Settings.skeleton(2, 'st-skel-flat')}</li></ul></div>
-      </section>`;
+      </section>${Settings.user && Settings.user.role === 'admin' ? `
+      <section class="st-group sc-admin" data-s="admin-card" aria-labelledby="sc-h-admin">
+        <h3 class="st-group-h" id="sc-h-admin">People on this desk</h3>
+        <p class="st-group-sub">You are an admin, so you also manage the other accounts.</p>
+        <div class="card sc-links"><div class="sc-link-row"><span class="sc-link-label">Admin</span><span class="st-small">Accounts, roles, password resets and the audit log. You never see anyone's keys, journal or portfolios.</span><a class="btn btn-sm" href="/admin">Open Admin</a></div></div>
+      </section>` : ''}`;
     const q = (k) => root.querySelector(`[data-s="${k}"]`);
     q('pw-form').addEventListener('submit', changePassword);
     try {

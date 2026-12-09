@@ -5,54 +5,66 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Trade · Ennead AI</title>
   <meta name="description" content="Ennead AI trade: one chart with the agents’ signals, and the order ticket.">
-  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ticket.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/chart.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/trade-desk.css?v=__ADT_VERSION__">
 </head>
 <body class="app" data-page="trade">
   <main id="main" class="trade-page">
-    <div class="tp-grid">
-      <div class="tp-main">
-        <header class="tp-head">
-          <span class="sym sym-lg tp-tile" id="tp-tile" aria-hidden="true"></span>
-          <h1 class="tp-title" id="tp-h">
-            <button type="button" class="tp-symbtn" id="tp-symbtn" aria-expanded="false" aria-haspopup="dialog" aria-controls="tp-switch">
-              <span class="tp-sym" id="tp-sym">Trade</span>
-              <svg class="icon tp-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
-              <span class="tp-symhint">Change symbol</span>
-            </button>
-          </h1>
-          <div class="tp-quote" id="tp-quote">
-            <p class="tp-price"><span class="num hero tp-last" id="tp-last"></span><span class="tp-chg" id="tp-chg"></span></p>
-            <p class="tp-qmeta"><span class="fresh" id="tp-fresh"></span><span class="num tp-ba" id="tp-ba"></span></p>
-          </div>
-          <button type="button" class="btn btn-quiet tp-watchbtn" id="tp-watchbtn" aria-pressed="false" hidden>
-            <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg><span id="tp-watchbtn-l">Add to watchlist</span>
+    <!-- Quote strip: the symbol (the one switcher), the price, top of book, the day, the account. -->
+    <section class="tp-strip" aria-label="Symbol, quote and account">
+      <header class="tp-head">
+        <span class="sym sym-lg tp-tile" id="tp-tile" aria-hidden="true"></span>
+        <h1 class="tp-title" id="tp-h">
+          <button type="button" class="tp-symbtn" id="tp-symbtn" aria-expanded="false" aria-haspopup="dialog" aria-controls="tp-switch">
+            <span class="tp-sym" id="tp-sym">Trade</span>
+            <svg class="icon tp-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
+            <span class="tp-symhint">Change symbol</span>
           </button>
-          <div class="tp-switch" id="tp-switch" role="dialog" aria-label="Change symbol" hidden>
-            <form class="tp-find" id="tp-find" role="search" autocomplete="off">
-              <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-3.5-3.5"/></svg>
-              <label class="sr-only" for="tp-sym-in">Find a symbol</label>
-              <input class="tp-find-input" id="tp-sym-in" name="symbol" maxlength="10" spellcheck="false" autocapitalize="characters" enterkeyhint="go" placeholder="Find a symbol, for example NVDA" aria-describedby="tp-find-hint">
-            </form>
-            <p class="tp-find-hint" id="tp-find-hint" role="status"></p>
-            <p class="tp-switch-label" id="tp-watch-l">Your watchlist</p>
-            <ul class="tp-watch" id="tp-watch" aria-labelledby="tp-watch-l"></ul>
-          </div>
-        </header>
+        </h1>
+        <div class="tp-quote" id="tp-quote">
+          <p class="tp-price"><span class="num hero tp-last" id="tp-last"></span><span class="tp-chg" id="tp-chg"></span></p>
+          <p class="tp-qmeta"><span class="fresh" id="tp-fresh"></span><span class="num tp-ba" id="tp-ba"></span></p>
+        </div>
+        <button type="button" class="btn btn-quiet tp-watchbtn" id="tp-watchbtn" aria-pressed="false" hidden>
+          <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg><span id="tp-watchbtn-l">Add to watchlist</span>
+        </button>
+        <div class="tp-switch" id="tp-switch" role="dialog" aria-label="Change symbol" hidden>
+          <form class="tp-find" id="tp-find" role="search" autocomplete="off">
+            <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM20 20l-3.5-3.5"/></svg>
+            <label class="sr-only" for="tp-sym-in">Find a symbol</label>
+            <input class="tp-find-input" id="tp-sym-in" name="symbol" maxlength="10" spellcheck="false" autocapitalize="characters" enterkeyhint="go" placeholder="Find a symbol, for example NVDA" aria-describedby="tp-find-hint">
+          </form>
+          <p class="tp-find-hint" id="tp-find-hint" role="status"></p>
+          <p class="tp-switch-label" id="tp-watch-l">Your watchlist</p>
+          <ul class="tp-watch" id="tp-watch" aria-labelledby="tp-watch-l"></ul>
+        </div>
+      </header>
+      <div class="tp-figs">
+        <dl class="tp-stats" id="tp-stats" aria-label="Top of book and today"></dl>
+        <dl class="tp-acct" id="tp-acct" aria-label="Account"></dl>
+      </div>
+    </section>
+
+    <div class="tp-grid">
+      <!-- Chart column: watchlist tabs, the chart, the strategy lanes, the book. -->
+      <div class="tp-main">
+        <nav class="tp-wtabs" id="tp-wtabs" aria-label="Watchlist"></nav>
 
         <section class="card tp-chartcard" id="tp-chartcard" aria-label="Price chart">
           <div class="tp-tools">
             <div class="seg tp-tf" id="tp-tf" role="group" aria-label="Candle size"></div>
+            <div class="tp-chips" id="tp-chips" role="group" aria-label="Lines on the chart"></div>
             <div class="tp-optwrap">
               <button type="button" class="btn btn-sm tp-opts-btn" id="tp-opts-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="tp-opts" aria-label="Chart options: indicators and markers">
                 <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"/></svg><span class="tp-opts-l">Chart options</span><span class="pill tp-opts-n" id="tp-opts-n"></span><svg class="icon tp-opts-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>
@@ -68,7 +80,18 @@
             <div class="tp-chart" id="tp-chart">
               <div class="tp-msg" id="tp-msg" role="status" hidden></div>
             </div>
+            <div class="tp-cursor" id="tp-cursor" aria-hidden="true" hidden><span id="tp-cursor-l"></span></div>
             <div class="mc" id="tp-card" role="dialog" aria-modal="false" aria-label="Marker details" hidden></div>
+          </div>
+          <!-- Strategy lanes, on the chart's own time axis: one cell per stored reading. -->
+          <div class="tp-lanes" id="tp-lanes" role="group" aria-labelledby="tp-lanes-h" aria-describedby="tp-lanes-sum">
+            <h2 class="sr-only" id="tp-lanes-h">Strategy readings</h2>
+            <p class="sr-only" id="tp-lanes-sum"></p>
+            <div class="tp-lane" data-lane="technical"><span class="tp-lane-nm">Technical</span><div class="tp-lane-cells"></div></div>
+            <div class="tp-lane" data-lane="sentiment"><span class="tp-lane-nm">News sentiment</span><div class="tp-lane-cells"></div></div>
+            <div class="tp-lane" data-lane="dividend"><span class="tp-lane-nm">Dividend</span><div class="tp-lane-cells"></div></div>
+            <div class="tp-lane tp-lane-fused" data-lane="fused"><span class="tp-lane-nm">Combined confidence</span><div class="tp-lane-rule" id="tp-lane-rule" hidden><span id="tp-lane-rule-l"></span></div><div class="tp-lane-cells"></div></div>
+            <p class="tp-lanes-empty" id="tp-lanes-empty" hidden></p>
           </div>
           <div class="tp-key" id="tp-keybox">
             <p class="tp-key-row">
@@ -86,33 +109,64 @@
 
         <section class="card tp-sum" id="tp-sum" aria-label="Signal summary"></section>
 
-        <div class="tp-under">
-          <section class="card tp-act" aria-labelledby="tp-act-h">
-            <div class="card-h"><h2 class="card-title" id="tp-act-h">Activity</h2></div>
-            <div id="tp-activity"></div>
-          </section>
-          <section class="card tp-news" aria-labelledby="tp-news-h">
-            <div class="card-h"><h2 class="card-title" id="tp-news-h">News</h2><span class="tp-meta" id="tp-news-meta"></span></div>
-            <div id="tp-judged"></div>
-            <div id="tp-news"></div>
-            <div class="tp-news-foot">
-              <button type="button" class="btn" id="tp-judge">
-                <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"/></svg><span id="tp-judge-label">Judge news now</span>
-              </button>
-            </div>
-          </section>
-        </div>
+        <!-- The book: positions, open orders, order history, agent results. -->
+        <section class="tp-book" id="tp-book" aria-labelledby="tp-book-h">
+          <h2 class="sr-only" id="tp-book-h">Positions and orders</h2>
+          <div class="tp-btabs" id="tp-btabs" role="tablist" aria-labelledby="tp-book-h">
+            <button type="button" role="tab" class="tp-btab" id="tp-bt-pos" data-tab="pos" aria-controls="tp-bpanel" aria-selected="true">Positions<span class="tp-bn num" id="tp-bn-pos"></span></button>
+            <button type="button" role="tab" class="tp-btab" id="tp-bt-open" data-tab="open" aria-controls="tp-bpanel" aria-selected="false" tabindex="-1">Open orders<span class="tp-bn num" id="tp-bn-open"></span></button>
+            <button type="button" role="tab" class="tp-btab" id="tp-bt-hist" data-tab="hist" aria-controls="tp-bpanel" aria-selected="false" tabindex="-1">Order history<span class="tp-bn num" id="tp-bn-hist"></span></button>
+            <button type="button" role="tab" class="tp-btab" id="tp-bt-pnl" data-tab="pnl" aria-controls="tp-bpanel" aria-selected="false" tabindex="-1">Agent results</button>
+            <span class="tp-btot" id="tp-btot"></span>
+          </div>
+          <div class="tp-bpanel" id="tp-bpanel" role="tabpanel" aria-labelledby="tp-bt-pos"></div>
+        </section>
       </div>
 
-      <aside class="tp-side" aria-label="Order ticket and signal">
+      <!-- Journey column: the agents, today's decisions on this symbol, the selected decision step by step. -->
+      <div class="tp-jcol tp-under" role="region" aria-label="Agents and decisions">
+        <section class="tp-panel tp-agents" aria-labelledby="tp-ag-h">
+          <div class="tp-ph"><h2 class="tp-ph-t" id="tp-ag-h">Agents</h2><a class="tp-link" id="tp-rules" href="/settings#rules">Trading rules</a></div>
+          <div id="tp-agents"></div>
+        </section>
+        <section class="tp-panel tp-decpanel" aria-labelledby="tp-dec-h">
+          <div class="tp-ph"><h2 class="tp-ph-t" id="tp-dec-h">Today’s decisions</h2><span class="tp-hint" id="tp-dec-hint"></span></div>
+          <div class="tp-decs" id="tp-decs"></div>
+        </section>
+        <section class="tp-panel tp-jpanel" aria-labelledby="tp-j-h">
+          <div class="tp-ph"><h2 class="tp-ph-t" id="tp-j-h">Journey</h2><span class="tp-hint" id="tp-j-hint"></span></div>
+          <div class="tp-journey" id="tp-journey"><ol class="tp-steps" id="tp-steps"></ol></div>
+        </section>
+        <section class="card tp-signal" id="tp-signal-card" aria-labelledby="tp-signal-h" tabindex="-1">
+          <div class="card-h"><h2 class="card-title" id="tp-signal-h">Signal</h2><span class="tp-meta" id="tp-signal-meta"></span></div>
+          <div id="tp-signal"></div>
+        </section>
+        <section class="card tp-act" aria-labelledby="tp-act-h">
+          <div class="card-h"><h2 class="card-title" id="tp-act-h">Activity</h2></div>
+          <div id="tp-activity"></div>
+        </section>
+      </div>
+
+      <!-- Order column: top of book, the ticket, the news with the agents' reading. -->
+      <aside class="tp-side" aria-label="Quote, order ticket and news">
+        <section class="tp-panel tp-tob" aria-labelledby="tp-tob-h">
+          <div class="tp-ph"><h2 class="tp-ph-t" id="tp-tob-h">Quote</h2><span class="tp-hint">Top of book</span></div>
+          <div id="tp-tob"></div>
+        </section>
         <section class="card tp-ticket" id="tp-ticket-card" aria-labelledby="tp-ticket-h">
           <div class="card-h"><h2 class="card-title" id="tp-ticket-h">Order ticket</h2><span id="tp-ticket-mode"></span></div>
           <div id="tp-ticket"></div>
           <p class="notice tp-viewonly" id="tp-ticket-note" hidden></p>
         </section>
-        <section class="card tp-signal" id="tp-signal-card" aria-labelledby="tp-signal-h" tabindex="-1">
-          <div class="card-h"><h2 class="card-title" id="tp-signal-h">Signal</h2><span class="tp-meta" id="tp-signal-meta"></span></div>
-          <div id="tp-signal"></div>
+        <section class="card tp-news" aria-labelledby="tp-news-h">
+          <div class="card-h"><h2 class="card-title" id="tp-news-h">News</h2><span class="tp-meta" id="tp-news-meta"></span></div>
+          <div id="tp-judged"></div>
+          <div id="tp-news"></div>
+          <div class="tp-news-foot">
+            <button type="button" class="btn" id="tp-judge">
+              <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"/></svg><span id="tp-judge-label">Judge news now</span>
+            </button>
+          </div>
         </section>
       </aside>
     </div>
@@ -129,6 +183,8 @@
   <script src="/static/js/ticket.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/chart-core.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/chart-signals.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/room-steps.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/trade-desk.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/chart.js?v=__ADT_VERSION__"></script>
 </body>
 </html>

@@ -167,13 +167,14 @@
     note.hidden = true;
     const pill = $('acct-pill');
     paintBooked();
+    paintLimits();
     if (brokerMode()) {
       const snap = S.account;
       setPill(pill, live() ? ['Alpaca live', 'pill-live'] : ['Alpaca paper', 'pill-paper']);
       $('acct-bp-label').textContent = 'Buying power';
       if (!snap?.connected) {
         if (snap) {
-          for (const id of ['acct-bp', 'acct-open']) $(id).textContent = '—';
+          for (const id of ['acct-bp', 'acct-inv', 'acct-open']) $(id).textContent = '—';
           paintHero(null);
           paintChange(null);
           note.hidden = false;
@@ -188,6 +189,8 @@
       paintHero(a.equity);
       paintChange(a.day_pl, a.day_pl_pct, 'today');
       $('acct-bp').textContent = fmt.money(a.buying_power);
+      const mvs = (snap.positions || []).map((p) => fmt.num(p.market_value));
+      $('acct-inv').textContent = mvs.some((v) => v === null) ? '—' : fmt.money(mvs.reduce((sum, v) => sum + Math.abs(v), 0));
       const open = (snap.positions || []).reduce((sum, p) => sum + (fmt.num(p.unrealized_pl) || 0), 0);
       $('acct-open').innerHTML = (snap.positions || []).length ? gain(open) : fmt.money(0);
       paintFresh();
@@ -205,6 +208,7 @@
     const total = fmt.num(p.equity) !== null && fmt.num(p.starting_cash) !== null ? p.equity - p.starting_cash : null;
     paintChange(total, p.total_return_pct, 'since start');
     $('acct-bp').textContent = fmt.money(p.cash);
+    $('acct-inv').textContent = fmt.num(p.market_value) === null ? '—' : fmt.money(p.market_value);
     $('acct-open').innerHTML = gain(p.unrealized_pl);
     paintFresh();
     if (S.config && S.config.alpaca_connected === false) {
@@ -236,6 +240,7 @@
       if (err.redirecting) return;
       S.equity = null;
     }
+    S.equityTried = true;
     paintChart();
   }
   /** Wall-clock parts of a time in Eastern time. */
@@ -265,7 +270,8 @@
     const nowEq = fmt.num(S.account?.account?.equity);
     const now = API.now();
     if (pts.length && nowEq !== null && now > pts[pts.length - 1].t && now - pts[pts.length - 1].t < 30 * 60000) pts.push({ t: now, v: nowEq });
-    if (pts.length < 2) { fig.hidden = true; return; }
+    if (pts.length < 2) { fig.hidden = true; paintChartEmpty(connected); return; }
+    $('acct-chart-empty').hidden = true;
     const last = pts[pts.length - 1];
     const base = fmt.num(eq.base_value) ?? fmt.num(S.account?.account?.last_equity);
     const open = etAt(last.t, 9, 30), close = etAt(last.t, 16, 0);
@@ -292,7 +298,9 @@
       + `<path class="home-eq-line" d="${line}"/></svg>`
       + `<span class="home-eq-halo" data-geo="x:${(xy[xy.length - 1][0] / 10).toFixed(2)};y:${xy[xy.length - 1][1].toFixed(2)}"></span>`
       + `<span class="home-eq-dot" data-geo="x:${(xy[xy.length - 1][0] / 10).toFixed(2)};y:${xy[xy.length - 1][1].toFixed(2)}"></span>`
-      + (base === null ? '' : `<span class="home-eq-base-label${floor > 70 ? ' is-above' : ''}" data-geo="y:${floor.toFixed(2)}">Yesterday's close ${esc(fmt.money(base))}</span>`);
+      + (base === null ? '' : `<span class="home-eq-base-label${floor > 70 ? ' is-above' : ''}" data-geo="y:${floor.toFixed(2)}">Yesterday's close ${esc(fmt.money(base))}</span>`)
+      + yTicks(lo, hi).map((v) => `<span class="home-eq-ytick" data-geo="y:${y(v).toFixed(2)}" aria-hidden="true"><span>${esc(fmt.money(v))}</span></span>`).join('')
+      + `<span class="home-eq-last ${dir}" data-geo="y:${xy[xy.length - 1][1].toFixed(2)}" aria-hidden="true">${esc(fmt.money(last.v))}</span>`;
     placeAll(plot);
     // Times under the curve: the session's open, noon and close, and now while it runs.
     const ticks = [];
@@ -309,6 +317,39 @@
     const when = etDay(last.t) === etDay(now) ? 'today' : `on ${new Date(last.t).toLocaleDateString('en-US', { timeZone: ET, weekday: 'long', month: 'long', day: 'numeric' })}`;
     $('acct-chart-cap').textContent = `Account equity ${when}, ${hm12(pts[0].t)} to ${hm12(last.t)} Eastern: from ${fmt.money(pts[0].v)} to ${fmt.money(last.v)}${change}.`;
     fig.hidden = false;
+  }
+
+  /** Round price levels inside lo..hi for the curve's right-hand scale (three to five of them). */
+  function yTicks(lo, hi) {
+    const raw = (hi - lo) / 4;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((v) => v >= raw) || raw;
+    const out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi && out.length < 6; v += step) out.push(v);
+    // Keep labels clear of the top and bottom edges.
+    return out.filter((v) => (v - lo) / (hi - lo) > 0.06 && (hi - v) / (hi - lo) > 0.06);
+  }
+  /** Why there is no curve: the honest reason in the chart's place. */
+  function paintChartEmpty(connected) {
+    const box = $('acct-chart-empty');
+    let title, body, link = '';
+    if (brokerMode() && connected && !S.equityTried) { box.hidden = true; return; }
+    if (S.config?.demo_mode) {
+      title = 'No equity curve in demo mode';
+      body = "The curve is the broker's own account history for today. Demo and local portfolios keep no intraday values.";
+    } else if (!brokerMode()) {
+      title = 'No equity curve for a local portfolio';
+      body = "The curve is the broker's own account history for today. Connect Alpaca to see it here.";
+      link = '<a class="home-link" href="/settings#connections">Connect Alpaca</a>';
+    } else if (!connected) {
+      title = 'Equity curve unavailable';
+      body = 'The broker account is not answering right now. The curve comes back by itself.';
+    } else {
+      title = 'No equity points yet today';
+      body = 'The curve starts with the first account values of the session.';
+    }
+    box.innerHTML = `<p class="home-eq-empty-title">${esc(title)}</p><p class="home-eq-empty-body">${esc(body)}</p>${link}`;
+    box.hidden = false;
   }
 
   /* ═══ Needs you ═══ */
@@ -488,7 +529,7 @@
     // Entries: buys that open a position, counted against the daily limit.
     const max = fmt.num(a.limits?.max_trades_per_day);
     const used = fmt.num(a.trades_today) || 0;
-    const showEntries = max !== null && (running || used > 0);
+    const showEntries = max !== null;
     $('ap-entries').hidden = !showEntries;
     if (showEntries) {
       $('ap-entries-bar').innerHTML = max > 0 && max <= 10 ? Array.from({ length: max }, (_, i) => `<i class="${i < used ? 'on' : ''}"></i>`).join('') : '';
@@ -496,8 +537,9 @@
     }
     $('ap-next-line').hidden = !running;
     $('ap-bar').hidden = !running;
-    $('ap-detail').hidden = !(running || showEntries);
+    $('ap-detail').hidden = !running;
     paintAutopilotMeta();
+    paintLimits();
     agentButton($('ap-btn'), running, S.busy.has('ap'), 'autopilot');
   }
   function paintAutopilotMeta() {
@@ -552,6 +594,8 @@
     else bits.push('reads headlines with Claude');
     $('nb-meta').textContent = bits.join(' · ');
     agentButton($('nb-btn'), !!p.running, S.busy.has('nb'), 'news bot');
+    paintLimits();
+    paintNews();
   }
 
   const minConfidence = () => fmt.num(S.params?.params?.min_confidence ?? S.autopilot?.limits?.min_confidence);
@@ -573,11 +617,45 @@
       : 'Your trading rules set when the agents may act.';
     $('rules-link').setAttribute('aria-label', 'Edit trading rules');
   }
+  /** Today's limits beside the autopilot's entries: only figures the API gives with their rule. */
+  function limRow(key, name, used, max, text) {
+    const p = max > 0 ? Math.min(100, Math.max(0, (used / max) * 100)) : 0;
+    const tone = max > 0 && used >= max ? ' is-full' : '';
+    return `<li class="home-lim" data-lim="${esc(key)}"><span class="home-lim-name">${esc(name)}</span>`
+      + `<span class="home-meter${tone}" aria-hidden="true"><i data-geo="p:${p.toFixed(1)}"></i></span><b class="num">${esc(text)}</b></li>`;
+  }
+  function paintLimits() {
+    const ul = $('lim-list');
+    for (const n of ul.querySelectorAll('[data-lim]')) n.remove();
+    const rows = [];
+    const b = S.newsbot;
+    if (b && newsbotShown() && b.execution && b.execution !== 'off' && fmt.num(b.max_trades_per_day) !== null) {
+      const used = fmt.num(b.orders_today) || 0, max = fmt.num(b.max_trades_per_day);
+      rows.push(limRow('nb', 'News bot entries', used, max, `${Math.min(used, max)} of ${max}`));
+    }
+    const g = S.autopilot?.gates || {};
+    const pos = currentPositions();
+    const maxOpen = fmt.num(g.max_open_positions);
+    if (maxOpen !== null) rows.push(limRow('open', 'Open positions', pos.length, maxOpen, `${pos.length} of ${maxOpen}`));
+    const equity = brokerMode() ? fmt.num(S.account?.account?.equity) : fmt.num(S.portfolio?.equity);
+    const values = pos.map((p) => Math.abs(fmt.num(p.market_value) ?? 0));
+    const largest = values.length ? Math.max(...values) : 0;
+    const maxPct = fmt.num(g.max_symbol_pct);
+    if (maxPct !== null && equity) {
+      const pct = (largest / equity) * 100;
+      rows.push(limRow('pct', 'Largest position', pct, maxPct, `${pct.toFixed(1)}% of ${+maxPct}%`));
+    }
+    const maxUsd = fmt.num(g.max_position_usd);
+    if (maxUsd !== null) rows.push(limRow('usd', 'Largest position value', largest, maxUsd, `${fmt.money(largest)} of ${fmt.money(maxUsd)}`));
+    ul.insertAdjacentHTML('beforeend', rows.join(''));
+    placeAll(ul);
+  }
   async function loadParams() {
     try { S.params = await API.tradeParams(); } catch (err) { if (err.redirecting) return; S.params = null; }
     paintRules();
     paintAutopilot();
     paintActivity();
+    paintCalls();
   }
 
   async function toggleAutopilot() {
@@ -888,6 +966,8 @@
     S.eventsLoaded = true;
     paintActivity();
     paintNeeds();
+    paintCalls();
+    paintNews();
   }
 
   /* ═══ Positions ═══ */
@@ -904,6 +984,7 @@
     } catch (err) { if (err.redirecting) return; }
     paintPositions();
     if (S.eventsLoaded) paintNeedsSoon();
+    paintLimits();
   }
   function agentOfPosition(p) {
     if (Array.isArray(p.lots)) {
@@ -973,13 +1054,16 @@
       + `<span class="home-pos-name"><b>${esc(r.p.symbol)}</b><span class="home-pos-sub">${esc(sub(r, true))}</span></span>`
       + `<span class="home-pos-right"><b class="num">${esc(fmt.px(r.last))}</b><span>${pnl(r)}</span></span></span>`
       + (r.lv ? stopTarget(r, 'home-st-wide') : '') + '</a></li>').join('');
-    const rows = shown.map((r) => `<tr><td><a class="home-pos-sym" href="${r.href}"><span class="sym" aria-hidden="true">${esc(r.p.symbol.slice(0, 4))}</span>`
-      + `<span class="home-pos-name"><b>${esc(r.p.symbol)}</b><span class="home-pos-sub">${esc(sub(r, false))}</span></span></a></td>`
-      + `<td class="r"><span class="home-muted">${esc(fmt.px(r.p.avg_entry_price))} →</span> <b>${esc(fmt.px(r.last))}</b></td>`
+    const rows = shown.map((r) => `<tr><td><a class="home-pos-sym" href="${r.href}"><b>${esc(r.p.symbol)}</b></a></td>`
+      + `<td class="home-pos-by">${r.who ? `<span class="home-who"><i class="home-who-${esc(agentOfPosition(r.p) || 'none')}" aria-hidden="true"></i>${esc(r.who)}</span>` : '<span class="home-muted">—</span>'}</td>`
+      + `<td class="r">${esc(String(r.qty))}${r.held ? `<span class="home-pos-sub"> · ${esc(String(r.held))} held by exits</span>` : ''}</td>`
+      + `<td class="r">${esc(fmt.px(r.p.avg_entry_price))}</td>`
+      + `<td class="r"><b>${esc(fmt.px(r.last))}</b></td>`
       + `<td class="r">${pnl(r)}</td>`
       + `<td><span class="home-st-cell">${stopTarget(r)}${lotsLink(r.lv)}</span></td></tr>`).join('');
     body.innerHTML = `<ul class="home-pos-cards">${cards}</ul>`
-      + '<div class="table-wrap home-pos-table"><table class="table home-pos"><thead><tr><th scope="col">Symbol</th><th scope="col" class="r">Entry → last</th>'
+      + '<div class="table-wrap home-pos-table"><table class="table home-pos"><thead><tr><th scope="col">Symbol</th><th scope="col">Opened by</th>'
+      + '<th scope="col" class="r">Shares</th><th scope="col" class="r">Entry</th><th scope="col" class="r">Last</th>'
       + '<th scope="col" class="r">Open P&amp;L</th><th scope="col">Stop to target</th></tr></thead>'
       + `<tbody>${rows}</tbody></table></div>`
       + (all.length > MAX ? `<a class="home-more" href="/portfolio">All ${all.length} positions</a>` : '');
@@ -1024,16 +1108,111 @@
   function paintWatch() {
     const list = UI.watchlist.get();
     const ul = $('watch-list');
+    $('watch-cols').hidden = !list.length;
     if (!list.length) { ul.innerHTML = `<li>${UI.empty({ icon: 'eye', title: 'Nothing on your watchlist', body: "Add a symbol to follow its price and today's change here." })}</li>`; return; }
+    const calls = latestCalls();
     ul.innerHTML = list.map((s) => {
       const q = S.quotes[s];
       const ch = q ? fmt.num(q.change_pct) : null;
       return `<li class="home-watch-item" data-sym="${esc(s)}"><a class="home-watch-row" href="/trade/${encodeURIComponent(s)}">`
         + `<b class="home-watch-sym">${esc(s)}</b><span class="home-spark-slot">${sparkSvg(s)}</span>`
-        + `<span class="num home-last">${q ? esc(fmt.px(q.last)) : '—'}</span><span class="home-chg">${changeHtml(ch)}</span></a>`
+        + `<span class="num home-last">${q ? esc(fmt.px(q.last)) : '—'}</span><span class="home-chg">${changeHtml(ch)}</span>`
+        + `<span class="home-watch-call">${callHtml(calls[s])}</span></a>`
         + `${editing ? `<button type="button" class="btn btn-quiet btn-sm home-watch-rm" data-rm="${esc(s)}" aria-label="Remove ${esc(s)} from the watchlist">Remove</button>` : ''}</li>`;
     }).join('');
   }
+  /* The agents' latest stored call per symbol, read the way the Top candidates ribbon reads it
+     (ui.js ribbon callOf), so a row and the ribbon never disagree. From events already loaded. */
+  const CALL_TYPES = new Set(['decision', 'strategy_signal', 'news_signal']);
+  const CALL_WORD = { buy: 'Buy', sell: 'Sell', hold: 'Hold' };
+  function callOf(e) {
+    if (!e || !CALL_TYPES.has(e.type) || !e.symbol) return null;
+    const d = e.data || {};
+    const s = e.type === 'news_signal' ? (d.signal || {}) : null;
+    const NEWS = { buy: 'buy', bearish: 'sell', sell: 'sell' };
+    const side = s ? NEWS[String(s.side || s.call || '').toLowerCase()] || '' : String(d.recommendation || d.action || '').toLowerCase();
+    if (!CALL_WORD[side]) return null;
+    const t = Date.parse(e.timestamp || '');
+    return { side, conf: s ? fmt.num(s.confidence ?? s.probability) : fmt.num(d.confidence), t: Number.isFinite(t) ? t : 0, id: signalId(e) };
+  }
+  function latestCalls() {
+    const out = {};
+    for (const e of S.events) {
+      const c = callOf(e);
+      if (!c) continue;
+      const sym = String(e.symbol).toUpperCase();
+      if (!out[sym] || c.t > out[sym].t) out[sym] = c;
+    }
+    return out;
+  }
+  function callHtml(c) {
+    if (!c) return '<span class="home-muted">No call</span>';
+    const pct = c.conf !== null ? ` ${Math.round(c.conf * 100)}%` : '';
+    const rule = minConfidence();
+    const under = c.side !== 'hold' && rule !== null && c.conf !== null && c.conf < rule;
+    const tone = under || c.side === 'hold' ? '' : c.side === 'buy' ? ' pill-ok' : ' pill-bad';
+    // One line: the reading, then "under rule" when it is below the user's confidence rule (the full words in the title).
+    return `<span class="pill${tone}"${under ? ` title="${CALL_WORD[c.side]}${pct}, under your ${Math.round(rule * 100)}% confidence rule: the agents do not act on it"` : ''}>${CALL_WORD[c.side]}${pct}</span>${under ? '<span class="home-under"><span class="sr-only">, </span>under rule</span>' : ''}`;
+  }
+  /** Repaint only the "Agents say" cells, so a row under the pointer is never rebuilt. */
+  function paintCalls() {
+    const calls = latestCalls();
+    for (const li of $('watch-list').querySelectorAll('.home-watch-item[data-sym]')) {
+      const cell = li.querySelector('.home-watch-call');
+      const h = callHtml(calls[li.dataset.sym]);
+      if (cell && cell.dataset.h !== h) { cell.dataset.h = h; cell.innerHTML = h; }
+    }
+  }
+  const paintCallsSoon = later(paintCalls, 400);
+
+  /* ═══ News the agents read: the headlines behind news readings already in the events ═══ */
+  function newsItems() {
+    const out = [];
+    const seen = new Set();
+    for (const e of S.events) {
+      const sig = e?.data?.signal;
+      const heads = Array.isArray(sig?.headlines) ? sig.headlines : [];
+      for (const h of heads.slice(0, 3)) {
+        const title = String(h?.headline || '').trim();
+        if (!title || seen.has(title)) continue;
+        seen.add(title);
+        const t = Date.parse(h.published_at || e.timestamp || '');
+        out.push({ title, url: /^https?:\/\//i.test(String(h.url || '')) ? String(h.url) : '', t: Number.isFinite(t) ? t : 0,
+          symbol: String(e.symbol || sig.symbol || '').toUpperCase(), action: String(h.action || '').toLowerCase(),
+          pBull: fmt.num(h.p_bullish), pBear: fmt.num(h.p_bearish), blocked: h.blocked ? String(h.blocked) : '',
+          ordered: e.type === 'order_submitted', id: signalId(e) });
+      }
+    }
+    return out.sort((a, b) => b.t - a.t);
+  }
+  function newsReading(n) {
+    const pc = (v) => (v === null ? '' : ` ${Math.round(v * 100)}%`);
+    if (n.action === 'buy') return `<span class="pill pill-ok">${UI.arrow('up')}Bullish${pc(n.pBull)}</span>`;
+    if (n.action === 'bearish' || n.action === 'sell') return `<span class="pill pill-bad">${UI.arrow('down')}Bearish${pc(n.pBear)}</span>`;
+    return '<span class="pill">No call</span>';
+  }
+  function paintNews() {
+    const ul = $('news-list');
+    if (!S.eventsLoaded) return;
+    const items = newsItems().slice(0, 6);
+    if (!items.length) {
+      const running = !!S.newsbot?.process?.running;
+      ul.innerHTML = `<li class="home-news-empty">${UI.empty({ icon: 'news', title: 'No headlines read yet',
+        body: running ? 'The news bot is running. The headlines it reads show here with its reading.' : 'When the news bot runs, or you judge a symbol\'s news on Trade, the headlines the agents read show here with their reading.' })}</li>`;
+      return;
+    }
+    const today = etDay(API.now());
+    ul.innerHTML = items.map((n) => {
+      const when = n.t ? (etDay(n.t) === today ? fmt.etTime(n.t) : fmt.ago(n.t)) : '';
+      const title = n.url ? `<a class="home-news-title" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}<span class="sr-only"> (opens in a new tab)</span></a>`
+        : `<span class="home-news-title">${esc(n.title)}</span>`;
+      const chart = n.symbol ? `<a class="home-news-used" href="/trade/${encodeURIComponent(n.symbol)}${n.id ? `?signal=${encodeURIComponent(n.id)}` : ''}"><span class="home-news-used-t">${n.ordered ? 'Order placed' : n.blocked ? 'Held back' : 'See on chart'}</span><span class="sr-only">, ${esc(n.symbol)}</span></a>` : '';
+      return `<li class="home-news-item"><p class="home-news-meta"><span class="num">${esc(when)}</span>${n.symbol ? `<b>${esc(n.symbol)}</b>` : ''}</p>${title}`
+        + `<p class="home-news-foot">${newsReading(n)}${chart}</p></li>`;
+    }).join('');
+  }
+  const paintNewsSoon = later(paintNews, 400);
+
   function updateQuoteRows(changed, before) {
     for (const sym of changed) {
       const li = $('watch-list').querySelector(`[data-sym="${CSS.escape(sym)}"]`);
@@ -1049,6 +1228,7 @@
   function syncWatch() { UI.socket.watch('home', [...UI.watchlist.get(), ...currentPositions().map((p) => p.symbol)]); }
   function setEditing(on) {
     editing = on;
+    $('watch').classList.toggle('is-editing', on);
     $('watch-form').hidden = !on;
     $('watch-edit').hidden = on;
     $('watch-edit').setAttribute('aria-expanded', String(on));
@@ -1084,6 +1264,8 @@
     S.events.unshift(ev);
     if (S.events.length > 700) S.events.length = 700;
     if (ACTIVITY_TYPES.has(ev.type)) paintActivitySoon();
+    if (CALL_TYPES.has(ev.type)) paintCallsSoon();
+    if (ev.data?.signal?.headlines) paintNewsSoon();
     if (ORDER_TYPES.has(ev.type)) { refreshAccountSoon(); paintNeedsSoon(); }
   }
   function wireSocket() {
@@ -1145,8 +1327,6 @@
     $('ap-glyph').innerHTML = UI.icon('autopilot');
     $('nb-glyph').innerHTML = UI.icon('news');
     $('watch-edit').innerHTML = `${UI.icon('plus', 'icon-sm')}Add`;
-    for (const id of ['acct-link', 'agents-link', 'act-all']) $(id).insertAdjacentHTML('beforeend', UI.icon('chevR', 'icon-sm'));
-    for (const a of document.querySelectorAll('#positions .home-h-link')) a.insertAdjacentHTML('beforeend', UI.icon('chevR', 'icon-sm'));
     const [ap, nb, pf] = await Promise.all([
       API.getAutopilot().catch(() => null),
       newsbotShown() ? API.getNewsbot().catch(() => null) : Promise.resolve(null),

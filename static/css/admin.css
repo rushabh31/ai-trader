@@ -1,78 +1,145 @@
-/* Admin (/admin), v7: page styles on top of app.css. Each section is a titled group
-   (heading and one plain line above a card), as in the Settings board. Users are rows on a phone and
-   a table from 768 px; the audit log does the same. Mobile-first, min-width queries only. */
+/* Admin (/admin), v8 (docs/design/v8.md 2, mockup view #admin): page styles on top of app.css.
+   No page padding: a head row, then panels divided by hairlines, edge to edge. From 1281px the
+   people panel (the add form, the one-time password, the table) sits beside the audit log; below
+   that they stack. People are rows on a phone and a table from 721px. The audit log is a log list
+   on a phone and in the desktop column, and the full table on a tablet, where it has the width. */
 
-.admin-lede{margin-top:var(--s1);max-width:70ch;font-size:var(--t-md);color:var(--text-3)}
-.admin-sk{display:block;height:56px;margin:var(--s2) 0;border-radius:var(--r-ctl)}
-.admin-card-flush .admin-sk{margin:var(--s3) var(--s4)}
+.admin-page.app-main{max-width:none;margin:0;padding:0;background:var(--panel);min-height:calc(100dvh - var(--sticky-top) - var(--bar-h) - var(--safe-bottom))}
 
-/* Titled group: heading, one line, then the card. */
+/* Head row: title and one line. */
+.admin-head.page-head{display:flex;margin:0;padding:10px calc(16px + var(--safe-right)) 10px calc(16px + var(--safe-left));border-bottom:1px solid var(--line)}
+.admin-head>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--s3);min-width:0}
+.admin-head .page-h1{font-size:var(--t-lg);line-height:1.3;color:var(--strong)}
+.admin-lede{margin:0;max-width:80ch;font-size:var(--t-sm);color:var(--sub)}
+
+/* Panels: no gaps, a hairline between. */
+.grid.admin-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.admin-grid>.admin-group{grid-column:auto}
 .admin-group{display:flex;flex-direction:column;min-width:0}
-.admin-group-row{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--s3)}
-.admin-group-h{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin:0;font:600 var(--t-lg)/1.25 var(--font);letter-spacing:-.015em;color:var(--text)}
-.admin-group-sub{margin:2px 0 10px;font-size:var(--t-sm);color:var(--text-3)}
-.admin-group-row .btn{margin-bottom:6px}
-.admin-count{font-weight:600}
+.admin-grid>.admin-group+.admin-group{border-top:1px solid var(--line)}
+.admin-ph.admin-group-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:44px;padding:6px 14px;border-bottom:1px solid var(--line)}
+.admin-ph>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s3);min-width:0}
+.admin-group-h{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin:0;font:600 var(--t-card)/1.35 var(--font);color:var(--strong)}
+.admin-group-sub{margin:0;font-size:var(--t-xs);color:var(--dim)}
+.admin-ph .btn{margin:0}
+.admin-count{font-weight:500}
 .admin-count:empty{display:none}
-.admin-card-flush{padding:0}
-.admin-note{display:flex;gap:var(--s2);align-items:flex-start;margin-top:var(--s3);font-size:var(--t-sm);color:var(--text-3)}
-.admin-note b{color:var(--text-2)}
-.admin-note-ico{display:inline-flex;flex:none;margin-top:1px;color:var(--text-3)}
-.admin-note-ico .icon{width:16px;height:16px}
+.admin-sk{display:block;height:40px;margin:var(--s2) 14px;border-radius:var(--r-ctl)}
 
-/* Users: rows (phone) */
-.admin-user{display:flex;flex-direction:column;gap:var(--s3);padding:var(--s4);border-top:1px solid var(--border)}
+/* Cards are flat runs inside the panel. */
+.admin-page .admin-card{border:0;border-radius:0;background:none;box-shadow:none;padding:0;overflow:visible}
+.admin-card-flush{padding:0}
+.admin-note{display:flex;gap:var(--s2);align-items:flex-start;margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:var(--t-xs);line-height:1.5;color:var(--dim)}
+.admin-note b{color:var(--sub)}
+.admin-note-ico{display:inline-flex;flex:none;margin-top:1px;color:var(--dim)}
+.admin-note-ico .icon{width:14px;height:14px}
+
+/* Add a user: one form row at the top of the people panel. */
+.admin-users>.admin-new{padding:10px 14px 12px;border-bottom:1px solid var(--line)}
+.admin-new-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 var(--s3);margin-bottom:8px}
+.admin-new-form.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3)}
+.admin-new-form .field{min-width:0}
+.admin-new-form .field-hint{font-size:var(--t-xs);color:var(--dim)}
+.admin-new-msg:empty{display:none}
+
+/* The temporary password, shown once, under the add form. */
+.pw-once{margin:12px 14px;padding:12px 14px;border:1px solid var(--accent-line);border-radius:var(--r-pop);background:var(--accent-soft)}
+.pw-once[hidden]{display:none}
+.pw-once:focus{outline:none}
+.pw-once:focus-visible{outline:var(--focus-ring);outline-offset:2px}
+.pw-once-h .admin-group-h{display:block}
+.pw-once-h b{font-weight:600}
+.pw-once-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);margin-top:8px}
+.admin-secret{display:block;flex:1 1 220px;min-width:0;padding:8px 12px;border:1px solid var(--line2);border-radius:var(--r-ctl);background:var(--panel);font:600 var(--t-sm) var(--mono);letter-spacing:.02em;color:var(--strong);word-break:break-all;user-select:all}
+.pw-once-acts{display:flex;gap:var(--s2)}
+.pw-once-note{margin:8px 0 0;font-size:var(--t-xs);line-height:1.5;color:var(--text)}
+.pw-once .field-hint:empty{display:none}
+.admin-warn{margin:var(--s2) 0 0;padding-inline-start:var(--s5);display:flex;flex-direction:column;gap:var(--s1);color:var(--sub)}
+.admin-warn b{color:var(--strong)}
+
+/* People: rows (phone). */
+.admin-user{display:flex;flex-direction:column;gap:var(--s3);padding:12px 14px;border-top:1px solid var(--line)}
 .admin-user:first-child{border-top:0}
 .admin-who{display:flex;align-items:center;gap:var(--s3);min-width:0}
-.admin-avatar{width:36px;height:36px;font-weight:600;font-size:var(--t-md);color:var(--text)}
+.admin-avatar{width:28px;height:28px;font-weight:600;font-size:var(--t-xs);color:var(--text)}
 .admin-who-main{flex:1;min-width:0}
-.admin-name{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
-.admin-un{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:var(--t-card);color:var(--text)}
-.admin-pills{display:flex;flex-wrap:wrap;gap:4px var(--s2);min-width:0}
+.admin-name{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}
+.admin-un{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:var(--t-sm);color:var(--strong)}
+.admin-pills{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}
 .admin-pills .pill{white-space:nowrap}
 .admin-acts{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .admin-user .admin-acts .btn{flex:1 1 auto}
 .admin-role{min-height:var(--tap);min-width:128px}
-.admin-fixed{font-size:var(--t-xs);color:var(--text-3)}
+.admin-fixed{font-size:var(--t-xs);color:var(--dim)}
 
-/* Users: table (768 px and up). The card has no padding, so the table runs edge to edge. */
-.admin-card-flush .table-wrap{margin:0}
+/* People: table (721px and up), edge to edge. */
+.admin-page .admin-card-flush .table-wrap{margin:0}
 .admin-table td{vertical-align:middle}
-.admin-table td:first-child{min-width:200px}
-.admin-table .admin-name{max-width:300px}
-.admin-table .admin-pills{flex-wrap:nowrap}
-.admin-table .admin-acts{justify-content:flex-end;min-width:150px}
-.admin-table .admin-role{width:132px;min-height:36px}
-.admin-table .admin-when{white-space:nowrap;color:var(--text-2)}
-.admin-card-flush .empty-state{padding:var(--s4)}
+.admin-table th:first-child,.admin-table td:first-child{padding-left:14px}
+.admin-table td:first-child{min-width:180px}
+.admin-table .admin-name{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px 8px;max-width:320px}
+.admin-table .admin-acts{justify-content:flex-end;flex-wrap:nowrap;min-width:150px}
+.admin-table .admin-role{width:124px}
+.admin-table .admin-when{white-space:nowrap;font-family:var(--mono);font-size:var(--t-xs);color:var(--sub)}
+.admin-card-flush .empty-state{padding:var(--s4) 14px}
 
-/* Temporary password sheet. */
-.admin-secret{display:block;padding:var(--s3) var(--s4);border-radius:var(--r-ctl);background:var(--fill);font:600 var(--t-card) var(--mono);letter-spacing:.02em;color:var(--text);word-break:break-all;user-select:all}
-.admin-warn{margin:var(--s2) 0 0;padding-inline-start:var(--s5);display:flex;flex-direction:column;gap:var(--s1);color:var(--text-2)}
-.admin-warn b{color:var(--text)}
-
-/* Audit log. */
-.admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:var(--s3);margin-bottom:var(--s3)}
-.admin-audit-item{padding:var(--s3) 0;border-top:1px solid var(--border)}
-.admin-audit-item:first-child{border-top:0}
-.admin-audit-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}
-.admin-audit-head b{font-weight:600;color:var(--text)}
+/* Audit log: filters, then the log. */
+.admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--s2) var(--s3);margin:0;padding:10px 14px;border-bottom:1px solid var(--line)}
+.admin-log{list-style:none;margin:0;padding:0}
+.admin-log>.admin-audit-item{display:grid;grid-template-columns:78px minmax(0,1fr);gap:2px 10px;padding:8px 14px;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--sub)}
+.admin-log>.admin-audit-item:first-child{border-top:0}
+.admin-log-t{font-family:var(--mono);font-size:var(--t-xs);line-height:20px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.admin-log-main{min-width:0}
+.admin-audit-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:20px}
+.admin-audit-head>span{min-width:0;color:var(--text)}
+.admin-audit-head b{font-weight:600;color:var(--strong)}
+.admin-log .list-row-meta{margin:1px 0 0;font-size:var(--t-xs);color:var(--dim)}
+.admin-log .admin-ip{font-family:var(--mono)}
 .admin-detail{overflow-wrap:anywhere;white-space:normal}
+.admin-audit-wrap{display:none}
+.admin-page .admin-audit-wrap.table-wrap{margin:0}
+.admin-audit-table th:first-child,.admin-audit-table td:first-child{padding-left:14px}
 .admin-audit-table td:first-child,.admin-audit-table .admin-ip{white-space:nowrap}
-.admin-audit-table .admin-ip{font-family:var(--mono);font-size:var(--t-xs);color:var(--text-2)}
-.admin-audit-table .admin-detail{min-width:200px;color:var(--text-2)}
+.admin-audit-table .admin-ip{font-family:var(--mono);font-size:var(--t-xs);color:var(--sub)}
+.admin-audit-table .admin-detail{min-width:200px;color:var(--sub)}
+.admin-audit .card-foot{margin:0;padding:8px 14px;border-top:1px solid var(--line)}
 .admin-audit .card-foot:has(> [hidden]:only-child){display:none}
+.admin-audit .empty-state{padding:var(--s4) 14px}
 
-@media (min-width:768px){
-  .admin-user{padding:var(--s4) var(--s5)}
+/* Phone: the log keeps a narrow time column. */
+@media (max-width:720.98px){
+  .admin-log>.admin-audit-item{grid-template-columns:minmax(0,1fr)}
 }
-@media (min-width:1024px){
-  .admin-filters{grid-template-columns:repeat(3,minmax(0,240px))}
-  .admin-grid{align-items:start}
+
+/* Tablet and desktop. */
+@media (min-width:721px){
+  .admin-new-form.stack{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:start}
+  .admin-new-go.btn-block{width:auto;margin-top:22px}
+  .admin-new-msg{grid-column:1 / -1}
+  .admin-role{min-height:32px}
+  .admin-filters{grid-template-columns:repeat(3,minmax(0,220px))}
 }
-/* With the v7 rail the users table (about 1030px with its action buttons) does not fit beside the
-   form: stack them so the actions are not clipped. */
-@media (min-width:1024px){
-  .admin-grid>.admin-new,.admin-grid>.admin-users{grid-column:span 12}
-  .admin-new .admin-card{max-width:560px}
+@media (min-width:721px) and (pointer:fine){
+  .admin-new-go.btn-block{min-height:32px}
+}
+/* Tablet: one column; the audit log has the width for its full table. */
+@media (min-width:721px) and (max-width:1280.98px){
+  .admin-log{display:none}
+  .admin-audit-wrap{display:block}
+}
+/* Desktop: people beside the audit log. */
+@media (min-width:1281px){
+  .grid.admin-grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:stretch}
+  .admin-grid>.admin-group+.admin-group{border-top:0;border-left:1px solid var(--line)}
+  .admin-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
+/* Touch: a panel head is one 44px row (or a stack of them when it wraps), like every page's heads:
+   no vertical padding around the 44px controls; the title row is 44px and text that wraps under it
+   keeps 7px clear of the hairline. */
+@media (max-width:720.98px),(pointer:coarse){
+  .admin-ph.admin-group-row{padding-top:0;padding-bottom:0;row-gap:0}
+  .admin-ph.admin-group-row>*{min-height:32px;display:flex;align-items:center}
+  .admin-ph.admin-group-row>:first-child{min-height:44px;padding-block:8px}
+  #users-refresh,.admin-role{min-height:var(--tap)}
 }

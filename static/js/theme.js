@@ -1,5 +1,5 @@
 /**
- * Theme: light (the default) and dark, the colour-blind palette, chart colours and actor glyphs.
+ * Theme: dark (the default) and light, the colour-blind palette, chart colours and actor glyphs.
  * Loaded on every page after brand.js. theme-boot.js has already applied both before the first
  * paint; this file changes and remembers them.
  *
@@ -21,11 +21,11 @@
   const assetQuery = ((document.currentScript?.src || '').match(/[?&]v=[^&]+/) || [''])[0].replace(/^&/, '?');
   const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: not remembered */ } };
-  // Light is the default; dark is a choice.
-  root.dataset.theme = read('adt_theme') === 'dark' ? 'dark' : 'light';
+  // Dark is the default; light is a choice.
+  root.dataset.theme = read('adt_theme') === 'light' ? 'light' : 'dark';
   if (read('adt_cb') === 'on') root.dataset.cb = 'on'; else delete root.dataset.cb;
   // The browser's own chrome follows the page theme, whatever the system says.
-  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#090B10' : '#F5F6F8'));
+  const syncChrome = () => document.querySelectorAll('meta[name=theme-color]').forEach((m) => m.setAttribute('content', root.dataset.theme === 'dark' ? '#080B10' : '#EEF1F5'));
   syncChrome();
 
   function set(theme) {
@@ -56,7 +56,7 @@
   }
 
   const chartOptions = (extra = {}) => ({
-    // Transparent: the card shows through. Axis figures are Inter with tabular numerals, like every figure.
+    // Transparent: the card shows through. Axis figures are Geist Mono, like every figure.
     layout: { background: { color: 'transparent' }, textColor: color('text-3'), fontFamily: getComputedStyle(root).getPropertyValue('--num').trim() || getComputedStyle(document.body).fontFamily, fontSize: 12, attributionLogo: false },
     grid: { vertLines: { visible: false }, horzLines: { color: color('text', 0.06) } },
     crosshair: {
@@ -93,8 +93,8 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-brand]').forEach((el) => {
-      // The mark animates by itself (CSS inside the SVG) and carries no live state.
-      el.innerHTML = `<img class="app-logo" src="/static/img/logo.svg${assetQuery}" alt="" width="28" height="28"><b class="app-wordmark-text" aria-label="${window.Brand ? Brand.name : ''}">Ennead<span class="app-wordmark-ai">AI</span></b>`;
+      // The Nine mark (static; it carries no live state) and the lowercase wordmark.
+      el.innerHTML = `<img class="app-logo" src="/static/img/logo.svg${assetQuery}" alt="" width="28" height="28"><b class="app-wordmark-text" aria-label="${window.Brand ? Brand.name : ''}">ennead<span class="app-wordmark-ai">ai</span></b>`;
     });
     // Static glyphs in the markup (tabs, crew cells).
     document.querySelectorAll('[data-glyph]').forEach((el) => { el.outerHTML = glyph(el.dataset.glyph, el.dataset.size); });

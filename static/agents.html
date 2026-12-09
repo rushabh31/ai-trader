@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Agents · Ennead AI</title>
   <meta name="description" content="Ennead AI agents: what each agent did and booked, start and stop them, and the live activity of every agent.">
-  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/chart.css?v=__ADT_VERSION__">
@@ -23,42 +23,102 @@
 </head>
 <body class="app" data-page="agents">
   <main id="main" class="agents-page">
-    <div class="ag-head">
-      <div class="ag-head-t">
-        <h1 class="page-h1" id="ag-h" tabindex="-1">Agents</h1>
-        <p class="ag-lede">Who trades for you, and how each one is doing</p>
-      </div>
-      <div class="seg" id="ag-days" role="group" aria-label="Results period">
-        <button type="button" class="seg-btn" data-d="1" aria-pressed="true" aria-label="Today">1D</button>
-        <button type="button" class="seg-btn" data-d="3" aria-pressed="false" aria-label="Last 3 days">3D</button>
-        <button type="button" class="seg-btn" data-d="5" aria-pressed="false" aria-label="Last 5 days">5D</button>
-        <button type="button" class="seg-btn" data-d="10" aria-pressed="false" aria-label="Last 10 days">10D</button>
-      </div>
-    </div>
-    <p class="notice notice-warn" id="ag-stale" role="status" hidden></p>
+    <div class="ag-desk ag-cols">
+      <section class="ag-pn ag-agents" aria-labelledby="ag-h">
+        <div class="ag-head ag-ph">
+          <div class="ag-head-t">
+            <h1 class="page-h1" id="ag-h" tabindex="-1">Agents</h1>
+            <p class="ag-lede sr-only">Who trades for you, and how each one is doing</p>
+          </div>
+          <div class="seg" id="ag-days" role="group" aria-label="Results period">
+            <button type="button" class="seg-btn" data-d="1" aria-pressed="true" aria-label="Today">1D</button>
+            <button type="button" class="seg-btn" data-d="3" aria-pressed="false" aria-label="Last 3 days">3D</button>
+            <button type="button" class="seg-btn" data-d="5" aria-pressed="false" aria-label="Last 5 days">5D</button>
+            <button type="button" class="seg-btn" data-d="10" aria-pressed="false" aria-label="Last 10 days">10D</button>
+          </div>
+        </div>
+        <p class="notice notice-warn" id="ag-stale" role="status" hidden></p>
+        <div class="ag-alist" id="ag-alist" role="group" aria-label="Choose an agent"></div>
+      </section>
 
-    <section class="rm" id="room" aria-labelledby="rm-h">
-      <h2 class="sr-only" id="rm-h">Agent room</h2>
-      <div class="rm-stage" id="rm-stage">
-        <div class="rm-head" id="rm-head"></div>
-        <div class="rm-phases" id="rm-phases"></div>
-        <div class="rm-chart" id="rm-chart"></div>
-        <div class="rm-caption" id="rm-caption"></div>
-        <div class="rm-lanes" id="rm-lanes"></div>
-        <div class="rm-scrub" id="rm-scrub"></div>
-        <p class="sr-only" id="rm-live" aria-live="polite"></p>
-        <p class="rm-empty" id="rm-empty" hidden></p>
-      </div>
-      <div class="rm-side" id="rm-side">
-        <section class="card" id="rm-plan"></section>
-        <section class="card" id="rm-why"></section>
-        <section class="card" id="rm-against" hidden></section>
-      </div>
-    </section>
+      <div class="ag-center">
+        <section class="ag-pn ag-sel" id="ag-sel" aria-labelledby="ag-sel-h">
+          <div class="ag-sel-top">
+            <div class="ag-sel-id"><h2 class="ag-sel-h" id="ag-sel-h">Autopilot</h2><span class="ag-sel-st" id="ag-sel-st"></span></div>
+            <p class="ag-sel-desc" id="ag-sel-desc"></p>
+            <div class="ag-sel-ctl" id="ag-sel-ctl"></div>
+          </div>
+          <dl class="ag-figs" id="ag-figs"></dl>
+        </section>
 
+        <section class="ag-pn ag-fun" aria-labelledby="ag-fun-h">
+          <div class="ag-ph"><h2 class="ag-ph-t" id="ag-fun-h">How it works, with today&rsquo;s counts</h2><span class="ag-hint" id="ag-fun-hint">Each call moves left to right until a rule stops it</span></div>
+          <div class="ag-fun-wrap"><ol class="ag-funnel" id="ag-funnel"></ol></div>
+          <p class="ag-fun-note" id="ag-fun-note" hidden></p>
+        </section>
 
-    <div class="ag-cols">
-      <div class="ag-side">
+        <section class="ag-pn ag-jrn-pn" aria-labelledby="ag-jrn-h">
+          <div class="ag-ph"><h2 class="ag-ph-t" id="ag-jrn-h">Decision journal</h2><span class="ag-hint">Open a row to see its journey in the Agent Room</span></div>
+          <div class="ag-jwrap">
+            <table class="ag-jrn" id="ag-jrn" aria-labelledby="ag-jrn-h">
+              <thead><tr><th scope="col">Time</th><th scope="col">Symbol</th><th scope="col">Call</th><th scope="col" class="r">Confidence</th><th scope="col">Strategy</th><th scope="col">Rules</th><th scope="col">Outcome</th><th scope="col" class="r">P&amp;L</th></tr></thead>
+              <tbody id="ag-jrn-rows"></tbody>
+            </table>
+          </div>
+          <p class="ag-jrn-empty" id="ag-jrn-empty" hidden></p>
+        </section>
+
+        <section class="rm" id="room" aria-labelledby="rm-h">
+          <h2 class="sr-only" id="rm-h">Agent room</h2>
+          <div class="rm-stage" id="rm-stage">
+            <div class="rm-head" id="rm-head"></div>
+            <div class="rm-phases" id="rm-phases"></div>
+            <div class="rm-chart" id="rm-chart"></div>
+            <div class="rm-caption" id="rm-caption"></div>
+            <div class="rm-lanes" id="rm-lanes"></div>
+            <div class="rm-scrub" id="rm-scrub"></div>
+            <p class="sr-only" id="rm-live" aria-live="polite"></p>
+            <p class="rm-empty" id="rm-empty" hidden></p>
+          </div>
+          <div class="rm-side" id="rm-side">
+            <section class="card" id="rm-plan"></section>
+            <section class="card" id="rm-why"></section>
+            <section class="card" id="rm-against" hidden></section>
+          </div>
+        </section>
+
+        <!-- One table instead of four look-alike cards: agents as rows, the same numbers as columns. -->
+        <section class="card ag-tcard" aria-labelledby="agt-h">
+          <h2 class="sr-only" id="agt-h">How each agent is doing</h2>
+          <div class="ag-twrap">
+            <table class="ag-tbl" id="ag-table" aria-labelledby="agt-h">
+              <thead>
+                <tr>
+                  <th scope="col">Agent</th>
+                  <th scope="col" class="r" id="ag-th-booked">Booked profit, today</th>
+                  <th scope="col" class="r">Entries</th>
+                  <th scope="col" class="r">Closed trades</th>
+                  <th scope="col" class="r">Won</th>
+                  <th scope="col" class="r">Open now</th>
+                  <th scope="col" class="r ag-th-ctl"><span class="sr-only">Controls</span></th>
+                </tr>
+              </thead>
+              <tbody id="ag-rows"></tbody>
+              <tfoot id="ag-total"></tfoot>
+            </table>
+          </div>
+          <p class="ag-defs" id="ag-defs">An <b>entry</b> is a buy that opens a position; only entries count toward your daily limit. A <b>closed trade</b> is a position that was fully sold. <b>Won</b> counts closed trades that made money. <b>Open now</b> is the profit or loss on positions still held, and is never added to booked profit.</p>
+        </section>
+
+        <section class="card ag-pnl" aria-labelledby="pnl-h">
+          <div class="card-h"><h2 class="card-title" id="pnl-h">Booked profit over time</h2><span class="ag-sub" id="pnl-sub">Closed trades only</span></div>
+          <div class="ag-legend" id="pnl-legend"></div>
+          <div class="ag-chart" id="pnl-chart"><div class="ag-chart-msg" id="pnl-msg" hidden></div></div>
+          <p class="ag-foot">Booked profit comes from closed trades only: broker fills matched first in, first out, plus local portfolio fills.</p>
+        </section>
+      </div>
+
+      <div class="ag-side ag-setup">
         <section class="card ag-pilot" id="autopilot" aria-labelledby="ap-h">
           <div class="ag-card-h"><span id="ap-ico"></span><h2 class="card-title" id="ap-h">Autopilot</h2><span class="pill" id="ap-pill">Loading…</span></div>
           <form class="ag-form" id="ap-form" novalidate>
@@ -126,7 +186,7 @@
         </section>
       </div>
 
-      <div class="ag-mainc">
+      <div class="ag-mainc ag-act">
         <section class="card ag-feed" aria-labelledby="feed-h">
           <div class="ag-feed-h">
             <h2 class="card-title" id="feed-h">Activity</h2>
@@ -157,39 +217,8 @@
             </div>
           </div>
         </section>
-
       </div>
     </div>
-
-    <!-- One table instead of four look-alike cards: agents as rows, the same numbers as columns. -->
-    <section class="card ag-tcard" aria-labelledby="agt-h">
-      <h2 class="sr-only" id="agt-h">How each agent is doing</h2>
-      <div class="ag-twrap">
-        <table class="ag-tbl" id="ag-table" aria-labelledby="agt-h">
-          <thead>
-            <tr>
-              <th scope="col">Agent</th>
-              <th scope="col" class="r" id="ag-th-booked">Booked profit, today</th>
-              <th scope="col" class="r">Entries</th>
-              <th scope="col" class="r">Closed trades</th>
-              <th scope="col" class="r">Won</th>
-              <th scope="col" class="r">Open now</th>
-              <th scope="col" class="r ag-th-ctl"><span class="sr-only">Controls</span></th>
-            </tr>
-          </thead>
-          <tbody id="ag-rows"></tbody>
-          <tfoot id="ag-total"></tfoot>
-        </table>
-      </div>
-      <p class="ag-defs" id="ag-defs">An <b>entry</b> is a buy that opens a position; only entries count toward your daily limit. A <b>closed trade</b> is a position that was fully sold. <b>Won</b> counts closed trades that made money. <b>Open now</b> is the profit or loss on positions still held, and is never added to booked profit.</p>
-    </section>
-
-    <section class="card ag-pnl" aria-labelledby="pnl-h">
-      <div class="card-h"><h2 class="card-title" id="pnl-h">Booked profit over time</h2><span class="ag-sub" id="pnl-sub">Closed trades only</span></div>
-      <div class="ag-legend" id="pnl-legend"></div>
-      <div class="ag-chart" id="pnl-chart"><div class="ag-chart-msg" id="pnl-msg" hidden></div></div>
-      <p class="ag-foot">Booked profit comes from closed trades only: broker fills matched first in, first out, plus local portfolio fills.</p>
-    </section>
   </main>
   <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>

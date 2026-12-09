@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Portfolio · Ennead AI</title>
   <meta name="description" content="Ennead AI portfolio: what you hold, what is waiting at the broker, and what happened.">
-  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/ticket.css?v=__ADT_VERSION__">
@@ -31,70 +31,114 @@
           <select class="field-input pf-src" id="src"></select>
           <button type="button" class="btn" id="pf-new"><svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New portfolio</button>
         </div>
+        <div class="seg pf-range" id="pf-range" role="group" aria-label="Period for the value chart and closed trades">
+          <button type="button" class="seg-btn" data-period="1D" aria-pressed="true" title="Today">1D</button>
+          <button type="button" class="seg-btn" data-period="1W" aria-pressed="false" title="Past week">1W</button>
+          <button type="button" class="seg-btn" data-period="1M" aria-pressed="false" title="Past month">1M</button>
+          <button type="button" class="seg-btn" data-period="3M" aria-pressed="false" title="Past three months">3M</button>
+          <button type="button" class="seg-btn" data-period="1A" aria-pressed="false" title="Past year">1Y</button>
+        </div>
       </div>
+
+      <p class="notice pf-note" id="note" role="status" hidden></p>
 
       <section class="card pf-sum" id="sum" aria-label="Account summary" aria-busy="true">
         <div class="pf-hero">
           <span class="skeleton pf-sk-label"></span>
           <span class="skeleton pf-sk-hero"></span>
-          <span class="skeleton pf-sk-delta"></span>
         </div>
         <div class="pf-stats">
-          <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
-          <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
-          <div class="pf-stat"><span class="skeleton pf-sk-stat"></span></div>
+          <div class="pf-stat"><span class="skeleton pf-sk-label"></span><span class="skeleton pf-sk-stat"></span></div>
+          <div class="pf-stat"><span class="skeleton pf-sk-label"></span><span class="skeleton pf-sk-stat"></span></div>
+          <div class="pf-stat"><span class="skeleton pf-sk-label"></span><span class="skeleton pf-sk-stat"></span></div>
         </div>
       </section>
 
-      <p class="notice pf-note" id="note" role="status" hidden></p>
+      <div class="pf-grid">
+        <section class="card pf-sec pf-value" id="value" data-sec="value" aria-labelledby="h-value">
+          <div class="pf-sec-h">
+            <h2 class="card-title" id="h-value">Value today</h2>
+            <span class="pf-sec-sub" id="value-sub"></span>
+          </div>
+          <div id="value-body" class="pf-value-body" aria-busy="true">
+            <span class="skeleton pf-sk-chart" aria-hidden="true"></span>
+          </div>
+        </section>
 
-      <div class="seg pf-tabs" id="tabs" role="group" aria-label="Section to show">
-        <button type="button" class="seg-btn" data-tab="positions" aria-pressed="true">Positions <span class="pf-tab-n num" id="tabn-positions"></span></button>
-        <button type="button" class="seg-btn" data-tab="open" aria-pressed="false">Open orders <span class="pf-tab-n num" id="tabn-open"></span></button>
-        <button type="button" class="seg-btn" data-tab="history" aria-pressed="false">History</button>
+        <section class="card pf-sec pf-alloc" id="alloc" data-sec="alloc" aria-labelledby="h-alloc">
+          <div class="pf-sec-h">
+            <h2 class="card-title" id="h-alloc">Where the money is</h2>
+            <span class="pf-sec-sub">Share of portfolio</span>
+          </div>
+          <div id="alloc-body" aria-busy="true">
+            <div class="pf-sk-rows" aria-hidden="true">
+              <div class="pf-sk-row"><span class="skeleton pf-sk-line"></span></div>
+              <div class="pf-sk-row"><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+              <div class="pf-sk-row"><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            </div>
+          </div>
+        </section>
+
+        <div class="seg pf-tabs" id="tabs" role="group" aria-label="Section to show">
+          <button type="button" class="seg-btn" data-tab="positions" aria-pressed="true">Holdings <span class="pf-tab-n num" id="tabn-positions"></span></button>
+          <button type="button" class="seg-btn" data-tab="open" aria-pressed="false">Open orders <span class="pf-tab-n num" id="tabn-open"></span></button>
+          <button type="button" class="seg-btn" data-tab="history" aria-pressed="false">History</button>
+        </div>
+
+        <section class="card pf-sec pf-wide" id="positions" data-sec="positions" aria-labelledby="h-positions">
+          <div class="pf-sec-h">
+            <h2 class="card-title" id="h-positions">Holdings</h2>
+            <span class="pill" id="pos-count" hidden></span>
+            <span class="pf-sec-sub">Who opened each one, with its stop and target</span>
+          </div>
+          <div id="pos-body" aria-busy="true">
+            <div class="pf-sk-rows" aria-hidden="true">
+              <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+              <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card pf-sec pf-wide" id="open" data-sec="open" aria-labelledby="h-open">
+          <div class="pf-sec-h">
+            <h2 class="card-title" id="h-open">Open orders</h2>
+            <span class="pill" id="open-count" hidden></span>
+            <span class="pf-sec-sub" id="open-sub">Waiting at the broker</span>
+            <button type="button" class="btn btn-sm pf-several" id="open-several" aria-pressed="false" hidden>Cancel several…</button>
+          </div>
+          <div id="open-body" aria-busy="true">
+            <div class="pf-sk-rows" aria-hidden="true">
+              <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card pf-sec pf-wide" id="closed" data-sec="closed" aria-labelledby="h-closed">
+          <div class="pf-sec-h">
+            <h2 class="card-title" id="h-closed">Closed trades</h2>
+            <span class="pill" id="closed-count" hidden></span>
+            <span class="pf-sec-sub" id="closed-sub">Bought and sold again, matched first in, first out</span>
+          </div>
+          <div id="closed-body" aria-busy="true">
+            <div class="pf-sk-rows" aria-hidden="true">
+              <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card pf-sec pf-wide" id="history" data-sec="history" aria-labelledby="h-history">
+          <div class="pf-sec-h">
+            <h2 class="card-title" id="h-history">Order history</h2>
+            <span class="pf-sec-sub" id="hist-sub">Newest first · times in ET</span>
+          </div>
+          <div id="hist-body" aria-busy="true">
+            <div class="pf-sk-rows" aria-hidden="true">
+              <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+              <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
+            </div>
+          </div>
+        </section>
       </div>
-
-      <section class="card pf-sec" id="positions" data-sec="positions" aria-labelledby="h-positions">
-        <div class="pf-sec-h">
-          <h2 class="card-title" id="h-positions">Positions</h2>
-          <span class="pill" id="pos-count" hidden></span>
-        </div>
-        <div id="pos-body" aria-busy="true">
-          <div class="pf-sk-rows" aria-hidden="true">
-            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="card pf-sec" id="open" data-sec="open" aria-labelledby="h-open">
-        <div class="pf-sec-h">
-          <h2 class="card-title" id="h-open">Open orders</h2>
-          <span class="pill" id="open-count" hidden></span>
-          <span class="pf-sec-sub" id="open-sub">Waiting at the broker</span>
-          <button type="button" class="btn btn-sm pf-several" id="open-several" aria-pressed="false" hidden>Cancel several…</button>
-        </div>
-        <div id="open-body" aria-busy="true">
-          <div class="pf-sk-rows" aria-hidden="true">
-            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-            <div class="pf-sk-row"><span class="skeleton pf-sk-sym"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="card pf-sec" id="history" data-sec="history" aria-labelledby="h-history">
-        <div class="pf-sec-h">
-          <h2 class="card-title" id="h-history">History</h2>
-          <span class="pf-sec-sub" id="hist-sub">Newest first · times in ET</span>
-        </div>
-        <div id="hist-body" aria-busy="true">
-          <div class="pf-sk-rows" aria-hidden="true">
-            <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-            <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-            <div class="pf-sk-row"><span class="skeleton pf-sk-short"></span><span class="skeleton pf-sk-line"></span><span class="skeleton pf-sk-short"></span></div>
-          </div>
-        </div>
-      </section>
     </div>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>

@@ -96,7 +96,7 @@
   const PRESET_DESC = { conservative: 'Fewer trades, higher confidence, smaller positions.', balanced: 'The server defaults: a steady pace and moderate size.', aggressive: 'More trades, lower confidence bar, larger positions.' };
   const RUN_FIELDS = (b) => Object.keys(b).filter((k) => b[k].section === 'run');
 
-  const R = { root: null, data: null, draft: {}, presetBase: null, presetClean: false, busy: false, stale: false, restartNote: false, undo: null, savedTimer: 0 };
+  const R = { root: null, calls: undefined, callsLoad: null, data: null, draft: {}, presetBase: null, presetClean: false, busy: false, stale: false, restartNote: false, undo: null, savedTimer: 0 };
 
   const human = (k) => { const s = String(k).replace(/^nb_/, '').replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
   const labelOf = (k) => (F[k] ? F[k][0] : human(k));
@@ -185,11 +185,11 @@
     const groups = sectionsInOrder(Object.fromEntries(visible.map((k) => [k, bounds[k]])));
     const openAll = Settings.isWide();
     R.root.innerHTML = `
+      <div class="rl-split"><div class="rl-main">
       <div class="rl-notices" data-r="notices"></div>
       <div class="card rl-presets">
         ${presets.length ? `<p class="field-label" id="rl-pre">Start from a preset</p>
-        <div class="rl-opts" role="radiogroup" aria-labelledby="rl-pre">${presets.map((p, i) => `<button type="button" role="radio" class="rl-opt" data-preset="${esc(p)}" aria-checked="false" tabindex="${i ? -1 : 0}"${w ? '' : ' disabled'}><span class="rl-opt-main"><span class="rl-opt-t">${esc(PRESET_LABEL[p] || human(p))}</span><span class="rl-opt-s">${esc(PRESET_DESC[p] || '')}</span></span><span class="rl-dot" aria-hidden="true"></span></button>`).join('')}</div>` : ''}
-        <p class="rl-summary" data-r="summary"></p>
+        <div class="rl-opts" role="radiogroup" aria-labelledby="rl-pre">${presets.map((p, i) => `<button type="button" role="radio" class="rl-opt" data-preset="${esc(p)}" title="${esc(PRESET_DESC[p] || '')}" aria-checked="false" tabindex="${i ? -1 : 0}"${w ? '' : ' disabled'}><span class="rl-opt-main"><span class="rl-opt-t">${esc(PRESET_LABEL[p] || human(p))}</span><span class="rl-opt-s">${esc(PRESET_DESC[p] || '')}</span></span><span class="rl-dot" aria-hidden="true"></span></button>`).join('')}</div>` : ''}
         <p class="st-small rl-preset-state" data-r="preset" aria-live="polite"></p>
       </div>
       <form class="rl-form" data-r="form" novalidate>
@@ -215,7 +215,16 @@
           <div class="st-savebar-text"><b>Rules saved</b><span class="st-savebar-sub" data-r="saved-sub"></span></div>
           <div class="st-savebar-btns"><button type="button" class="btn btn-quiet btn-sm" data-r="undo">${ic('undo')}Undo</button></div>
         </div>` : ''}
-      </form>`;
+      </form>
+      </div>
+      <aside class="rl-prev" aria-labelledby="rl-prev-h">
+        <h3 class="rl-prev-h" id="rl-prev-h">With these rules, today</h3>
+        <ul class="rl-prev-list" data-r="prev"><li aria-hidden="true"><span class="skeleton"></span></li><li aria-hidden="true"><span class="skeleton"></span></li></ul>
+        <p class="rl-prev-sum" data-r="prev-sum" aria-live="polite"></p>
+        <p class="rl-prev-note">Checks confidence and entries per day against today's agent decisions. The order guard checks every rule again before any order.</p>
+        <p class="rl-summary" data-r="summary"></p>
+      </aside>
+      </div>`;
     const form = R.root.querySelector('[data-r="form"]');
     form.addEventListener('input', onInput);
     form.addEventListener('change', onInput);
@@ -243,6 +252,61 @@
     if (undo) undo.addEventListener('click', () => undoSave(undo));
     for (const k of visible) writeField(k);
     refreshDerived();
+    loadCalls();
+  }
+
+  /* ═══ "With these rules, today": today's agent decisions against the form as it stands ═══
+     One GET of the stored events when the section opens (never polled, never an analysis).
+     A decision counts when it is a buy or sell with a confidence; it would act when it clears
+     the confidence rule and, for a buy, the day's entries are not used up. */
+  async function loadCalls() {
+    if (R.calls !== undefined || R.callsLoad) return;
+    R.callsLoad = API.getEvents(500).then((list) => {
+      const today = new Date().toDateString();
+      R.holds = 0;
+      R.calls = (Array.isArray(list) ? list : []).map((e) => {
+        if (!e || e.type !== 'decision') return null;
+        const d = e.data || {};
+        const side = String(d.recommendation || d.action || '').toLowerCase();
+        const conf = Number(d.confidence);
+        const t = Date.parse(e.timestamp || '');
+        if (!Number.isFinite(t) || new Date(t).toDateString() !== today) return null;
+        if (side === 'hold') { R.holds += 1; return null; }
+        if ((side !== 'buy' && side !== 'sell') || !Number.isFinite(conf)) return null;
+        return { sym: String(e.symbol || '').toUpperCase(), side, conf: conf > 1 ? conf / 100 : conf, t };
+      }).filter(Boolean).sort((a, b) => a.t - b.t);
+    }, (err) => { R.calls = err && err.redirecting ? [] : null; }).finally(() => { R.callsLoad = null; paintPreview(); });
+  }
+  function paintPreview() {
+    const list = R.root && R.root.querySelector('[data-r="prev"]');
+    const sum = R.root && R.root.querySelector('[data-r="prev-sum"]');
+    if (!list || R.calls === undefined) return;
+    if (R.calls === null) {
+      list.innerHTML = '<li>Today\'s decisions could not load.</li>';
+      sum.textContent = '';
+      return;
+    }
+    if (!R.calls.length) {
+      list.innerHTML = R.holds ? `<li>${R.holds} Hold decision${R.holds === 1 ? '' : 's'} today, and no buy or sell.</li>` : '<li>No buy or sell decisions from the agents yet today.</li>';
+      sum.textContent = 'When the agents call a buy or a sell, this shows which of those calls these rules let through.';
+      return;
+    }
+    const d = R.draft;
+    // A field being typed into may hold a Symbol (an unparsed value): treat it as not set.
+    const min = typeof d.min_confidence === 'number' ? d.min_confidence : 0;
+    const cap = typeof d.max_trades_per_day === 'number' ? d.max_trades_per_day : Infinity;
+    let entries = 0;
+    const rows = R.calls.map((c) => {
+      let why = '';
+      if (c.conf < min) why = 'under';
+      else if (c.side === 'buy' && entries >= cap) why = 'cap';
+      else if (c.side === 'buy') entries += 1;
+      return { ...c, why };
+    });
+    const acted = rows.filter((r) => !r.why).length;
+    const time = (t) => new Date(t).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+    list.innerHTML = rows.slice(-8).reverse().map((r) => `<li><span class="rl-prev-call"><span class="rl-prev-time">${esc(time(r.t))}</span>${r.side === 'buy' ? 'Buy' : 'Sell'} ${esc(r.sym)} · <span class="num">${Math.round(r.conf * 100)}%</span></span>${r.why === 'under' ? '<span class="pill">Skipped · under your rule</span>' : r.why === 'cap' ? '<span class="pill">Skipped · entries used</span>' : '<span class="pill pill-ok">Would act</span>'}</li>`).join('');
+    sum.textContent = `${acted} of ${rows.length} call${rows.length === 1 ? '' : 's'} would have become orders${rows.length > 8 ? ' (latest 8 shown)' : ''}.`;
   }
 
   // One row per rule: its name and one line of help on the left, the control on the right.
@@ -514,8 +578,9 @@
     const ps = R.root.querySelector('[data-r="preset"]');
     if (ps) {
       const name = R.presetBase ? PRESET_LABEL[R.presetBase] || human(R.presetBase) : '';
-      ps.textContent = R.presetClean && name ? '' : name ? `Your own rules, started from ${name}.` : 'Your own rules.';
+      ps.textContent = R.presetClean && name ? (PRESET_DESC[R.presetBase] || '') : name ? `Your own rules, started from ${name}.` : 'Your own rules.';
     }
+    paintPreview();
     renderNotices();
   }
 

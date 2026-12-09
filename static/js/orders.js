@@ -1,14 +1,20 @@
 /**
  * Portfolio (/portfolio): "What do I hold, what is waiting, what happened?"
- * v2 "Clear Signal". Spec: design board Portfolio, WhatChanged rows 10 and 11.
+ * v8 "trading terminal" layout (docs/design/v8.md section 2, Portfolio); behaviour from v2.
  *
- *   Summary    the portfolio value as the one hero figure, with the open profit beside it (arrow and
- *              sign). Booked profit is its own figure and is never added to the open one.
- *   Positions  shares (free to sell / held by exit orders), entry, last, value, open profit, and a
- *              stop-to-target track; "N lots" opens each lot's own stop and target.
+ *   Head       the portfolio picker, New portfolio, and the period (1D 1W 1M 3M 1Y) that drives the
+ *              value chart and the closed trades.
+ *   Figures    value, cash, invested, open P&L, booked, today and orders in one row. Booked profit
+ *              is its own figure and is never added to the open one.
+ *   Value      the broker's account history for the period (API.getEquity). Local portfolios keep
+ *              no value history, so their panel says so instead of drawing one.
+ *   Allocation each holding's share of the portfolio and who opened it, then cash.
+ *   Holdings   who opened it, shares (free to sell / held by exit orders), entry, last, value, open
+ *              P&L, and a stop-to-target track; "N lots" opens each lot's own stop and target.
  *   Open       exit orders grouped as pairs under their position, in plain words ("Sell if it rises
  *              to", "Sell if it falls to"); orders that do not pair stand on their own. "Cancel
  *              several" selects pairs and orders and cancels them one by one with progress.
+ *   Closed     booked round trips for the period from API.getPnl, only this account's.
  *   History    finished broker orders, or a local portfolio's recorded trades.
  *
  * Close position (broker, long): a sheet that says what is sold, roughly what you get and what
@@ -27,10 +33,16 @@
   const ORIGIN = { bot: 'newsbot', autopilot: 'autopilot', desk: 'desk' };
   const SOURCE = { autopilot: 'autopilot', desk: 'desk', manual: 'desk', simulation: 'simulation' };
   const PAGE = 25;
+  const PERIODS = { '1D': { days: 1, title: 'Value today', span: 'today' }, '1W': { days: 7, title: 'Value, past week', span: 'the past week' },
+    '1M': { days: 30, title: 'Value, past month', span: 'the past month' }, '3M': { days: 90, title: 'Value, past 3 months', span: 'the past 3 months' },
+    '1A': { days: 365, title: 'Value, past year', span: 'the past year' } };
+  const PNL_MAX_DAYS = 90; // the server clamps /desk/pnl to 90 days
+  const ET = 'America/New_York';
   const S = {
     user: null, config: null, source: 'alpaca', tab: 'positions', account: null, lots: null, portfolio: null, portfolios: [],
     quotes: {}, booked: null, flash: null, shown: PAGE, loaded: false, lotsOpen: new Set(),
     selecting: false, selected: new Set(), selIndex: new Map(), batching: false, lastPx: {},
+    period: '1D', equity: null, equityErr: null, pnl: null, pnlDay: null, seq: 0,
   };
 
   const isViewer = () => S.user?.role === 'viewer';
@@ -154,15 +166,33 @@
     const note = $('note');
     let problem = null;
     try {
+      const seq = ++S.seq;
+      const days = Math.min(PNL_MAX_DAYS, PERIODS[S.period].days);
+      const soft = (e) => { if (e.redirecting) throw e; return null; };
+      // Booked, last 24 h always comes from a one-day answer: broker fills are matched first in,
+      // first out inside the window asked for, so a longer window can book a different total.
+      const pnlCall = Promise.all([API.getPnl(days).catch(soft), days === 1 ? null : API.getPnl(1).catch(soft)]);
       if (onBroker()) {
-        const [acct, pos, pnl] = await Promise.all([API.getDeskAccount(), API.getPositions().catch(() => null), API.getPnl(1).catch(() => null)]);
+        const eqCall = API.getEquity(S.period).catch((e) => { if (e.redirecting) throw e; return { connected: false, message: e.network ? 'Can’t reach the server' : UI.brokerReason(e.message) }; });
+        const [acct, pos, [pnl, pnlDay], eq] = await Promise.all([API.getDeskAccount(), API.getPositions().catch(() => null), pnlCall, eqCall]);
+        if (seq !== S.seq) return; // a newer refresh (another period, say) is on its way
         S.account = acct;
         S.lots = pos && pos.connected ? pos.positions : null;
-        S.booked = fmt.num(pnl?.total?.booked);
+        S.pnl = pnl;
+        S.pnlDay = pnlDay || pnl;
+        S.equity = eq && eq.connected !== false && Array.isArray(eq.points) ? eq : null;
+        S.equityErr = S.equity ? null : (eq?.message || 'The broker did not send its account history');
         if (!acct.connected) problem = { kind: 'warn', text: acct.message || 'The broker account is not available right now.' };
       } else {
-        S.portfolio = await API.getPortfolio(S.source);
+        const [pf, [pnl, pnlDay]] = await Promise.all([API.getPortfolio(S.source), pnlCall]);
+        if (seq !== S.seq) return;
+        S.portfolio = pf;
+        S.pnl = pnl;
+        S.pnlDay = pnlDay || pnl;
+        S.equity = null;
+        S.equityErr = null;
       }
+      S.booked = bookedSince(API.now() / 1000 - 86400);
     } catch (err) {
       if (err.redirecting) return;
       if (err.status === 404 && !onBroker()) { UI.toast(`The portfolio ${S.source} no longer exists.`, { kind: 'warn' }); await loadPortfolios(); setSource(brokerMode() ? 'alpaca' : S.portfolios[0] || 'default'); return; }
@@ -174,6 +204,34 @@
     paint();
   }
   const refreshSoon = later(refresh, 1000);
+  /** Booked round trips of the account on show, newest first: the broker's, or this portfolio's. */
+  function closedTrades() {
+    const src = onBroker() ? 'alpaca' : `portfolio ${S.source}`;
+    const days = Math.min(PNL_MAX_DAYS, PERIODS[S.period].days);
+    const since = API.now() / 1000 - days * 86400;
+    return (Array.isArray(S.pnl?.trades) ? S.pnl.trades : [])
+      .filter((t) => t.source === src && fmt.num(t.time) !== null && t.time >= since)
+      .sort((a, b) => b.time - a.time);
+  }
+  /** Booked profit of the account on show since a unix time, or null when the answer is missing. */
+  function bookedSince(since) {
+    if (!S.pnlDay || !Array.isArray(S.pnlDay.trades)) return null;
+    const src = onBroker() ? 'alpaca' : `portfolio ${S.source}`;
+    return S.pnlDay.trades.filter((t) => t.source === src && t.time >= since).reduce((n, t) => n + (fmt.num(t.pnl) || 0), 0);
+  }
+  function setPeriod(p) {
+    S.period = PERIODS[p] ? p : '1D';
+    UI.store.set('adt_pf_period', S.period);
+    $('pf-range').querySelectorAll('[data-period]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.period === S.period)));
+    $('h-value').textContent = PERIODS[S.period].title;
+  }
+  $('pf-range').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-period]');
+    if (!b || b.dataset.period === S.period) return;
+    setPeriod(b.dataset.period);
+    $('value-body').setAttribute('aria-busy', 'true');
+    refresh();
+  });
   async function loadPortfolios() {
     try { S.portfolios = (await API.getPortfolios()).map((p) => p.name); } catch (err) { if (err.redirecting) throw err; }
   }
@@ -424,38 +482,215 @@
     return `<span class="pf-words">${verb} if it ${k.dir === 'up' ? 'rises' : 'falls'} to ${pxDir(k.price, k.dir)}</span>`;
   }
 
-  /* ═══ Rendering: summary ═══ */
-  const stat = (label, html) => `<div class="pf-stat"><span class="pf-stat-l">${esc(label)}</span>${html}</div>`;
-  const figure = (v) => `<span class="pf-stat-v">${esc(fmt.money(v))}</span>`;
+  /* ═══ Rendering: figures row ═══ */
+  const stat = (label, html, title) => `<div class="pf-stat"${title ? ` title="${esc(title)}"` : ''}><span class="pf-stat-l">${esc(label)}</span>${html}</div>`;
+  const figure = (v) => (fmt.num(v) === null ? dash : `<span class="pf-stat-v">${esc(fmt.money(v))}</span>`);
+  const etDate = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: ET });
   function paintSummary() {
     const box = $('sum');
     if (!S.loaded) return;
     box.removeAttribute('aria-busy');
     const list = positions();
-    let open = 0, cost = 0;
-    for (const p of list) { const f = figures(p); open += f.upl || 0; if (f.entry !== null) cost += Math.abs(f.entry * f.qty); }
+    let open = 0, cost = 0, invested = 0;
+    for (const p of list) { const f = figures(p); open += f.upl || 0; invested += Math.abs(f.value || 0); if (f.entry !== null) cost += Math.abs(f.entry * f.qty); }
     const openPct = cost ? (open / cost) * 100 : null;
+    const today = etDate(API.now());
     let value, pill, ready, stats;
+    const openFig = (r) => (!r ? dash : list.length ? money(open, openPct) : '<span class="pf-stat-v pf-quiet">Nothing open</span>');
     if (onBroker()) {
       ready = !!S.account?.connected;
       const a = ready ? S.account.account || {} : {};
       value = fmt.num(a.equity);
       pill = live() ? '<span class="pill pill-live">Alpaca LIVE</span>' : '<span class="pill pill-paper">Alpaca paper</span>';
-      stats = stat('Today', ready ? money(a.day_pl, a.day_pl_pct) : dash) + stat('Booked profit, last 24 hours', money(S.booked)) + stat('Buying power', ready ? figure(a.buying_power) : dash);
+      const orders = ready ? (S.account.orders || []) : [];
+      const sentToday = orders.filter((o) => o.submitted_at && etDate(Date.parse(o.submitted_at)) === today);
+      const openNow = orders.filter((o) => OPEN.has(String(o.status))).length;
+      const capped = orders.length >= PAGE && sentToday.length === orders.length;
+      stats = stat('Cash', ready ? figure(a.cash) : dash)
+        + stat('Invested', ready ? figure(invested) : dash, 'What your holdings are worth at the last price')
+        + stat('Open P&L', openFig(ready), list.length ? `On ${plural(list.length, 'holding')}, not booked yet` : '')
+        + stat('Booked, last 24 h', money(S.booked), 'Round trips closed in the last 24 hours')
+        + stat('Today', ready ? money(a.day_pl, a.day_pl_pct) : dash, 'Change in account value since yesterday’s close')
+        + stat('Buying power', ready ? figure(a.buying_power) : dash)
+        + stat('Orders today', ready ? `<span class="pf-stat-v">${esc(`${capped ? `${sentToday.length}+` : sentToday.length} sent · ${openNow} open`)}</span>` : dash);
     } else {
       const p = S.portfolio || {};
       ready = !!S.portfolio;
       value = fmt.num(p.equity);
       pill = '<span class="pill">Recorded only</span>';
-      stats = stat('Cash', ready ? figure(p.cash) : dash) + stat('Booked profit, all time', money(p.realized_pl))
-        + stat('Total return', fmt.num(p.total_return_pct) === null ? dash : UI.delta(p.total_return_pct, fmt.pct(p.total_return_pct)));
+      const tradesToday = (p.fills || []).filter((f) => f.ts && etDate(Date.parse(f.ts)) === today).length;
+      stats = stat('Cash', ready ? figure(p.cash) : dash)
+        + stat('Invested', ready ? figure(p.market_value ?? invested) : dash, 'What your holdings are worth at the last price')
+        + stat('Open P&L', openFig(ready), list.length ? `On ${plural(list.length, 'holding')}, not booked yet` : '')
+        + stat('Booked, last 24 h', money(S.booked), 'Round trips closed in the last 24 hours')
+        + stat('Booked, all time', money(p.realized_pl))
+        + stat('Total return', fmt.num(p.total_return_pct) === null ? dash : UI.delta(p.total_return_pct, fmt.pct(p.total_return_pct)), 'Since the portfolio was created')
+        + stat('Trades today', ready ? `<span class="pf-stat-v">${esc(`${tradesToday} recorded`)}</span>` : dash);
     }
-    const openLine = !ready ? '<span class="pf-quiet">Not available right now</span>'
-      : list.length ? `${money(open, openPct)}<span class="pf-hero-word">open profit on ${plural(list.length, 'position')}</span>`
-        : '<span class="pf-hero-word">Nothing open, so no open profit</span>';
-    box.innerHTML = `<div class="pf-hero"><div class="pf-hero-l"><span class="pf-hero-label">Portfolio value</span>${pill}</div>`
-      + `<div class="hero pf-hero-v">${value === null ? '—' : esc(fmt.money(value))}</div><div class="pf-hero-sub">${openLine}</div></div>`
+    box.innerHTML = `<div class="pf-hero"><div class="pf-hero-l"><span class="pf-hero-label">Value</span>${pill}</div>`
+      + `<div class="pf-hero-v">${value === null ? '—' : esc(fmt.money(value))}</div></div>`
       + `<div class="pf-stats">${stats}</div>`;
+    if (!ready) box.querySelector('.pf-hero').insertAdjacentHTML('beforeend', '<span class="pf-hero-word">Not available right now</span>');
+  }
+
+  /* ═══ Rendering: value chart (API.getEquity) ═══ */
+  /** About n round steps that cover lo..hi: 1, 2 or 5 times a power of ten. */
+  function niceTicks(lo, hi, n) {
+    const raw = (hi - lo) / Math.max(1, n);
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw;
+    const out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Number(v.toFixed(6)));
+    return { ticks: out, step };
+  }
+  const tickTime = (t, long) => (long === 'year'
+    ? new Date(t).toLocaleDateString('en-US', { timeZone: ET, month: 'short', year: 'numeric' })
+    : long
+    ? new Date(t).toLocaleDateString('en-US', { timeZone: ET, month: 'short', day: 'numeric' })
+    : new Date(t).toLocaleTimeString('en-US', { timeZone: ET, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+  function valuePoints() {
+    const eq = S.equity;
+    if (!eq || !onBroker() || !S.account?.connected) return [];
+    const pts = eq.points
+      .map((p) => ({ t: fmt.num(p.t) * 1000, v: fmt.num(p.equity) }))
+      .filter((p) => Number.isFinite(p.t) && p.v !== null && p.v > 0)
+      .sort((a, b) => a.t - b.t);
+    // The curve ends at the Value figure while the session is going.
+    const nowEq = fmt.num(S.account?.account?.equity), now = API.now();
+    if (pts.length && nowEq !== null && now > pts[pts.length - 1].t && now - pts[pts.length - 1].t < 30 * 60000) pts.push({ t: now, v: nowEq });
+    return pts;
+  }
+  function paintValue() {
+    const body = $('value-body'), sub = $('value-sub');
+    if (!S.loaded) return;
+    $('h-value').textContent = PERIODS[S.period].title;
+    if (!onBroker()) {
+      sub.textContent = '';
+      swap(body, `<div class="pf-value-empty">${UI.empty({ icon: 'chart', title: 'No value history here', body: 'A local portfolio records trades at the last price but keeps no record of its value over time. Its value now is in the figures above.' })}</div>`);
+      return;
+    }
+    const pts = valuePoints();
+    if (pts.length < 2) {
+      sub.textContent = '';
+      const why = !S.account?.connected ? 'The broker account is not available right now.'
+        : S.equity ? `The broker has no account history for ${PERIODS[S.period].span} yet.` : `${cap(S.equityErr || 'The broker did not send its account history')}. This page tries again by itself.`;
+      swap(body, `<div class="pf-value-empty">${UI.empty({ icon: 'chart', title: 'No value history to draw', body: why })}</div>`);
+      return;
+    }
+    const first = pts[0], last = pts[pts.length - 1];
+    const base = S.period === '1D' ? (fmt.num(S.equity.base_value) ?? fmt.num(S.account?.account?.last_equity)) : first.v;
+    const ref = base ?? first.v;
+    const dir = last.v > ref ? 'up' : last.v < ref ? 'down' : 'flat';
+    const values = pts.map((p) => p.v).concat(base === null ? [] : [base]);
+    let lo = Math.min(...values), hi = Math.max(...values);
+    if (hi - lo < 0.01) { hi += 1; lo -= 1; }
+    const pad = (hi - lo) * 0.1;
+    lo -= pad; hi += pad;
+    const t0 = first.t, t1 = last.t > first.t ? last.t : first.t + 1;
+    const W = 1000, H = 300;
+    // Today runs on clock time; longer periods space the points evenly, so nights and weekends
+    // (no trading, no points) do not stretch into long flat lines.
+    const byIndex = S.period !== '1D';
+    const x = (t) => ((t - t0) / (t1 - t0)) * W;
+    const xi = (i) => (pts.length > 1 ? (i / (pts.length - 1)) * W : 0);
+    const y = (v) => (1 - (v - lo) / (hi - lo)) * H;
+    const xy = pts.map((p, i) => [byIndex ? xi(i) : x(p.t), y(p.v)]);
+    const line = xy.map(([a, b], i) => `${i ? 'L' : 'M'}${a.toFixed(1)} ${b.toFixed(1)}`).join('');
+    const floor = y(lo);
+    const { ticks, step } = niceTicks(lo, hi, 4);
+    const digits = step < 1 ? 2 : 0;
+    const grid = ticks.map((v) => `<path class="pf-ch-grid" d="M0 ${y(v).toFixed(1)}H${W}"/>`).join('');
+    const yLabels = ticks.map((v) => `<span class="pf-ch-y" data-y="${(y(v) / H * 100).toFixed(2)}">${esc(v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }))}</span>`).join('');
+    const long = t1 - t0 > 200 * 86400000 ? 'year' : t1 - t0 > 36 * 3600000;
+    const ticksAt = []; // [fraction across, label]
+    if (!byIndex) {
+      // Ticks on round minutes (the ET offset is whole hours).
+      const every = [5, 10, 15, 30, 60, 120, 180, 360].map((m) => m * 60000).find((m) => (t1 - t0) / m <= 5) || 720 * 60000;
+      for (let t = Math.ceil(t0 / every) * every; t <= t1; t += every) ticksAt.push([(t - t0) / (t1 - t0), tickTime(t, long)]);
+    } else {
+      // The date of the first point of each stretch, about five of them, never the same date twice.
+      const want = Math.min(5, pts.length);
+      let prev = '';
+      for (let k = 0; k < want; k += 1) {
+        const i = want > 1 ? Math.round((k / (want - 1)) * (pts.length - 1)) : 0;
+        const text = tickTime(pts[i].t, long);
+        if (text !== prev) ticksAt.push([xi(i) / W, text]);
+        prev = text;
+      }
+    }
+    const xLabels = ticksAt.map(([at, text]) => `<span class="pf-ch-x${at < 0.04 ? ' is-start' : at > 0.96 ? ' is-end' : ''}" data-x="${(at * 100).toFixed(2)}">${esc(text)}</span>`);
+    const lastY = (xy[xy.length - 1][1] / H * 100).toFixed(2);
+    const change = last.v - ref;
+    sub.textContent = base === null ? '' : `${S.period === '1D' ? 'Yesterday’s close' : 'Started the period at'} ${fmt.money(base)}`;
+    const span = `${tickTime(t0, long)} to ${tickTime(last.t, long)}${long ? '' : ' ET'}`;
+    swap(body, `<figure class="pf-chart ${dir}" role="img" aria-label="${esc(`Account value ${PERIODS[S.period].span}, ${span}: from ${fmt.money(first.v)} to ${fmt.money(last.v)}, ${change >= 0 ? 'up' : 'down'} ${fmt.money(Math.abs(change))}.`)}">`
+      + '<div class="pf-ch-plot">'
+      + `<svg class="pf-ch-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${grid}`
+      + (base === null ? '' : `<path class="pf-ch-base" d="M0 ${y(base).toFixed(1)}H${W}"/>`)
+      + `<path class="pf-ch-area" d="M${xy[0][0].toFixed(1)} ${floor.toFixed(1)}${line.replace(/^M/, 'L')}L${xy[xy.length - 1][0].toFixed(1)} ${floor.toFixed(1)}Z"/>`
+      + `<path class="pf-ch-line" d="${line}"/></svg>`
+      + `<span class="pf-ch-dot" data-x="${(xy[xy.length - 1][0] / 10).toFixed(2)}" data-y="${lastY}"></span></div>`
+      + `<div class="pf-ch-yaxis" aria-hidden="true" data-chars="${Math.max(...ticks.map((v) => v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }).length), last.v.toLocaleString('en-US', { minimumFractionDigits: 2 }).length)}">${yLabels}<span class="pf-ch-last" data-y="${lastY}">${esc(last.v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</span></div>`
+      + `<div class="pf-ch-xaxis" aria-hidden="true">${xLabels.join('')}</div></figure>`);
+    const yaxis = body.querySelector('.pf-ch-yaxis');
+    if (yaxis) yaxis.style.setProperty('--chars', yaxis.dataset.chars);
+    body.querySelectorAll('[data-x],[data-y]').forEach((n) => {
+      if (n.dataset.x !== undefined) n.style.setProperty('--x', `${n.dataset.x}%`);
+      if (n.dataset.y !== undefined) n.style.setProperty('--y', `${n.dataset.y}%`);
+    });
+  }
+
+  /* ═══ Rendering: where the money is ═══ */
+  const AGENT_TONE = { newsbot: 'news', autopilot: 'auto', desk: 'you', claude: 'review', simulation: 'sim' };
+  function paintAlloc() {
+    const body = $('alloc-body');
+    if (!S.loaded) return;
+    const list = positions();
+    const ready = onBroker() ? !!S.account?.connected : !!S.portfolio;
+    if (!ready) { swap(body, UI.empty({ icon: 'portfolio', title: 'Not available right now', body: 'The split shows once the account answers.' })); return; }
+    const cash = fmt.num(onBroker() ? S.account.account?.cash : S.portfolio.cash);
+    const parts = list.map((p) => { const f = figures(p); return { name: p.symbol, value: Math.abs(f.value || 0), short: f.qty < 0, agent: who(p) }; })
+      .filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
+    const total = parts.reduce((n, x) => n + x.value, 0) + Math.max(0, cash || 0);
+    if (!total) { swap(body, UI.empty({ icon: 'portfolio', title: 'Nothing here yet', body: 'No cash and no holdings in this account.' })); return; }
+    const pct = (v) => `${((v / total) * 100).toFixed(1)}%`;
+    const tone = (a) => (AGENT_TONE[a] || (a ? 'other' : 'none'));
+    const segs = parts.map((x) => `<i class="pf-tone-${tone(x.agent)}" data-w="${x.value.toFixed(2)}"></i>`).join('')
+      + (cash > 0 ? `<i class="pf-tone-cash" data-w="${cash.toFixed(2)}"></i>` : '');
+    const label = [...parts.map((x) => `${x.name} ${pct(x.value)}`), ...(cash > 0 ? [`cash ${pct(cash)}`] : [])].join(', ');
+    const rows = parts.map((x) => `<tr><th scope="row"><span class="pf-sw pf-tone-${tone(x.agent)}" aria-hidden="true"></span><b class="pf-sym">${esc(x.name)}</b></th>`
+      + `<td class="pf-a-who">${x.agent ? `Opened by ${esc(x.agent === 'several' ? 'several agents' : UI.agentName(x.agent))}` : 'Opener not known'}${x.short ? ' · short' : ''}</td>`
+      + `<td class="r num">${esc(fmt.money(x.value))}</td><td class="r num">${esc(pct(x.value))}</td></tr>`).join('')
+      + (cash === null ? '' : `<tr><th scope="row"><span class="pf-sw pf-tone-cash" aria-hidden="true"></span><b class="pf-sym">Cash</b></th>`
+        + `<td class="pf-a-who">${cash < 0 ? 'Borrowed from the broker' : 'Free to use'}</td><td class="r num">${esc(fmt.money(cash))}</td><td class="r num">${cash > 0 ? esc(pct(cash)) : dash}</td></tr>`);
+    swap(body, `<div class="pf-abar" role="img" aria-label="${esc(`Share of portfolio: ${label}`)}">${segs}</div>`
+      + `<div class="table-wrap pf-wrap pf-a-wrap"><table class="table pf-a-table"><caption class="sr-only">Share of portfolio</caption><thead class="sr-only"><tr><th scope="col">Holding</th><th scope="col">Opened by</th><th scope="col">Value</th><th scope="col">Share</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+    body.querySelectorAll('.pf-abar [data-w]').forEach((n) => n.style.setProperty('--w', n.dataset.w));
+  }
+
+  /* ═══ Rendering: closed trades (API.getPnl) ═══ */
+  const CLOSED_COLS = [
+    { label: 'Closed', cls: 'pf-c-when' }, { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Agent' }, { label: 'Shares', cls: 'r' },
+    { label: 'In', cls: 'r' }, { label: 'Out', cls: 'r' }, { label: 'Booked', cls: 'r pf-c-pl' },
+  ];
+  function paintClosed() {
+    const body = $('closed-body'), count = $('closed-count');
+    if (!S.loaded) return;
+    const days = Math.min(PNL_MAX_DAYS, PERIODS[S.period].days);
+    const span = S.period === '1D' ? 'in the last 24 hours' : `in ${PERIODS[S.period].days > PNL_MAX_DAYS ? 'the last 90 days' : PERIODS[S.period].span}`;
+    $('closed-sub').textContent = `Bought and sold again ${span}, matched first in, first out`;
+    if (!S.pnl) { count.hidden = true; swap(body, UI.empty({ icon: 'clock', title: 'Closed trades are not available right now', body: 'This page tries again by itself.' })); return; }
+    const list = closedTrades();
+    count.hidden = false;
+    count.textContent = String(list.length);
+    if (!list.length) { swap(body, UI.empty({ icon: 'clock', title: `No closed trades ${span}`, body: days > 1 ? 'A trade shows here once its shares are sold again.' : 'A trade shows here once its shares are sold again. A longer period above shows older ones.' })); return; }
+    const rows = list.map((t) => {
+      const q = fmt.num(t.qty), e = fmt.num(t.entry_price), o = fmt.num(t.exit_price);
+      const pct = e && o !== null ? (o / e - 1) * 100 * (q < 0 ? -1 : 1) : null;
+      return [esc(whenEt(new Date(t.time * 1000).toISOString())), `<b class="pf-sym">${esc(t.symbol)}</b>`, by(t.agent && Object.prototype.hasOwnProperty.call(UI.AGENTS, t.agent) ? t.agent : t.agent ? 'other' : ''),
+        esc(qtyText(Math.abs(q ?? 0))), esc(fmt.px(e)), esc(fmt.px(o)), money(t.pnl, pct)];
+    });
+    swap(body, table('cls', CLOSED_COLS, rows));
   }
 
   /* ═══ Rendering: positions ═══ */
@@ -475,8 +710,8 @@
     return `<span class="pf-qty"${title}><b>${esc(qtyText(p.qty))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`;
   }
   const POS_COLS = [
-    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Shares', cls: 'r' }, { label: 'Entry', cls: 'r' }, { label: 'Last', cls: 'r' }, { label: 'Value', cls: 'r' },
-    { label: 'Open profit', cls: 'r' }, { label: 'Stop to target', cls: 'pf-c-lv' }, { label: 'Opened by' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
+    { label: 'Symbol', cls: 'pf-c-sym' }, { label: 'Opened by', cls: 'pf-c-by' }, { label: 'Shares', cls: 'r' }, { label: 'Entry', cls: 'r' }, { label: 'Last', cls: 'r' },
+    { label: 'Value', cls: 'r' }, { label: 'Open P&L', cls: 'r pf-c-pl' }, { label: 'Stop to target', cls: 'pf-c-lv' }, { label: 'Actions', cls: 'r pf-c-acts', sr: true },
   ];
   function positionRow(p) {
     const f = figures(p), sym = esc(p.symbol);
@@ -484,13 +719,13 @@
       attrs: ` data-sym="${sym}"`,
       cells: [
         `<span class="pf-symcell">${symTile(p.symbol)}<b class="pf-sym">${sym}</b></span>`,
+        by(who(p)),
         sharesCell(p),
         esc(fmt.px(f.entry)),
         `<span data-f="last" class="pf-last">${esc(fmt.px(f.last))}</span>`,
         `<span data-f="value">${esc(fmt.money(f.value))}</span>`,
         `<span data-f="upl">${money(f.upl, f.pct)}</span>`,
         `<span class="pf-lv"><span data-f="levels">${levelsCell(p, f)}</span>${lotsButton(p)}</span>`,
-        by(who(p)),
         `<span class="pf-acts"><a class="btn btn-sm" href="/trade/${encodeURIComponent(p.symbol)}" data-key="chart-${sym}">${UI.icon('chart', 'icon-md')}Chart<span class="sr-only"> ${sym}</span></a>`
           + `<button type="button" class="btn btn-stop btn-sm" data-close="${sym}" data-key="close-${sym}"${locked()}>Close…<span class="sr-only"> ${sym} position</span></button></span>`,
       ],
@@ -506,7 +741,7 @@
     const body = $('pos-body');
     if (!list.length) {
       const text = onBroker() ? 'Buys show up here with their stop and target, whether you or an agent placed them.' : 'Trades recorded in this portfolio show up here.';
-      swap(body, `${flashHtml()}<div class="pf-empty">${UI.empty({ icon: 'portfolio', title: 'No open positions', body: text })}<a class="btn" href="/trade" data-key="go-trade">Go to Trade</a></div>`);
+      swap(body, `${flashHtml()}<div class="pf-empty">${UI.empty({ icon: 'portfolio', title: 'No holdings', body: text })}<a class="btn" href="/trade" data-key="go-trade">Go to Trade</a></div>`);
       return;
     }
     list.forEach((p) => { S.lastPx[p.symbol] = figures(p).last; });
@@ -517,7 +752,7 @@
   function patchPositions() {
     const list = positions();
     const rows = [...$('pos-body').querySelectorAll('tbody tr[data-sym]')];
-    if (rows.length !== list.length || rows.some((tr, i) => tr.dataset.sym !== list[i].symbol)) { paintPositions(); paintSummary(); return; }
+    if (rows.length !== list.length || rows.some((tr, i) => tr.dataset.sym !== list[i].symbol)) { paintPositions(); paintSummary(); paintAlloc(); return; }
     rows.forEach((tr, i) => {
       const p = list[i], f = figures(p);
       const set = (key, html) => { const n = tr.querySelector(`[data-f="${key}"]`); if (n && n.innerHTML !== html) n.innerHTML = html; return n; };
@@ -535,6 +770,7 @@
       placeMarks(tr);
     });
     paintSummary();
+    paintAlloc();
   }
 
   /* ═══ Rendering: open orders ═══ */
@@ -676,7 +912,7 @@
       + `${more ? '<button type="button" class="btn btn-sm" data-older data-key="older">Show older</button>' : ''}</div>`);
   }
   function paint() {
-    paintSources(); paintSummary(); paintPositions(); paintOpen(); paintHistory();
+    paintSources(); paintSummary(); paintValue(); paintAlloc(); paintPositions(); paintOpen(); paintClosed(); paintHistory();
     UI.socket.watch('orders', positions().map((p) => p.symbol));
   }
   function showHistory() {
@@ -1117,6 +1353,16 @@
     UI.socket.on('socket', (d) => { if (d.state === 'open' && d.again) refresh(); });
   }
   setInterval(() => { if (!document.hidden && !onBroker() && S.config) refresh(); }, 15000);
+  /** The curve alone, every minute on the broker (the server reuses one answer for 30 s to 5 min). */
+  async function reloadEquity() {
+    const period = S.period;
+    try {
+      const eq = await API.getEquity(period);
+      if (period !== S.period || !onBroker()) return;
+      if (eq && eq.connected !== false && Array.isArray(eq.points)) { S.equity = eq; S.equityErr = null; paintValue(); }
+    } catch (err) { if (err.redirecting) return; }
+  }
+  setInterval(() => { if (!document.hidden && onBroker() && S.loaded) reloadEquity(); }, 60000);
 
   UI.boot(async () => {
     const user = await shell.ready;
@@ -1127,6 +1373,7 @@
     const fromUrl = new URLSearchParams(location.search).get('source');
     S.source = fromUrl || UI.store.get('adt_desk_pos', brokerMode() ? 'alpaca' : 'default');
     paintSources();
+    setPeriod(UI.store.get('adt_pf_period', '1D'));
     setTab(location.hash.slice(1));
     window.addEventListener('hashchange', () => { if (location.hash.slice(1) !== S.tab) setTab(location.hash.slice(1)); });
     wireSocket();

@@ -1,6 +1,6 @@
 /**
- * /login (v2 board SignIn.dc.html): a centred card on the page canvas with the wordmark, username
- * and password (with Show / Hide), one ink "Sign in" button that shows a spinner while the request
+ * /login (v8, docs/design/v8.md 2): a slim top bar with the Nine logo and the theme button, one
+ * centred bordered form on the page background with username and password (with Show / Hide), one ink "Sign in" button that shows a spinner while the request
  * runs, the lockout wait, and the first-run notice while no account exists. After sign-in a
  * temporary password goes to /settings#password, anything else to ?next= (made safe by the API).
  * The page has no app shell and does not load ui.js.
@@ -48,11 +48,11 @@
   const HEAD = {
     setup: ['Create the owner account', 'This desk has no accounts yet.'],
     down: ['Server unreachable', 'The sign-in page could not reach your desk.'],
-    checking: ['Sign in', 'Checking your session…'],
+    checking: ['Sign in to your desk', 'Checking your session…'],
   };
   function show(which) {
     for (const id of ['checking', 'setup', 'login-form', 'down']) $(id).hidden = id !== which;
-    const [title, sub] = HEAD[which] || ['Sign in', 'Welcome back to your desk.'];
+    const [title, sub] = HEAD[which] || ['Sign in to your desk', 'This desk runs on your own machine.'];
     $('auth-title').textContent = title;
     $('auth-sub').textContent = sub;
     if (which === 'login-form') ($('login-user').value ? $('login-pass') : $('login-user')).focus();

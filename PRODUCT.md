@@ -47,7 +47,7 @@ code and fail closed. Each user's keys, journal and portfolios are isolated, adm
 - Paper vs Live must always be unmistakable; Live means real money.
 - Gain/loss always carries an arrow and a sign, never colour alone; a colour-blind palette
   (`html[data-cb=on]`) must keep working.
-- Light and dark themes; light is the default.
+- Light and dark themes; dark is the default (owner decision, 2026-12-09).
 - Existing element ids and class names are relied on by page JS and scripts (`scripts/shots.mjs`,
   `scripts/test-chart-signals.mjs`, `scripts/smoke-v5.mjs`): add, don't rename or remove.
 - Text never under 12px; touch targets at least 44px on phone.
@@ -56,11 +56,16 @@ code and fail closed. Each user's keys, journal and portfolios are isolated, adm
 - Never render sample activity outside demo mode; real data only.
 
 ## Brand Commitments
-- Name: "Ennead AI"; CLI `adt`. Wordmark "Ennead" + "AI" pill.
-- Logo: candle mark in `static/img/logo.svg` (also `assets/banner-*.svg`).
+- Name: "Ennead AI"; CLI `adt`.
+- Logo and wordmark (user-approved, 2026-12-09): the "Nine" mark, nine cells with six lit as three
+  rising bars, and a lowercase "ennead ai" wordmark with "ai" in the accent colour. Defined in
+  `docs/design/v8/desk-mockup.html`; `static/img/logo.svg` still holds the old candle mark until the build.
 - Voice: plain, short, factual English; says exactly what will and won't happen ("Nothing is sent
   until you confirm on the next step.").
 - Required notice: educational software, trading involves risk of loss.
+- Look (user-pinned, 2026-12-09): a real trading-app terminal in the school of Robinhood, Binance and
+  Stripe. Candlestick chart first; dense, clear market information; their craft level is the bar.
+  Earlier concept directions (Forecast, Cells, Pulse Catalog, Axis and others) were rejected.
 
 ## Evidence on Hand
 - Demo-mode screenshots: `apps/docs/public/screenshots/` (labelled as not real results).

@@ -1,0 +1,194 @@
+/* Trade page, v8 panels drawn by trade-desk.js: watchlist tabs, strategy lanes, the book, the
+   agents, today's decisions and the journey, top of book. Loaded after chart.css.
+   Panels are flat and divided by 1px hairlines; tokens only. Phone to 720, tablet 721-1280. */
+
+/* A panel head: 44px, a 13px title, a hint or link at the right. */
+.tp-panel{min-width:0;border-bottom:1px solid var(--line)}
+.tp-ph{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);min-height:44px;padding:0 14px;border-bottom:1px solid var(--line)}
+.tp-ph-t{margin:0;font:600 13px/1.3 var(--font);color:var(--strong)}
+.tp-hint{font-size:var(--t-xs);color:var(--dim);text-align:end}
+.tp-link{display:inline-flex;align-items:center;min-height:var(--tap);font-size:var(--t-xs);font-weight:500;color:var(--accent-h);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}
+html[data-theme=light] .tp-link{color:var(--accent)}
+.tp-link:hover{text-decoration-color:currentColor}
+.tp-dim{color:var(--dim)}
+.tp-pad{padding:4px 14px}
+.tp-note{margin:8px 0 0;font-size:var(--t-xs);color:var(--dim)}
+.tp-who{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.tp-who i{width:8px;height:8px;flex:none;border-radius:2px;background:var(--sub)}
+.tp-who[data-agent=autopilot] i{background:var(--agent-auto)}
+.tp-who[data-agent=newsbot] i{background:var(--agent-news)}
+.tp-who[data-agent=desk] i,.tp-who[data-agent=manual] i{background:var(--agent-you)}
+.tp-who[data-agent=claude] i{background:var(--agent-reviewer)}
+
+/* ── watchlist tabs ── */
+.tp-wtabs{display:flex;flex:none;overflow-x:auto;border-bottom:1px solid var(--line);scrollbar-width:none}
+.tp-wtabs::-webkit-scrollbar{display:none}
+.tp-wtabs:empty{display:none}
+.tp-wtab{display:flex;align-items:center;justify-content:center;gap:6px;flex:1 0 auto;min-height:var(--tap);padding:0 12px;border-right:1px solid var(--line);border-bottom:2px solid transparent;
+  color:var(--sub);text-decoration:none;white-space:nowrap;font-size:var(--t-sm);transition:background var(--d-press),color var(--d-press)}
+.tp-wtab:hover{background:var(--panel2);color:var(--text)}
+.tp-wtab b{font-weight:600;color:var(--text)}
+.tp-wtab[aria-current=page]{background:var(--panel2);border-bottom-color:var(--accent)}
+.tp-wtab[aria-current=page] b{color:var(--strong)}
+.tp-wt-l{font-size:var(--t-xs)}
+.tp-wt-l:empty,.tp-wt-c:empty{display:none}
+.tp-wtab:focus-visible{outline-offset:-2px}
+
+/* ── strategy lanes, on the chart's time axis ── */
+.tp-lanes{position:relative;border-top:1px solid var(--line)}
+.tp-lane{position:relative;height:24px;border-bottom:1px solid var(--line)}
+.tp-lane-fused{height:44px;border-bottom:0}
+.tp-lane-nm{position:absolute;left:0;top:0;bottom:0;z-index:3;display:flex;align-items:center;padding:0 12px;background:var(--panel);font-size:var(--t-xs);line-height:16px;font-weight:500;color:var(--sub);white-space:nowrap;pointer-events:none}
+.tp-lane-cells{position:absolute;left:0;right:0;top:0;bottom:0;overflow:hidden}
+.tp-cell{position:absolute;top:3px;bottom:3px;display:grid;place-items:center;border-radius:3px}
+.tp-cell.buy{background:var(--up-soft);color:var(--up)}
+.tp-cell.sell{background:var(--down-soft);color:var(--down)}
+.tp-cell.hold{color:var(--dim)}
+.tp-cell.hold::after{content:"";width:6px;height:1.5px;background:currentColor}
+.tp-cell-tri{width:7px;height:7px;fill:currentColor}
+.tp-bar{position:absolute;bottom:3px;min-height:2px;border-radius:2px 2px 0 0;background:var(--accent)}
+.tp-bar.under{box-sizing:border-box;background:transparent;border:1px solid var(--dim);border-bottom:0}
+.tp-lane-rule{position:absolute;left:0;z-index:2;border-top:1px dashed var(--line2);pointer-events:none}
+.tp-lane-rule[hidden]{display:none}
+.tp-lane-rule span{position:absolute;right:4px;top:-9px;padding:0 4px;background:var(--panel);font:400 12px/1.4 var(--num);color:var(--dim)}
+.tp-lanes-empty{margin:0;padding:8px 12px;border-top:1px solid var(--line);font-size:var(--t-xs);line-height:1.4;color:var(--dim)}
+.tp-lanes-empty[hidden]{display:none}
+/* No readings: each row keeps its label with a dash, the fused row shrinks to the others' height,
+   and the message sits on its own line under the rows. */
+.tp-lanes.is-empty .tp-lane-fused{height:24px}
+.tp-lanes.is-empty .tp-lane-cells::after{content:"\2014";position:absolute;left:172px;top:0;bottom:0;display:flex;align-items:center;font-size:var(--t-xs);color:var(--dim)}
+.tp-lanes.is-empty .tp-lane-rule{display:none}
+
+/* ── the book: positions, open orders, order history, agent results ── */
+.tp-book{display:flex;flex-direction:column;min-width:0}
+.tp-btabs{display:flex;align-items:stretch;gap:2px;padding:0 8px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tp-btabs::-webkit-scrollbar{display:none}
+.tp-btab{display:inline-flex;align-items:center;flex:none;min-height:var(--tap);padding:0 10px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;
+  color:var(--sub);font:500 var(--t-sm)/1 var(--font);white-space:nowrap;cursor:pointer;transition:color var(--d-press),border-color var(--d-press)}
+.tp-btab:hover{color:var(--text)}
+.tp-btab[aria-selected=true]{color:var(--strong);border-bottom-color:var(--accent)}
+.tp-btab:focus-visible{outline-offset:-2px}
+.tp-bn{margin-left:5px;font-size:var(--t-xs);color:var(--dim)}
+.tp-bn:empty{display:none}
+.tp-btot{display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto;padding:0 6px;font-size:var(--t-xs);color:var(--sub);white-space:nowrap}
+.tp-btot:empty{display:none}
+.tp-bpanel{min-width:0}
+.tp-bpanel:focus-visible{outline-offset:-2px}
+.tp-bempty{padding:4px 14px}
+.tp-bempty .skeleton{display:block;height:20px;margin:8px 0}
+.tp-sk-row:nth-child(2){width:70%}
+.tp-bfoot{margin:0;padding:8px 14px;font-size:var(--t-xs);color:var(--dim)}
+.tp-tbl{position:relative;overflow-x:auto}
+.tp-tbl:focus-visible{outline-offset:-2px}
+.tp-tbl table{width:100%;border-collapse:collapse;font-size:var(--t-sm)}
+.tp-tbl th{padding:7px 14px;border-bottom:1px solid var(--line);text-align:left;font-size:var(--t-xs);font-weight:500;color:var(--dim);white-space:nowrap}
+.tp-tbl td{height:32px;padding:0 14px;border-bottom:1px solid var(--line);white-space:nowrap;color:var(--text)}
+.tp-tbl .r{text-align:right}
+.tp-tbl .num{font-size:12.5px}
+.tp-tbl tbody tr:hover{background:var(--panel2)}
+.tp-tbl tr.is-cur{background:var(--panel2)}
+.tp-tbl .delta{font-size:12.5px}
+.tp-symlink{display:inline-flex;align-items:center;min-height:28px;font-weight:600;color:var(--text);text-decoration:none}
+.tp-symlink:hover{color:var(--accent-h);text-decoration:underline;text-underline-offset:3px}
+.tp-rowbtn{min-height:48px;min-width:56px}
+
+/* ── agents ── */
+.tp-agrow{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 10px;min-height:44px;padding:7px 14px;border-bottom:1px solid var(--line);cursor:default}
+.tp-agrow b{font-weight:600;color:var(--text)}
+.tp-ast{justify-self:end;font-size:var(--t-xs);color:var(--sub);text-align:end}
+.tp-ast.is-on{color:var(--text)}
+.tp-agsub{grid-column:1 / -1;display:block;font-size:var(--t-xs);color:var(--dim)}
+.tp-afoot{margin:0;padding:0 14px}
+
+/* ── today's decisions ── */
+.tp-decs{display:flex;flex-direction:column}
+.tp-dec{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:2px 10px;width:100%;min-height:44px;padding:8px 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;
+  background:none;color:var(--text);font:400 var(--t-sm)/1.35 var(--font);text-align:start;cursor:pointer;transition:background var(--d-press)}
+.tp-dec:last-child{border-bottom:0}
+.tp-dec:hover{background:var(--panel2)}
+.tp-dec[aria-pressed=true]{background:var(--accent-soft)}
+.tp-dec:focus-visible{outline-offset:-2px}
+.tp-dec-t{grid-row:1 / 3;font-size:var(--t-xs);color:var(--dim)}
+.tp-dec-h{font-weight:600;color:var(--strong)}
+.tp-dec-s{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;font-size:var(--t-xs);color:var(--sub)}
+.tp-dec-r{grid-row:1 / 3;grid-column:3;text-align:end;font-size:var(--t-xs)}
+
+/* ── the journey: one decision, step by step ── */
+.tp-journey{padding:14px 14px 18px}
+.tp-steps{position:relative;list-style:none;margin:0;padding:0}
+.tp-steps::before{content:"";position:absolute;left:9px;top:10px;bottom:10px;width:1px;background:var(--line2)}
+.tp-steps:has(.tp-step-empty)::before{content:none}
+.tp-step{position:relative;padding:0 0 14px 30px;font-size:12.5px;color:var(--sub)}
+.tp-step:last-child{padding-bottom:0}
+.tp-step-empty{padding:0}
+.tp-dot{position:absolute;left:0;top:2px;display:grid;place-items:center;width:19px;height:19px;border:1px solid var(--line2);border-radius:var(--r-round);background:var(--panel);color:var(--sub)}
+.tp-dot .icon{width:11px;height:11px;stroke-width:2.2}
+.tp-step.done .tp-dot{background:var(--panel3);color:var(--text)}
+.tp-step.now .tp-dot{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.tp-step.wait .tp-dot{border-style:dashed}
+.tp-step.wait{color:var(--dim)}
+.tp-step.blocked .tp-dot{border-color:transparent;background:var(--down-soft);color:var(--down)}
+.tp-step-hd{display:flex;align-items:baseline;gap:8px;width:100%;min-height:24px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.tp-step-hd b{font-size:var(--t-sm);font-weight:600;color:var(--strong)}
+.tp-step.wait .tp-step-hd b{color:var(--sub)}
+.tp-step-hd time{margin-left:auto;font-size:var(--t-xs);color:var(--dim)}
+.tp-step-hd:hover b{text-decoration:underline;text-underline-offset:3px}
+.tp-step p{margin:2px 0 0;max-width:40ch;overflow-wrap:anywhere}
+.tp-step .delta{font-size:var(--t-sm)}
+.tp-vote{display:grid;grid-template-columns:92px 52px minmax(0,1fr) 36px;align-items:center;gap:4px 8px;margin-top:6px;font-size:var(--t-xs)}
+.tp-vote.up{color:var(--up)}.tp-vote.down{color:var(--down)}.tp-vote.flat{color:var(--dim)}
+.tp-vote-n{color:var(--sub)}
+.tp-vote b{display:inline-flex;align-items:center;gap:4px;font-weight:600}
+.tp-vote .num{text-align:end}
+.tp-meter{position:relative;height:4px;overflow:hidden;border-radius:2px;background:var(--panel3)}
+.tp-meter i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:currentColor}
+.tp-vote small{grid-column:1 / -1;margin-top:-2px;font-size:var(--t-xs);color:var(--dim);overflow-wrap:anywhere}
+.tp-range{position:relative;height:22px;margin-top:8px}
+.tp-range-trk{position:absolute;left:0;right:0;top:9px;height:4px;overflow:hidden;border-radius:2px;background:var(--up-soft)}
+.tp-range-risk{position:absolute;left:0;top:0;bottom:0;background:var(--down-soft)}
+.tp-range-pin{position:absolute;top:4px;width:2px;height:14px;margin-left:-1px;background:var(--sub)}
+.tp-range-now{position:absolute;top:3px;width:16px;height:16px;margin-left:-8px;box-sizing:border-box;border:4px solid var(--panel);border-radius:var(--r-round);background:var(--strong);outline:1px solid var(--line2)}
+.tp-range-lb{display:flex;justify-content:space-between;gap:6px;font-size:var(--t-xs);color:var(--dim)}
+
+/* ── top of book ── */
+.tp-tob-in{padding:10px 14px 12px}
+.tp-qrow{display:grid;grid-template-columns:34px minmax(0,1fr) 76px;align-items:center;gap:8px;height:26px;font-size:12.5px}
+.tp-qlbl{font-size:var(--t-xs);color:var(--dim)}
+.tp-qsz{position:relative;height:20px;padding-right:6px;line-height:20px;text-align:right;color:var(--sub)}
+.tp-qsz i{position:absolute;right:0;top:0;bottom:0;border-radius:3px;transition:width var(--d-reveal) var(--e-out)}
+.tp-qrow.ask .tp-qsz i{background:var(--down-soft)}
+.tp-qrow.bid .tp-qsz i{background:var(--up-soft)}
+.tp-qsz span{position:relative}
+.tp-qp{text-align:right;font-weight:500}
+.tp-qp.up{color:var(--up)}.tp-qp.down{color:var(--down)}
+.tp-spread{display:flex;justify-content:space-between;margin:3px 0;padding:5px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:var(--t-xs);color:var(--dim)}
+.tp-tob .empty-state{padding:4px 0}
+
+@media (max-width:720px){
+  .tp-lane-nm{padding:0 10px}
+  .tp-tbl td{height:44px}
+  .tp-symlink{min-height:var(--tap);min-width:var(--tap)}
+  .tp-step-hd{min-height:var(--tap);align-items:center}
+  .tp-link{min-height:var(--tap)}
+}
+@media (min-width:721px){
+  /* A busy day: the list scrolls so the journey under it stays near. */
+  .tp-decs{max-height:min(316px,42dvh);overflow-y:auto;overscroll-behavior:contain}
+  .tp-rowbtn{min-height:28px}
+  .tp-wtab{min-height:36px}
+  .tp-btab{min-height:36px}
+  .tp-step-hd{min-height:28px;align-items:center}
+  .tp-link{min-height:28px}
+}
+@media (min-width:721px) and (pointer:coarse){
+  .tp-wtab,.tp-btab,.tp-link,.tp-symlink,.tp-step-hd{min-height:var(--tap)}
+  .tp-symlink{min-width:var(--tap)}
+  .tp-rowbtn{min-height:var(--tap)}
+}
+@media (min-width:721px) and (max-width:1280.98px){
+  /* Tablet: the journey and order columns side by side under the chart. */
+  .tp-jcol,.tp-side{border-top:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .tp-qsz i,.tp-wtab,.tp-btab,.tp-dec{transition:none}
+}

@@ -172,6 +172,7 @@
       else if (i > 0) out.push(`<span class="pill">Backup · ${ORD[i] || `${i + 1}th`}</span>`);
     }
     if (k === 'alpaca/live' && !c && !serverLive()) out.push(`<span class="pill pill-warn">${ic('lock')}Locked</span>`);
+    else if (!c && !S.failed.has(k)) out.push('<span class="pill">Not connected</span>');
     if (S.failed.has(k)) out.push(`<span class="pill pill-bad">${ic('alert')}Check failed</span>`);
     return out.join(' ');
   }

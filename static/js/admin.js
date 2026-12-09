@@ -2,8 +2,10 @@
  * /admin: create users (temporary password shown once), role, disable and enable, reset password
  * (which deletes the user's stored keys), sign a user out everywhere, and the audit log with filters.
  * There is no live grant: live trading is each user's own switch, behind the server's ALPACA_LIVE_TRADING.
- * Users and the audit log are rows on a phone and tables from 768 px; confirms are sheets. v2
- * "Clear Signal": every button that sends a request shows a spinner (.is-loading) until it answers.
+ * v8: people are rows on a phone and a table from 721 px; the audit log is a log list on a phone and
+ * in the desktop column, the full table on a tablet. Confirms are sheets; the temporary password is
+ * shown once in the page (not a sheet, so the table stays usable). Every button that sends a
+ * request shows a spinner (.is-loading) until it answers.
  */
 (() => {
   'use strict';
@@ -20,32 +22,50 @@
   /** Spinner on, label hidden, no second press, until the request answers. */
   const busy = (b, on) => { if (!b) return; b.classList.toggle('is-loading', on); b.disabled = on; b.setAttribute('aria-busy', String(on)); };
 
-  /* ═══ temporary password, shown once ═══ */
-  function showPassword(username, password, what) {
-    const body = document.createElement('div');
-    body.className = 'stack';
-    body.innerHTML = `<p>${esc(what)} for <b>${esc(username)}</b>:</p>
-      <code class="admin-secret" id="pw-value"></code>
-      <p class="notice notice-warn"><b>Shown once.</b> Copy it now and give it to the user in person or over a private channel. They must choose a new password when they sign in. Closing this sheet erases it from the page.</p>
-      <p class="field-hint" id="pw-copied" role="status"></p>`;
-    body.querySelector('#pw-value').textContent = password;
-    UI.sheet({
-      title: 'Temporary password', body,
-      actions: [
-        { label: 'Copy', kind: 'ghost', onClick: async () => {
-          const out = body.querySelector('#pw-copied');
-          try { await navigator.clipboard.writeText(password); out.textContent = 'Copied'; } catch {
-            // No clipboard access (plain http on another host): select it so Cmd/Ctrl+C works.
-            const r = document.createRange(); r.selectNodeContents(body.querySelector('#pw-value'));
-            const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-            out.textContent = 'Selected: press Ctrl+C or Cmd+C';
-          }
-        } },
-        { label: 'Done', kind: 'go', onClick: (s) => s.close() },
-      ],
-      onClose: () => { body.querySelector('#pw-value').textContent = ''; password = ''; },
-    });
+  /* ═══ temporary password, shown once ═══
+     Shown in the page, above the people table, not in a modal sheet: a modal made <main> inert
+     until it was closed, so the new user's row (role, disable) could not be reached while the
+     password was on screen (the e2e admin suite failed on exactly that). Nothing here needs
+     protected focus: the panel takes focus, says the password is shown once, and Done (or the
+     next password) erases it from the page. */
+  let pwErase = null;
+  function closePassword() {
+    const box = $('pw-once');
+    if (pwErase) { pwErase(); pwErase = null; }
+    box.hidden = true;
+    box.innerHTML = '';
   }
+  function showPassword(username, password, what) {
+    closePassword();
+    const box = $('pw-once');
+    box.innerHTML = `<div class="pw-once-h"><h3 class="admin-group-h" id="pw-once-h">${esc(what)} for <b>${esc(username)}</b></h3></div>
+      <div class="pw-once-row"><code class="admin-secret pw-once-value" id="pw-value" data-temp></code>
+        <div class="pw-once-acts"><button type="button" class="btn btn-quiet btn-sm" data-pw="copy">Copy</button><button type="button" class="btn btn-go btn-sm" data-pw="done">Done</button></div></div>
+      <p class="pw-once-note"><b>Shown once.</b> Copy it now and give it to the user in person or over a private channel. They must choose a new password when they sign in. Done erases it from the page.</p>
+      <p class="field-hint" id="pw-copied" role="status"></p>`;
+    box.querySelector('#pw-value').textContent = password;
+    pwErase = () => { const v = box.querySelector('#pw-value'); if (v) v.textContent = ''; password = ''; };
+    box.querySelector('[data-pw="copy"]').addEventListener('click', async () => {
+      const out = box.querySelector('#pw-copied');
+      try { await navigator.clipboard.writeText(password); out.textContent = 'Copied'; } catch {
+        // No clipboard access (plain http on another host): select it so Cmd/Ctrl+C works.
+        const r = document.createRange(); r.selectNodeContents(box.querySelector('#pw-value'));
+        const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        out.textContent = 'Selected: press Ctrl+C or Cmd+C';
+      }
+    });
+    box.querySelector('[data-pw="done"]').addEventListener('click', () => { closePassword(); $('new-name').focus({ preventScroll: true }); });
+    box.hidden = false;
+    box.scrollIntoView({ block: 'nearest' });
+    box.focus({ preventScroll: true });
+  }
+
+  $('pw-once').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('pw-once').hidden) return;
+    e.preventDefault();
+    closePassword();
+    $('new-name').focus({ preventScroll: true });
+  });
 
   /* ═══ create ═══ */
   $('new-form').addEventListener('submit', async (e) => {
@@ -209,13 +229,25 @@
   function auditItem(a) {
     const who = a.username || nameOf(a.user_id) || 'unknown user';
     const by = a.actor_id === null || a.actor_id === undefined || a.actor_id === a.user_id ? 'self' : nameOf(a.actor_id);
-    return { when: fmt.when(a.ts), who, by, what: UI.actionLabel(a.action), outcome: UI.outcomePill(a.outcome), ip: a.ip || 'Unknown', detail: UI.auditDetail(a.detail) };
+    return { when: fmt.when(a.ts), short: shortWhen(a.ts), ts: a.ts || '', who, by, what: UI.actionLabel(a.action), outcome: UI.outcomePill(a.outcome), ip: a.ip || 'Unknown', detail: UI.auditDetail(a.detail) };
+  }
+  /** The log's time column: 14:02 today, Mon 14:02 this week, 4 Dec before that (full time in the title). */
+  function shortWhen(iso) {
+    const t = new Date(iso);
+    if (Number.isNaN(t.getTime())) return '—';
+    const now = new Date(API.now());
+    const hm = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    if (t.toDateString() === now.toDateString()) return hm;
+    if (now - t < 6 * 864e5 && now >= t) return `${t.toLocaleDateString('en-GB', { weekday: 'short' })} ${hm}`;
+    return t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(t.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
   }
   function auditHtml(rows) {
     const items = rows.map(auditItem);
-    return `<ul class="list admin-audit m-only">${items.map((i) => `<li class="admin-audit-item"><div class="admin-audit-head"><b>${esc(i.what)}</b>${i.outcome}</div>
-        <p class="list-row-meta">${esc(i.when)} · ${esc(i.who)}${i.by !== 'self' ? ` by ${esc(i.by)}` : ''} · ${esc(i.ip)}</p>${i.detail ? `<p class="list-row-meta admin-detail">${i.detail}</p>` : ''}</li>`).join('')}</ul>
-      <div class="table-wrap d-only"><table class="table admin-audit-table"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Address</th><th scope="col">Detail</th></tr></thead>
+    // A log (time, then what happened) on a phone and in the desktop column; the full table on a
+    // tablet, where the page is one column wide enough for it.
+    return `<ul class="list admin-log au-list">${items.map((i) => `<li class="admin-audit-item"><time class="admin-log-t" aria-hidden="true" datetime="${esc(i.ts)}" title="${esc(i.when)}">${esc(i.short)}</time><span class="sr-only">${esc(i.when)}</span><div class="admin-log-main"><div class="admin-audit-head"><span><b>${esc(i.what)}</b> · ${esc(i.who)}${i.by !== 'self' ? ` by ${esc(i.by)}` : ''}</span>${i.outcome}</div>
+        <p class="list-row-meta"><span class="admin-ip">${esc(i.ip)}</span>${i.detail ? ` · <span class="admin-detail">${i.detail}</span>` : ''}</p></div></li>`).join('')}</ul>
+      <div class="table-wrap admin-audit-wrap"><table class="table admin-audit-table"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Address</th><th scope="col">Detail</th></tr></thead>
       <tbody>${items.map((i) => `<tr><td>${esc(i.when)}</td><td class="strong">${esc(i.who)}</td><td>${i.by === 'self' ? '<span class="dim">self</span>' : esc(i.by)}</td><td>${esc(i.what)}</td><td>${i.outcome}</td><td class="admin-ip">${esc(i.ip)}</td><td class="admin-detail">${i.detail}</td></tr>`).join('')}</tbody></table></div>`;
   }
   let auditRows = [];

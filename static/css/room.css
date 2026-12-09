@@ -1,27 +1,38 @@
-/* Agent Room frame (docs/design/v7.md 2.4, 2.9). Owner: R1. Prefix rm-. Tokens only.
-   R2 styles .rml-*, R3 styles .rmr-*; AG places .rm in the page. */
+/* Agent Room frame (docs/design/v7.md 2.4, 2.9; v8 look: hairline panels, no cards). Prefix rm-. Tokens only.
+   R2 styles .rml-*, R3 styles .rmr-*; the page places .rm. The stage and the three side panels are
+   flat --panel regions divided by 1px hairlines; the side panels sit in a row under the stage from 721px. */
 
-.rm{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);min-width:0}
-@media (min-width:1321px){.rm{grid-template-columns:minmax(0,1fr) 340px;align-items:start}}
-.rm-side{display:grid;gap:var(--s4);min-width:0;align-content:start}
-@media (min-width:768px) and (max-width:1320px){.rm-side{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
+.rm{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;min-width:0;background:var(--line)}
+.rm>*{min-width:0;background:var(--panel)}
+.rm-side{display:grid;gap:1px;min-width:0;align-content:start;background:var(--line)}
+.rm-side>.card{border:0;border-radius:0;background:var(--panel)}
+.rm-side>[hidden]{display:none}
+@media (min-width:721px){.rm-side{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
 
-.rm-stage{position:relative;display:flex;flex-direction:column;gap:var(--s3);min-width:0;padding:var(--s4);
-  background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow)}
+.rm-stage{position:relative;display:flex;flex-direction:column;gap:0;min-width:0;padding:0;background:var(--panel)}
+.rm-stage>:not(.rm-chart){flex:none}   /* only the chart gives up height (full screen) */
+/* every region is a hairline band; the head is the panel's 44px head */
+.rm-stage>.rm-head{min-height:44px;padding:6px 14px;border-bottom:1px solid var(--line)}
+.rm-stage>.rm-phases{padding:6px 14px 0}
+.rm-stage>.rm-phases:empty{display:none}
+.rm-stage>.rm-chart{margin:0 14px}
+.rm-stage>.rm-caption{border-top:1px solid var(--line)}
+.rm-stage>.rm-lanes{padding:10px 14px 4px;border-top:1px solid var(--line)}
+.rm-stage>.rm-scrub{padding:4px 14px 10px}
 
 /* head: picker, status, stock tabs, candle size, full screen */
 .rm-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);min-width:0}
 .rm-pickwrap{position:relative;min-width:0;max-width:100%}
-.rm-pick{display:inline-flex;align-items:center;gap:var(--s2);min-height:40px;max-width:100%;padding:0 var(--s3);border:1px solid var(--border-control);
-  border-radius:var(--r-btn);background:var(--surface);color:var(--text);font:600 var(--t-sm)/1.2 var(--font);cursor:pointer}
+.rm-pick{display:inline-flex;align-items:center;gap:var(--s2);min-height:32px;max-width:100%;padding:0 10px;border:1px solid var(--line2);
+  border-radius:var(--r-btn);background:var(--panel2);color:var(--text);font:600 var(--t-sm)/1.2 var(--font);cursor:pointer}
 .rm-pick-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rm-pick:hover{border-color:var(--border-strong)}
+.rm-pick:hover{border-color:var(--border-control)}
 .rm-pop{position:absolute;z-index:30;top:calc(100% + 6px);left:0;width:min(360px,calc(100vw - 32px));max-height:min(420px,60vh);overflow:auto;
   padding:var(--s2);background:var(--pop-bg);border:1px solid var(--line);border-radius:var(--r-pop);box-shadow:var(--pop-shadow)}
 .rm-list,.rm-list ul{list-style:none;margin:0;padding:0}
 .rm-grp+.rm-grp{margin-top:var(--s2)}
-.rm-grp-h{display:block;padding:var(--s2) var(--s2) var(--s1);color:var(--sub);font:600 var(--t-xs)/1.3 var(--font);letter-spacing:.06em;text-transform:uppercase}
-.rm-opt{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:40px;padding:var(--s1) var(--s2);border-radius:var(--r-ctl);
+.rm-grp-h{display:block;padding:var(--s2) var(--s2) var(--s1);color:var(--dim);font:500 var(--t-xs)/1.3 var(--font)}
+.rm-opt{display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:36px;padding:var(--s1) var(--s2);border-radius:var(--r-ctl);
   color:var(--text);font-size:var(--t-sm);cursor:pointer}
 .rm-opt:hover,.rm-opt:focus{background:var(--fill);outline:none}
 .rm-opt:focus-visible{outline:var(--focus-ring);outline-offset:-2px}
@@ -32,24 +43,25 @@
 .rm-status{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .rm-syms{display:flex;gap:var(--s1);min-width:0;overflow-x:auto;scrollbar-width:none;flex:0 1 auto}
 .rm-syms::-webkit-scrollbar{display:none}
-.rm-sym{position:relative;flex:none;min-height:36px;min-width:var(--tap);padding:0 var(--s3);border:1px solid transparent;border-radius:var(--r-pill);
+.rm-sym{position:relative;flex:none;min-height:28px;min-width:40px;padding:0 10px;border:1px solid transparent;border-radius:var(--r-btn);
   background:transparent;color:var(--sub);font:600 var(--t-xs)/1 var(--font);cursor:pointer}
-.rm-sym:hover{color:var(--text);background:var(--fill)}
-.rm-sym[aria-pressed=true]{color:var(--text);background:var(--surface);border-color:var(--line)}
+.rm-sym:hover{color:var(--text);background:var(--panel2)}
+.rm-sym[aria-pressed=true]{color:var(--strong);background:var(--panel2);border-color:var(--line2)}
 .rm-dot{position:absolute;top:6px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .rm-tools{display:flex;align-items:center;gap:var(--s2);margin-left:auto}
-.rm-full{min-height:40px;color:var(--text)}
+.rm-full{min-height:32px;color:var(--text)}
 
 /* chart box */
-.rm-chart{position:relative;height:420px;min-width:0}
+.rm-chart{position:relative;height:400px;min-width:0}
 
 /* empty state */
 .rm-empty{margin:0;padding:var(--s6) var(--s4);text-align:center;color:var(--sub);font-size:var(--t-sm)}
 .rm-empty a{color:var(--blue-t)}
 .rm-stage.rm-is-empty>:not(.rm-head):not(.rm-empty):not(#rm-live){display:none}
+.rm-stage.rm-is-empty>.rm-empty{border-top:0}
 
 /* full screen: the native API and the fixed overlay share one layout */
-.rm-stage:fullscreen,.rm-stage.rm-max{border-radius:0;border:0;padding:max(var(--s3),var(--safe-top)) max(var(--s3),var(--safe-right)) max(var(--s3),var(--safe-bottom)) max(var(--s3),var(--safe-left));overflow:auto}
+.rm-stage:fullscreen,.rm-stage.rm-max{border-radius:0;border:0;padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);overflow:auto;background:var(--panel)}
 .rm-stage.rm-max{position:fixed;inset:0;z-index:200;margin:0}
 .rm-stage:fullscreen .rm-chart,.rm-stage.rm-max .rm-chart{flex:1 1 auto;height:auto;min-height:240px}
 html.rm-lock,html.rm-lock body{overflow:hidden}
@@ -67,18 +79,27 @@ html.rm-lock,html.rm-lock body{overflow:hidden}
 }
 
 /* phone */
-@media (max-width:767px){
-  .rm-stage{padding:var(--s3)}
+@media (max-width:720.98px){
+  .rm-stage>.rm-head{padding:8px 12px}
+  .rm-stage>.rm-chart{margin:0 12px}
+  .rm-stage>.rm-lanes,.rm-stage>.rm-phases{padding-left:12px;padding-right:12px}
+  .rm-stage>.rm-scrub{padding:4px 12px 10px}
   .rm-pick,.rm-sym,.rm-full,.rm-tf .seg-btn{min-height:var(--tap)}
+  .rm-sym{min-width:var(--tap)}
   .rm-pickwrap{flex:1 1 100%}
   .rm-status{order:2}
   .rm-syms{order:3;flex-basis:100%}
   .rm-tools{order:4;width:100%;justify-content:space-between;margin-left:0}
   .rm-chart{height:300px}
-  /* a sheet over the floating tab bar (app.css .app-tabs: z-index 30, 52px tabs + 12px frame, 8px off the edge) */
-  .rm-pop{position:fixed;z-index:61;top:auto;left:0;right:0;bottom:0;width:auto;max-height:70vh;border-radius:var(--r-sheet) var(--r-sheet) 0 0;
-    padding-bottom:calc(72px + var(--safe-bottom));backdrop-filter:saturate(160%) blur(14px);-webkit-backdrop-filter:saturate(160%) blur(14px)}
+  /* a sheet that rises from above the phone tab bar (--bar-h) and never reaches under the sticky chrome (--sticky-top) */
+  .rm-pop{position:fixed;z-index:61;top:auto;left:0;right:0;bottom:calc(var(--bar-h) + var(--safe-bottom));width:auto;
+    max-height:min(70vh,calc(100dvh - var(--sticky-top) - var(--bar-h) - var(--safe-bottom) - var(--s4)));border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding-bottom:var(--s2)}
   .rm-scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:60;background:var(--scrim)}
   .rm-opt{min-height:var(--tap)}
 }
+@media (min-width:721px) and (max-width:1280.98px){.rm-chart{height:380px}}
+/* touch at any width: 44px targets in the head */
+@media (pointer:coarse){.rm-pick,.rm-sym,.rm-full,.rm-tf .seg-btn{min-height:var(--tap)}.rm-sym{min-width:var(--tap)}}
+/* phone, full screen: the stage covers the tab bar, so the picker sheet goes to the bottom edge */
+@media (max-width:720.98px){.rm-is-full .rm-pop{bottom:0;max-height:70vh;padding-bottom:max(var(--s2),var(--safe-bottom))}}
 @media (prefers-reduced-motion:reduce){.rm-stage *{transition:none!important;animation:none!important}}

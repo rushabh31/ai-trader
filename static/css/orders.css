@@ -1,81 +1,134 @@
-/* Portfolio (/portfolio): page styles on top of app.css. Spec: docs/design/v6.md 4.4 (Clear
-   Signal v3.1), layout from the v2 Portfolio board.
-   Hero summary (portfolio value + open profit, then today, booked and buying power), Positions with
-   a stop-to-target track and a lots panel, Open orders grouped as exit pairs with "Cancel several",
-   History, and the close-position sheet (confirm, working steps, result). On a phone the three
-   sections sit behind a segmented control and each table row stacks as a card.
+/* Portfolio (/portfolio): page styles on top of app.css. Spec: docs/design/v8.md section 2
+   (Portfolio) and the v-portfolio view of docs/design/v8/desk-mockup.html.
+   One edge-to-edge page: a head bar (picker, New portfolio, period), the figures row, then a
+   hairline grid of flat panels: value chart and "where the money is" side by side from 1281px,
+   then Holdings, Open orders, Closed trades and Order history full width. No page padding, no
+   gaps: panels are divided by 1px lines. Wide tables scroll inside their own panel on tablet;
+   on a phone the Holdings, Open orders and History panels sit behind a segmented control and
+   each table row stacks into a two-line card.
 
-   Local pieces app.css does not have (named in the build report):
-   .pf-trk (stop-to-target track), .pf-steps/.pf-step + .pf-spin (step list with a spinner),
-   .pf-prog (indeterminate bar), .pf-meter (determinate bar), .pf-bigic (result icon),
-   .pf-check (44 px checkbox target), .pf-selbar (selection bar). */
+   Local pieces app.css does not have:
+   .pf-chart (value chart with axis labels), .pf-abar (allocation bar), .pf-trk (stop-to-target
+   track), .pf-steps/.pf-step + .pf-spin (step list with a spinner), .pf-prog (indeterminate bar),
+   .pf-meter (determinate bar), .pf-bigic (result icon), .pf-check (44 px checkbox target),
+   .pf-selbar (selection bar). */
 
-/* --- page head --- */
-.pf-head{margin-bottom:var(--s4);align-items:flex-end}
-.pf-title{min-width:0}
-.pf-lede{margin:var(--s1) 0 0;font-size:var(--t-sm);color:var(--text-3)}
-.pf-tools{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;width:100%}
-.pf-src-label{flex:none;margin:0}
-.pf-src{flex:1 1 180px;width:auto;min-width:0;background:var(--surface)}
+/* --- the page runs edge to edge --- */
+body[data-page=portfolio] .app-main{max-width:none;padding:0 var(--safe-right) 0 var(--safe-left)}
+.pf .card{border:0;border-radius:0;box-shadow:none}
+
+/* --- page head: title, picker, New portfolio, period --- */
+.pf-head.page-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin:0;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.pf-title{display:flex;align-items:baseline;gap:14px;min-width:0}
+.pf-title .page-h1{font-size:18px;font-weight:600;letter-spacing:-.01em;color:var(--strong);white-space:nowrap}
+.pf-lede{margin:0;font-size:var(--t-xs);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-tools{display:flex;align-items:center;gap:8px;min-width:0}
+.pf-src-label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.pf-src{width:auto;min-width:0;max-width:260px;background:var(--panel);font-size:var(--t-sm)}
 .pf-tools .btn{flex:none}
-.pf-note{margin-bottom:var(--s4)}
+.pf-range{flex:none;margin-left:auto}
+.pf-note{margin:0;border-radius:0;border-width:0 0 1px}
 
-/* --- summary: four KPI tiles (v7 1.4; four across, two at 1100px and under, one under 420px) --- */
-.pf-sum.card{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:var(--s4);padding:0;background:none;border:0;border-radius:0;box-shadow:none;overflow:visible}
+/* --- figures row --- */
+.pf-sum.card{position:relative;display:flex;align-items:flex-start;gap:16px 40px;margin:0;padding:12px 16px 13px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
 .pf-stats{display:contents}
-.pf-hero,.pf-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:15px 16px 14px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-card);box-shadow:var(--shadow);overflow:hidden}
-.pf-hero-l{display:flex;align-items:center;gap:var(--s2);min-width:0;max-width:100%}
-.pf-hero-label,.pf-stat-l{font-size:var(--t-xs);font-weight:500;color:var(--text-2);white-space:nowrap}
-.pf-hero-l .pill{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.pf-hero-v,.pf-stat-v,.pf-stat .delta{margin:2px 0;max-width:100%;font:500 clamp(20px,1.8vw,26px)/1.4 var(--num);letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--strong);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pf-hero,.pf-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:none;min-width:0}
+.pf-hero-l{display:flex;align-items:center;gap:6px;min-height:18px}
+.pf-hero-label,.pf-stat-l{font-size:var(--t-xs);font-weight:400;color:var(--dim);white-space:nowrap}
+.pf-hero-l .pill{min-height:18px;padding:0 6px}
+.pf-hero-v,.pf-stat-v,.pf-stat .delta{font:500 17px/1.35 var(--num);letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap}
+.pf-stat-l{min-height:18px;display:flex;align-items:center}
 .pf-stat .delta.up{color:var(--up)}.pf-stat .delta.down{color:var(--down)}
-.pf-stat .delta{flex-wrap:wrap;white-space:normal;overflow:visible}
-.pf-stat .delta .arrow{width:10px;height:10px}
-.pf-hero-sub{display:flex;align-items:center;flex-wrap:wrap;gap:2px var(--s2);font-size:var(--t-xs)}
-.pf-hero-sub .delta{font-size:var(--t-sm)}
-.pf-hero-sub .delta .arrow{width:8px;height:8px}
-.pf-hero-word{color:var(--text-3);font-size:var(--t-xs)}
-@media (max-width:1100px){.pf-sum.card{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:420px){.pf-sum.card{grid-template-columns:minmax(0,1fr)}}
+.pf-stat .delta .arrow{width:9px;height:9px}
+.pf-hero-word{color:var(--dim);font-size:var(--t-xs)}
+.pf-stat>.pf-quiet{font:500 17px/1.35 var(--num)}
 
 /* --- skeletons in the shape of what loads --- */
-.pf-sk-label{width:120px;height:14px}
-.pf-sk-hero{width:min(320px,80%);height:48px;margin-top:var(--s2)}
-.pf-sk-delta{width:180px;height:18px;margin-top:var(--s3)}
-.pf-sk-stat{width:100%;height:40px}
-.pf-sk-rows{display:flex;flex-direction:column}
-.pf-sk-row{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) 0;border-top:1px solid var(--border)}
+.pf-sk-label{width:72px;height:12px}
+.pf-sk-hero{width:120px;height:22px;margin-top:4px}
+.pf-sk-stat{width:96px;height:22px;margin-top:4px}
+.pf-sk-chart{width:auto;height:220px;margin:14px}
+.pf-sk-rows{display:flex;flex-direction:column;padding:0 14px}
+.pf-sk-row{display:flex;align-items:center;gap:var(--s3);min-height:32px;padding:8px 0;border-top:1px solid var(--line)}
 .pf-sk-row:first-child{border-top:0}
-.pf-sk-sym{flex:none;width:36px;height:36px;border-radius:10px}
-.pf-sk-line{flex:1;height:14px}
-.pf-sk-short{flex:none;width:72px;height:14px}
+.pf-sk-sym{flex:none;width:28px;height:28px;border-radius:6px}
+.pf-sk-line{flex:1;height:12px}
+.pf-sk-short{flex:none;width:72px;height:12px}
 
-/* --- phone section switch --- */
-.pf-tabs{display:flex;gap:6px;margin-bottom:var(--s4);padding:0;border:0;background:none}
-.pf .pf-tabs .seg-btn{flex:1;gap:var(--s1);min-height:var(--tap);padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--r-pill);background:transparent;box-shadow:none;font-size:var(--t-sm);white-space:nowrap}
-.pf .pf-tabs .seg-btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
-.pf-tab-n{font-weight:500;color:var(--text-3)}
-.pf-tab-n:empty{display:none}
-
-/* --- sections --- */
-.pf-sec{margin-bottom:var(--s4);scroll-margin-top:calc(var(--sticky-top, 0px) + var(--s4))}
-.pf-sec{padding:16px 18px}
-.pf-sec-h{display:flex;align-items:center;gap:var(--s2) var(--s3);flex-wrap:wrap;min-height:36px;margin:-16px -18px 0;padding:8px 18px;border-bottom:1px solid var(--border)}
-.pf-sec .table-wrap{margin-inline:-18px}
-.pf-sec-sub{flex:1 1 220px;min-width:0;font-size:var(--t-xs);line-height:1.45;color:var(--text-3)}
-.pf-several{flex:none;margin-left:auto}
+/* --- hairline grid of panels --- */
+.pf-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.pf-grid>*{min-width:0;background:var(--panel)}
+.pf-sec{margin:0;padding:0;scroll-margin-top:calc(var(--sticky-top, 0px) + 8px)}
+.pf-sec-h{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-height:44px;padding:6px 14px;border-bottom:1px solid var(--line)}
+.pf-sec-h .card-title{font-size:13px;font-weight:600}
+.pf-sec-h .pill{min-height:18px;padding:0 6px}
+.pf-sec-sub{flex:1 1 200px;min-width:0;font-size:var(--t-xs);line-height:1.45;color:var(--dim);text-align:right}
+.pf-several{flex:none}
 .pf-several[aria-pressed=true]{background:var(--pri);border-color:transparent;color:var(--pri-ink)}
-.pf-flash{display:flex;gap:var(--s3);align-items:flex-start;margin:var(--s2) 0}
+.pf-sec .empty-state{padding:16px 14px}
+.pf-flash{display:flex;gap:var(--s3);align-items:flex-start;margin:10px 14px}
 .pf-flash .icon{color:var(--up);margin-top:1px}
 .pf-flash-body{display:block;color:var(--text-2)}
-.pf-empty{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1)}
-.pf-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;margin-top:var(--s3);font-size:var(--t-xs);color:var(--text-3)}
+.pf-empty{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s1);padding:0 14px 14px}
+.pf-empty .empty-state{padding-inline:0}
+.pf-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;min-height:44px;padding:6px 14px;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--dim)}
+.pf .table-wrap{position:relative;margin:0} /* keeps .sr-only cells inside the scroller */
+
+/* phone section switch (hidden from 721px, where every panel shows) */
+.pf-grid>.pf-tabs{display:flex;gap:2px;max-width:none;padding:8px 12px;border-radius:0;box-shadow:none}
+.pf .pf-tabs .seg-btn{flex:1;gap:6px;font-size:var(--t-xs)}
+.pf-tab-n{font-weight:500;color:var(--dim)}
+.pf-tab-n:empty{display:none}
+
+/* --- value chart --- */
+.pf-value-body{min-height:220px}
+.pf-value-empty{display:flex;align-items:center;min-height:220px;padding:0 14px}
+.pf-value-empty .empty-state{padding:0;max-width:52ch}
+.pf-chart{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) 26px;height:270px;margin:0;padding-top:14px}
+.pf-ch-plot{position:relative;min-width:0;border-right:1px solid var(--line)}
+.pf-ch-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.pf-ch-grid{fill:none;stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.pf-ch-base{fill:none;stroke:var(--line2);stroke-width:1;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
+.pf-ch-line{fill:none;stroke:var(--text-3);stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.pf-ch-area{fill:var(--panel3);opacity:.55;stroke:none}
+.pf-chart.up .pf-ch-line{stroke:var(--up)}.pf-chart.up .pf-ch-area{fill:var(--up-soft)}
+.pf-chart.down .pf-ch-line{stroke:var(--down)}.pf-chart.down .pf-ch-area{fill:var(--down-soft)}
+.pf-ch-dot{position:absolute;left:var(--x);top:var(--y);width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:var(--r-round);background:var(--text-3);box-shadow:0 0 0 2px var(--panel)}
+.pf-chart.up .pf-ch-dot{background:var(--up)}.pf-chart.down .pf-ch-dot{background:var(--down)}
+.pf-ch-yaxis{position:relative;width:calc(var(--chars,8) * 1ch + 16px);font:400 var(--t-xs)/1 var(--num)} /* as wide as its widest label */
+.pf-ch-y,.pf-ch-last{position:absolute;left:8px;top:var(--y);transform:translateY(-50%);font:400 var(--t-xs)/1 var(--num);font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap}
+.pf-ch-last{left:0;padding:3px 6px;border-radius:0 3px 3px 0;background:var(--panel3);color:var(--strong);font-weight:500}
+.pf-chart.up .pf-ch-last{background:var(--up);color:var(--up-ink)}
+.pf-chart.down .pf-ch-last{background:var(--down);color:var(--down-ink)}
+.pf-ch-xaxis{position:relative;grid-column:1;border-top:1px solid var(--line)}
+.pf-ch-x{position:absolute;top:6px;left:var(--x);transform:translateX(-50%);font:400 var(--t-xs)/1 var(--num);color:var(--dim);white-space:nowrap}
+.pf-ch-x.is-start{transform:none;padding-left:6px}
+.pf-ch-x.is-end{transform:translateX(-100%);padding-right:6px}
+
+/* --- where the money is --- */
+.pf-abar{display:flex;gap:2px;height:14px;margin:16px 14px 8px;border-radius:4px;overflow:hidden}
+.pf-abar i{display:block;flex:var(--w,1) 1 0;min-width:2px}
+.pf-tone-news{background:var(--agent-news)}
+.pf-tone-auto{background:var(--agent-auto)}
+.pf-tone-you{background:var(--agent-you)}
+.pf-tone-review{background:var(--agent-reviewer)}
+.pf-tone-sim{background:var(--agent-technical)}
+.pf-tone-other,.pf-tone-none{background:var(--agent-gateway)}
+.pf-tone-cash{background:var(--panel3);box-shadow:inset 0 0 0 1px var(--line)}
+.pf-sw{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:2px;vertical-align:1px}
+.pf-a-table tbody th{height:36px;padding:4px 14px;border-bottom:1px solid var(--border);font-weight:400;text-align:left;white-space:nowrap}
+.pf-a-table tbody td{height:36px}
+.pf-a-table tbody tr:last-child th{border-bottom:0}
+.pf-a-table .pf-a-who{color:var(--sub)}
+.pf-a-table .pf-sym{font-size:var(--t-sm)}
 
 /* --- table cells --- */
 .pf-table td{white-space:nowrap}
 .pf-table td.pf-c-when{font-variant-numeric:tabular-nums;color:var(--text-2)}
-.pf-symcell{display:inline-flex;align-items:center;gap:var(--s3)}
-.pf-sym{font:700 var(--t-md)/1.3 var(--font);color:var(--text)}
+.pf-symcell{display:inline-flex;align-items:center;gap:var(--s2)}
+.pf-symcell>.sym,.pf-grp-h>.sym{display:none} /* the letter tile is decoration (aria-hidden); dense rows name the symbol once */
+.pf-sym{font:600 var(--t-sm)/1.3 var(--font);color:var(--strong)}
+.pf-table td.pf-c-by{font-size:var(--t-sm)}
 .pf-last{display:inline-block;padding:1px 4px;margin:-1px -4px;border-radius:6px}
 .pf-qty{display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px;line-height:1.3}
 .pf-qty b{font-weight:600;color:var(--text)}
@@ -121,13 +174,14 @@
 .pf-lots-scroll{overflow-x:auto}
 .pf-lots-table{font-size:var(--t-sm)}
 .pf-lots-table th,.pf-lots-table td{padding:8px var(--s3)}
-.pf-lots-table tbody th{font-weight:500;color:var(--text-3);text-align:left}
+.pf-lots-table tbody th{font-weight:500;color:var(--text-3);text-align:left;background:transparent}
+.pf-lots-table thead th{background:transparent}
 .pf-lots-table tbody tr:hover td,.pf-lots-table tbody tr:hover th{background:transparent}
 .pf-lots-note{margin:var(--s1) var(--s3) 0;font-size:var(--t-xs);color:var(--text-3)}
 @keyframes pf-reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 
 /* --- open orders: grouped under their position --- */
-.pf-table tbody tr.pf-grp td{padding-top:var(--s4);padding-bottom:var(--s2);border-bottom:0;white-space:normal}
+.pf-table tbody tr.pf-grp td{padding-top:12px;padding-bottom:2px;border-bottom:0;white-space:normal}
 .pf-table tbody tr.pf-grp:hover td{background:transparent}
 .pf-table tbody tr.pf-grp:first-child td{padding-top:var(--s2)}
 .pf-grp-h{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s3)}
@@ -183,21 +237,37 @@
 .pf-meter{position:relative;height:4px;margin-top:var(--s4);border-radius:2px;background:var(--fill-2);overflow:hidden}
 .pf-meter>span{position:absolute;left:0;top:0;bottom:0;width:var(--w,0);border-radius:2px;background:var(--pri);transition:width var(--d-reveal) var(--e-out)}
 
-/* --- phone: every row is a card, every cell a labelled line --- */
-@media (max-width:767.98px){
-  .pf[data-tab=positions] .pf-sec:not([data-sec=positions]),
-  .pf[data-tab=open] .pf-sec:not([data-sec=open]),
-  .pf[data-tab=history] .pf-sec:not([data-sec=history]){display:none}
+/* --- phone: every row is a two-line card, every cell a labelled line --- */
+@media (max-width:720.98px){
+  .pf-head.page-head{padding:10px 12px;gap:8px 10px}
+  .pf-title{flex:none}
+  .pf-lede{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}
+  .pf-tools{flex:1 1 200px}
+  .pf-src{flex:1 1 auto;max-width:none}
+  .pf-range{display:flex;width:100%;margin-left:0}
+  .pf-range .seg-btn{flex:1}
+  .pf-sum.card{gap:12px 28px;padding:12px}
+  .pf[data-tab=positions] .pf-sec.pf-wide:not([data-sec=positions]):not([data-sec=closed]),
+  .pf[data-tab=open] .pf-sec.pf-wide:not([data-sec=open]):not([data-sec=closed]),
+  .pf[data-tab=history] .pf-sec.pf-wide:not([data-sec=history]):not([data-sec=closed]){display:none}
+  .pf-sec-sub{text-align:left;flex-basis:100%}
+  .pf-chart{height:230px}
+  .pf-value-empty{min-height:0;padding:4px 12px}
+  .pf-value-body{min-height:0}
   .pf-sec .pf-wrap{margin:0;overflow:visible}
   .pf-table,.pf-table>tbody{display:block}
   .pf-table>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
-  .pf-table>tbody>tr{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding:var(--s3) 0;border-top:1px solid var(--border)}
+  .pf-table>tbody>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px;padding:10px 12px;border-top:1px solid var(--line)}
   .pf-table>tbody>tr:first-child{border-top:0}
   .pf-table>tbody>tr:hover>td{background:transparent}
-  .pf-table>tbody>tr>td,.pf-table>tbody>tr>td:first-child,.pf-table>tbody>tr>td:last-child{display:flex;align-items:center;justify-content:space-between;gap:var(--s4);min-height:28px;padding:2px 0;border:0;text-align:end;white-space:normal}
-  .pf-table>tbody>tr>td::before{content:attr(data-label);flex:none;font:500 var(--t-xs)/1.3 var(--font);color:var(--text-3);text-align:start}
+  .pf-table>tbody>tr>td,.pf-table>tbody>tr>td:first-child,.pf-table>tbody>tr>td:last-child{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-width:0;height:auto;min-height:26px;padding:1px 0;border:0;text-align:end;white-space:normal}
+  .pf-table>tbody>tr>td::before{content:attr(data-label);flex:none;font:400 var(--t-xs)/1.3 var(--font);color:var(--dim);text-align:start}
   .pf-table>tbody>tr>td[data-label=""]::before{content:none}
-  .pf-table td.pf-c-sym{min-height:40px}
+  .pf-table td.pf-c-sym,.pf-table td.pf-c-acts,.pf-table td.pf-c-lv,.pf-table td.pf-c-grp,.pf-table td.pf-c-words,.pf-table td.pf-c-sel{grid-column:1/-1}
+  .pf-table td.pf-c-by,.pf-table td.pf-c-pl{grid-column:1/-1}
+  .pf-table td.pf-c-sym{order:-1}
+  .pf-table td.pf-c-lv{align-items:flex-start}
+  .pf-ch-x:nth-child(even){display:none}
   .pf-table td.pf-c-sym::before,.pf-table td.pf-c-acts::before{content:none}
   .pf-table td.pf-c-acts{padding-top:var(--s2)}
   .pf-table td.pf-c-acts:empty{display:none}
@@ -206,8 +276,10 @@
   .pf-trk{width:72px}
   .pf-lv{justify-content:flex-end}
   .pf-qty{flex-direction:row;align-items:baseline;gap:var(--s2)}
+  .pf-qty small{white-space:normal;text-align:end}
+  .pf-a-table .pf-a-who{white-space:normal}
   /* lots panel and group headers span the card */
-  .pf-table>tbody>tr.pf-lots-tr{padding-top:0;border-top:0}
+  .pf-table>tbody>tr.pf-lots-tr{grid-template-columns:minmax(0,1fr);padding-top:0;border-top:0}
   .pf-table>tbody>tr.pf-lots-tr[hidden]{display:none}
   .pf-table>tbody>tr.pf-lots-tr>td{display:block}
   .pf-lots{margin-inline-start:0;padding-inline:var(--s1)}
@@ -217,33 +289,45 @@
   .pf-lots-table thead th:first-child{white-space:normal;min-width:44px}
   .pf-lots-note{margin-inline:var(--s2);text-align:start}
   .pf-table tbody tr.is-selected td{background:transparent}
-  .pf-table>tbody>tr.is-selected{background:var(--accent-soft);border-radius:0 var(--r-ctl) var(--r-ctl) 0}
-  .pf-table>tbody>tr.pf-grp{padding:var(--s4) 0 var(--s1);border-top:1px solid var(--border-strong)}
-  .pf-table>tbody>tr.pf-grp:first-child{padding-top:var(--s1);border-top:0}
+  .pf-table>tbody>tr.is-selected{background:var(--accent-soft)}
+  .pf-table>tbody>tr.pf-grp{grid-template-columns:minmax(0,1fr);padding:12px 12px 4px;border-top:1px solid var(--line2)}
+  .pf-table>tbody>tr.pf-grp:first-child{padding-top:8px;border-top:0}
   .pf-table>tbody>tr.pf-grp>td{justify-content:flex-start;padding:0}
-  .pf-table>tbody>tr.pf-pair,.pf-table>tbody>tr.pf-single{margin-inline-start:var(--s2);padding-inline-start:var(--s3);border-top:0;border-left:2px solid var(--border)}
-  .pf-table>tbody>tr.is-selected{border-left-color:var(--pri)}
+  /* Orders under their stock's head: indented, no side stripe; a picked one carries the accent tint. */
+  .pf-table>tbody>tr.pf-pair,.pf-table>tbody>tr.pf-single{padding-inline-start:24px;border-top:0}
+  .pf-table>tbody>tr:is(.pf-pair,.pf-single)+tr:is(.pf-pair,.pf-single){border-top:1px solid var(--line)}
   .pf-table td.pf-c-sel{justify-content:flex-start;width:auto;min-height:var(--tap)}
   .pf-check{margin:0 0 0 calc(var(--s2) * -1)}
   .pf-table td.pf-c-words{text-align:end}
   .pf-words{justify-content:flex-end}
   .pf-several{min-height:var(--tap)}
+  .pf-selbar{margin:10px 12px}
 }
 
-@media (min-width:768px){
-  .pf-head{margin-bottom:var(--s5)}
-  .pf-tools{width:auto;flex-wrap:nowrap}
-  .pf-src{flex:0 1 240px;max-width:260px}
-  .pf-tabs{display:none}
-  .pf-sum,.pf-sec{margin-bottom:var(--s6)}
-  .pf-table-pos{min-width:1060px}
+/* --- tablet and desktop: every panel shows, wide tables scroll inside their panel --- */
+@media (min-width:721px){
+  .pf-grid>.pf-tabs{display:none}
+  .pf-range .seg-btn{min-height:28px;padding:0 10px}
+  .pf-table-pos{min-width:1040px}
   .pf-table-pos .pf-trk{width:80px}
-  .pf-table-pos th:not(:first-child):not(:last-child),.pf-table-pos td:not(:first-child):not(:last-child){padding-inline:8px}
+  .pf-table-pos th:not(:first-child):not(:last-child),.pf-table-pos td:not(:first-child):not(:last-child){padding-inline:10px}
   .pf-table-ord{min-width:760px}
   .pf-table-his{min-width:720px}
-  .pf-table-ord tbody tr.pf-pair td:first-child,.pf-table-ord tbody tr.pf-single td:first-child{padding-left:calc(var(--s4) + 48px)}
-  .pf-table-ord tbody tr.pf-pair td.pf-c-sel:first-child,.pf-table-ord tbody tr.pf-single td.pf-c-sel:first-child{padding-left:var(--s4)}
+  .pf-table-cls{min-width:640px}
+  .pf-table-ord tbody tr.pf-pair td:first-child,.pf-table-ord tbody tr.pf-single td:first-child{padding-left:calc(14px + 24px)}
+  .pf-table-ord tbody tr.pf-pair td.pf-c-sel:first-child,.pf-table-ord tbody tr.pf-single td.pf-c-sel:first-child{padding-left:14px}
   .pf-empty{flex-direction:row;align-items:center;justify-content:space-between;gap:var(--s4)}
+  .pf-selbar{margin:10px 14px}
+}
+@media (min-width:721px) and (pointer:coarse){.pf-range .seg-btn{min-height:var(--tap)}}
+@media (min-width:721px) and (max-width:1280.98px){
+  .pf-sum.card{gap:12px 32px}
+  .pf-lede{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)}
+}
+/* --- desktop: chart and allocation side by side --- */
+@media (min-width:1281px){
+  .pf-grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+  .pf-grid>.pf-wide,.pf-grid>.pf-tabs{grid-column:1/-1}
 }
 
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.pf-selbar{background:var(--raised)}}
@@ -254,4 +338,18 @@
   .pf-lots-btn .icon,.pf-meter>span{transition:none}
   .pf-spin{animation-duration:2.4s}
   .pf-prog::after{animation:none;width:100%;opacity:.35}
+}
+
+/* Touch: a panel head is one 44px row (or a stack of them when it wraps), like every page's heads:
+   no vertical padding around the 44px controls; the title row is 44px and text that wraps under it
+   keeps 7px clear of the hairline. */
+@media (max-width:720.98px),(pointer:coarse){
+  .pf-sec-h{padding-top:0;padding-bottom:0;row-gap:0}
+  .pf-sec-h>*{min-height:32px;display:flex;align-items:center}
+  .pf-sec-h>:first-child{min-height:44px}
+}
+@media (max-width:720.98px){
+  /* The head's sentence sits on its own line under the 44px title row, 8px clear of the hairline. */
+  .pf-sec-h>.pf-sec-sub{min-height:0;margin-top:-8px;padding-bottom:8px}
+  .pf-sec-h>.pf-sec-sub:empty{display:none}
 }

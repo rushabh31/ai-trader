@@ -5,53 +5,56 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Admin · Ennead AI</title>
   <meta name="description" content="Ennead AI admin: users, roles and the audit log.">
-  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/admin.css?v=__ADT_VERSION__">
 </head>
 <body class="app" data-page="admin">
-  <main id="main" class="app-main">
+  <main id="main" class="app-main admin-page">
     <div class="page-head admin-head">
       <div><h1 class="page-h1">Admin</h1>
         <p class="admin-lede">Create accounts, set roles, reset passwords and see who did what. Admins cannot see anyone else's journal, P&amp;L, portfolios or keys.</p></div>
     </div>
 
     <div class="grid admin-grid">
-      <section class="admin-group admin-new col-4" aria-labelledby="new-h">
-        <h2 class="admin-group-h" id="new-h">Add a user</h2>
-        <p class="admin-group-sub">They get a temporary password, shown once.</p>
-        <div class="card admin-card">
-          <form class="stack" id="new-form" novalidate>
-            <div class="field"><label class="field-label" for="new-name">Username</label>
-              <input class="field-input" id="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="new-hint new-msg">
-              <span class="field-hint" id="new-hint">3 to 32 characters: lowercase letters, digits, dot, dash, underscore</span></div>
-            <div class="field"><label class="field-label" for="new-role">Role</label>
-              <select class="field-input" id="new-role">
-                <option value="trader" selected>Trader: trades their own account</option>
-                <option value="viewer">Viewer: read-only</option>
-                <option value="admin">Admin: trader who also manages users</option>
-              </select></div>
-            <p class="field-hint">They must choose a new password the first time they sign in.</p>
-            <p class="field-error" id="new-msg" role="alert"></p>
-            <button class="btn btn-go btn-block" id="new-go" type="submit">Create user</button>
-          </form>
-        </div>
-      </section>
-
       <section class="admin-group admin-users col-8" aria-labelledby="users-h">
-        <div class="admin-group-row">
-          <div><h2 class="admin-group-h" id="users-h">Users <span class="pill admin-count" id="users-sub"></span></h2>
+        <div class="admin-group-row admin-ph">
+          <div><h2 class="admin-group-h" id="users-h">People <span class="pill admin-count" id="users-sub"></span></h2>
             <p class="admin-group-sub">Roles, sign-in status and sessions.</p></div>
           <button class="btn btn-quiet btn-sm" id="users-refresh" type="button">Refresh</button>
         </div>
+
+        <section class="admin-group admin-new col-4" aria-labelledby="new-h">
+          <div class="admin-new-h"><h3 class="admin-group-h" id="new-h">Add a user</h3>
+            <p class="admin-group-sub">They get a temporary password, shown once.</p></div>
+          <div class="card admin-card">
+            <form class="stack admin-new-form" id="new-form" novalidate>
+              <div class="field admin-new-name"><label class="field-label" for="new-name">Username</label>
+                <input class="field-input" id="new-name" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required aria-describedby="new-hint new-msg">
+                <span class="field-hint" id="new-hint">3 to 32 characters: lowercase letters, digits, dot, dash, underscore</span></div>
+              <div class="field admin-new-role"><label class="field-label" for="new-role">Role</label>
+                <select class="field-input" id="new-role">
+                  <option value="trader" selected>Trader: trades their own account</option>
+                  <option value="viewer">Viewer: read-only</option>
+                  <option value="admin">Admin: trader who also manages users</option>
+                </select>
+                <span class="field-hint admin-new-hint">They must choose a new password the first time they sign in.</span></div>
+              <button class="btn btn-go btn-block admin-new-go" id="new-go" type="submit">Create user</button>
+              <p class="field-error admin-new-msg" id="new-msg" role="alert"></p>
+            </form>
+          </div>
+        </section>
+
+        <div class="pw-once" id="pw-once" role="region" aria-labelledby="pw-once-h" tabindex="-1" hidden></div>
+
         <div class="card admin-card admin-card-flush">
           <div id="users-list" aria-live="polite"><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span><span class="skeleton admin-sk"></span></div>
         </div>
@@ -59,9 +62,9 @@
       </section>
 
       <section class="admin-group admin-audit col-12" aria-labelledby="au-h">
-        <div class="admin-group-row">
+        <div class="admin-group-row admin-ph">
           <div><h2 class="admin-group-h" id="au-h">Audit log</h2>
-            <p class="admin-group-sub">Newest first, in your time zone.</p></div>
+            <p class="admin-group-sub">Sign-ins and account changes, newest first, in your time zone.</p></div>
         </div>
         <div class="card admin-card">
           <form class="admin-filters" id="au-form">

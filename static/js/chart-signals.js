@@ -442,8 +442,8 @@ const ChartSignals = (() => {
     }
     function renderLanes(sigBars, runs, ord, { plotW, laneH, spacing }) {
       const frag = document.createDocumentFragment();
-      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: 0, width: plotW, height: laneH - 4, rx: (laneH - 4) / 2 }));
-      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: laneH, width: plotW, height: laneH - 4, rx: (laneH - 4) / 2 }));
+      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: 0, width: plotW, height: laneH - 4, rx: 4 }));
+      frag.append(el('rect', { class: 'cs-lane-bg', x: 0, y: laneH, width: plotW, height: laneH - 4, rx: 4 }));
       const cols = [...sigBars.values()];
       const both = cols.some((c) => c.side === 'buy') && cols.some((c) => c.side === 'sell');
       const max = cols.reduce((m, c) => Math.max(m, c.members.length), 1);

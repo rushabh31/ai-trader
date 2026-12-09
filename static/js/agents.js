@@ -235,6 +235,8 @@
   let tableHtml = '';
   function renderTable() {
     $('ag-th-booked').textContent = bookedLabel();
+    renderSel();
+    agentsSoon();
     const rows = agentsShown().filter((k) => k !== 'all').map(rowOf).join('');
     const total = `<tr class="ag-row ag-total"><th scope="row" class="ag-who"><span class="ag-who-in"><span class="ag ag-neutral" aria-hidden="true">${UI.icon('layers', 'icon-sm')}</span>`
       + `<span class="ag-who-t"><span class="ag-name">${esc(NAMES.all)}</span></span></span></th>${cellsOf('all')}<td class="ag-ctl"></td></tr>`;
@@ -248,7 +250,8 @@
     $('ag-total').innerHTML = total;
     if (keep) { const el = $('ag-table').querySelector(`[data-act="${keep}"]`) || $('ag-table').querySelector('[data-act]'); if (el) el.focus({ preventScroll: true }); }
   }
-  $('ag-table').addEventListener('click', (e) => {
+  // The table rows and the selected agent's summary share their controls (the same functions).
+  const onAct = (e) => {
     const b = e.target.closest('[data-act]');
     if (!b || b.disabled) return;
     const act = b.dataset.act;
@@ -258,7 +261,9 @@
     else if (act === 'nb-settings') focusCard($('nb-card'), $('nb-run'));
     else if (act === 'nb-run') newsRun('nb-run');
     else if (act === 'nb-pause') newsPause('nb-pause');
-  });
+  };
+  $('ag-table').addEventListener('click', onAct);
+  $('ag-sel-ctl').addEventListener('click', onAct);
   // Bring a card into view, focus a control in it, and mark it for a moment.
   const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   function focusCard(card, target) {
@@ -270,6 +275,299 @@
     card.classList.add('is-called');
     setTimeout(() => card.classList.remove('is-called'), 1600);
   }
+  /* ── v8: the agent list, the selected agent, its funnel and decision journal ──
+     Everything here is read from what the page already has: the events (/api/desk/events and the
+     socket), /pnl, /autopilot, /newsbot and /positions. Counts come from RoomSteps step events;
+     a stage with no data shows 0. Nothing here starts, stops or orders anything except through
+     the controls above (controlsOf), which call the same functions as the table rows. */
+  const SEL_KEY = 'adt_agents_sel';
+  const EVS = new Map();         // id -> event, every event the page has seen
+  const DESC = {
+    autopilot: 'Checks the stocks you pick on a timer: reads the bars and technicals, news and dividends, scores each strategy, then decides. It orders only when the call clears your rules, and only in the mode you chose.',
+    newsbot: 'Reads headlines about your stocks, has a model judge each one, and can open a bracket order when the reading clears your rules.',
+    desk: 'Orders you send yourself from the Trade ticket, and positions you sell by hand.',
+  };
+  const selKey = () => { const k = S.sel || store.get(SEL_KEY, 'autopilot'); return agentsShown().includes(k) && k !== 'all' ? k : 'autopilot'; };
+  const actor = (ev) => { try { const a = AgentsFeed.actorOf(ev); return a === 'bot' ? 'newsbot' : a; } catch { return null; } };
+  const evMs = (ev) => toMs(ev && ev.timestamp);
+  const sigOf = (ev) => String((ev && (ev.signal_id || (ev.data && ev.data.signal_id))) || '') || null;
+  function inPeriod(ms) {
+    if (ms === null) return false;
+    if (S.days === 1) return F_DAY.format(new Date(ms)) === F_DAY.format(new Date(API.now()));
+    const since = toMs(S.pnl && S.pnl.since);
+    return ms >= (since !== null ? since : API.now() - S.days * 86400e3);
+  }
+  function keepEvent(ev) {
+    if (!ev || ev.id === undefined || ev.id === null) return;
+    EVS.set(String(ev.id), ev);
+    if (EVS.size <= 1500) return;
+    // Over the cap: drop the oldest event by its time (the first answer arrives newest first).
+    let oldK = null; let oldT = Infinity;
+    for (const [k, e] of EVS) { const t = evMs(e) ?? -Infinity; if (t < oldT) { oldT = t; oldK = k; } }
+    if (oldK !== null) EVS.delete(oldK);
+  }
+  const periodEvents = (key) => [...EVS.values()].filter((ev) => actor(ev) === key && inPeriod(evMs(ev)));
+
+  function stateOf(key) {
+    if (key === 'desk') return { dot: '', text: 'Orders from the ticket' };
+    if (key === 'newsbot') {
+      const b = S.newsbot;
+      if (!b) return { dot: '', text: '…' };
+      const p = b.process || {};
+      const mode = { paper: 'Paper', live: 'Live' }[b.execution] || 'Signals only';
+      if (p.running) return { dot: b.paused ? 'dot-warn' : 'dot-on', text: `${b.paused ? 'Trading paused' : 'On'} · ${mode}` };
+      return { dot: p.error ? 'dot-bad' : '', text: p.restart_at ? 'Restarting' : p.error ? 'Stopped' : 'Off' };
+    }
+    const a = S.autopilot;
+    if (!a) return { dot: '', text: '…' };
+    if (!a.running) return { dot: '', text: 'Off' };
+    const c = a.config || {};
+    const [mode] = MODE_PILL[c.mode] || [String(c.mode || '')];
+    const n = num(c.interval_seconds);
+    const every = n ? (n % 3600 === 0 ? `every ${n / 3600} h` : `every ${Math.round(n / 60)} min`) : '';
+    return { dot: 'dot-on', text: ['On', mode, every].filter(Boolean).join(' · ') };
+  }
+  function renderList() {
+    const keys = agentsShown().filter((k) => k !== 'all');
+    const sel = selKey();
+    const html = keys.map((k) => {
+      const b = bookedOf(k);
+      const st = stateOf(k);
+      const res = b ? money(b.booked) : `<span class="ag-t3">${DASH}</span>`;
+      return `<button type="button" class="ag-ai" data-agent-sel="${k}" aria-pressed="${k === sel}">`
+        + `<span class="ag-ai-n"><i class="ag-sw ag-sw-${k}" aria-hidden="true"></i><b>${esc(NAMES[k])}</b></span>`
+        + `<span class="ag-ai-r">${res}<span class="sr-only"> booked ${esc(periodLabel())}</span></span>`
+        + `<span class="ag-ai-s">${st.dot ? `<span class="dot ${st.dot}" aria-hidden="true"></span>` : ''}${esc(st.text)}</span></button>`;
+    }).join('');
+    const el = $('ag-alist');
+    if (el.dataset.html === html) return;
+    const had = document.activeElement && document.activeElement.closest && document.activeElement.closest('#ag-alist [data-agent-sel]');
+    el.dataset.html = html;
+    el.innerHTML = html;
+    if (had) { const b = el.querySelector(`[data-agent-sel="${had.dataset.agentSel}"]`); if (b) b.focus({ preventScroll: true }); }
+  }
+  $('ag-alist').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-agent-sel]');
+    if (!b) return;
+    S.sel = b.dataset.agentSel;
+    store.set(SEL_KEY, S.sel);
+    renderAgents();
+  });
+
+  function renderSel() {
+    const k = selKey();
+    $('ag-sel-h').textContent = NAMES[k];
+    const pill = k === 'autopilot' ? pilotPill() : k === 'newsbot' ? newsState().pill : '<span class="pill pill-demo">Manual</span>';
+    const live = k === 'autopilot' ? running() : k === 'newsbot' ? newsState().running : false;
+    const st = `${pill}${live ? `<span>${subOf(k)}</span>` : ''}`;   // the description below says what it does
+    if ($('ag-sel-st').dataset.html !== st) { $('ag-sel-st').dataset.html = st; $('ag-sel-st').innerHTML = st; }
+    $('ag-sel-desc').textContent = DESC[k] || '';
+    const ctl = controlsOf(k);
+    const box = $('ag-sel-ctl');
+    if (box.dataset.html !== ctl) {
+      const act = document.activeElement && document.activeElement.closest && document.activeElement.closest('#ag-sel-ctl [data-act]');
+      box.dataset.html = ctl;
+      box.innerHTML = ctl;
+      if (act) { const el = box.querySelector(`[data-act="${act.dataset.act}"]`) || box.querySelector('[data-act]'); if (el) el.focus({ preventScroll: true }); }
+    }
+  }
+
+  /* The journal: one row per call (BUY or SELL decision, news signal) or per order with no call
+     before it (your ticket orders), each with the rule check and the outcome that followed it. */
+  const ORDER_T = new Set(['order_submitted', 'order_failed', 'order_skipped']);
+  const callOf = (ev) => {
+    const d = ev.data || {};
+    const raw = d.recommendation || d.action || d.side || (String(ev.message || '').match(/\b(BUY|SELL|HOLD)\b/i) || [])[1] || '';
+    return String(raw).toUpperCase();
+  };
+  const conf01 = (v) => { const n = num(v); return n === null ? null : n > 1 ? n / 100 : n; };
+  function skipWhy(ev) {
+    const d = ev.data || {};
+    const raw = d.skip_reason || (String(ev.message || '').split(/not placed\s*-\s*/)[1]) || d.skip_rule || '';
+    return UI.brokerReason(String(raw)) || String(raw);
+  }
+  function journalRows(key) {
+    const evs = periodEvents(key).sort((a, b) => (evMs(a) || 0) - (evMs(b) || 0));
+    const orders = evs.filter((e) => ORDER_T.has(e.type));
+    const used = new Set();
+    const seenSig = new Set();
+    const rows = [];
+    for (const ev of evs) {
+      const isCall = (ev.type === 'decision' && ['BUY', 'SELL'].includes(callOf(ev)) && !(ev.data && ev.data.source === 'analyze'))
+        || ev.type === 'news_signal' || ev.type === 'news_skip';
+      if (!isCall) continue;
+      const sid = sigOf(ev);
+      if (sid && seenSig.has(`c:${sid}`)) continue;          // a journal row and its live twin
+      if (sid) seenSig.add(`c:${sid}`);
+      const t = evMs(ev);
+      const out = orders.find((o) => !used.has(o) && sid && sigOf(o) === sid)
+        || orders.find((o) => !used.has(o) && !sigOf(o) && o.symbol === ev.symbol && (evMs(o) || 0) >= t && (evMs(o) || 0) - t < 120e3);
+      if (out) used.add(out);
+      rows.push({ ev, out, t, sid });
+    }
+    for (const o of orders) {
+      if (used.has(o) || o.type === 'order_skipped') continue;
+      const sid = sigOf(o);
+      if (sid && seenSig.has(`o:${sid}`)) continue;
+      if (sid) seenSig.add(`o:${sid}`);
+      rows.push({ ev: o, out: o, t: evMs(o), sid, orderOnly: true });
+    }
+    return rows.sort((a, b) => (b.t || 0) - (a.t || 0));
+  }
+  function rowModel(r) {
+    const { ev, out } = r;
+    const d = ev.data || {};
+    const call = r.orderOnly ? ((String(ev.message || '').match(/\b(BUY|SELL)\b/i) || [])[1] || (d.fill && d.fill.side) || '').toUpperCase() : callOf(ev);
+    const conf = r.orderOnly ? null : conf01(d.confidence ?? d.probability);
+    const strat = r.orderOnly ? (actor(ev) === 'desk' ? 'Your order' : '') : ev.type.startsWith('news') ? 'News judgment' : (d.primary_strategy || d.strategy || '');
+    let rules = ['', '', ''];      // [tag class, word, why]
+    let outcome = 'Signal only';
+    if (ev.type === 'news_skip') { rules = ['no', 'Held back', String(ev.message || '').replace(/^BOT\s*/, '')]; outcome = 'Not placed'; }
+    else if (out && out.type === 'order_skipped') { rules = ['no', 'Held back', skipWhy(out)]; outcome = 'Not placed'; }
+    else if (out && out.type === 'order_failed') { rules = r.orderOnly ? ['', '', ''] : ['ok', 'Passed', '']; outcome = 'Failed'; }
+    else if (out && out.type === 'order_submitted') {
+      rules = r.orderOnly ? ['', '', ''] : ['ok', 'Passed', ''];
+      outcome = out.level === 'error' ? 'Failed' : (out.data && out.data.fill) ? 'Filled' : 'Ordered';
+    }
+    const fill = out && out.data && out.data.fill;
+    const pnl = fill ? num(fill.realized_pl) : null;
+    const qty = fill ? num(fill.qty) : null;
+    return { call, conf, strat, rules, outcome, pnl, qty, sym: String(ev.symbol || '').toUpperCase(), t: r.t, sid: r.sid };
+  }
+  let jrnFocus = null;     // {sym, sid} of the row last opened
+  function renderJournal() {
+    const k = selKey();
+    const rows = journalRows(k);
+    const MAX = 60;
+    const html = rows.slice(0, MAX).map((r) => {
+      const m = rowModel(r);
+      const sym = m.sym && m.sym !== 'NONE' ? m.sym : '';
+      const side = m.call === 'BUY' ? 'up' : m.call === 'SELL' ? 'down' : '';
+      const word = m.call === 'BUY' ? 'Buy' : m.call === 'SELL' ? 'Sell' : DASH;
+      const href = sym ? `/trade/${encodeURIComponent(sym)}${m.sid ? `?signal=${encodeURIComponent(m.sid)}` : ''}` : '';
+      const on = jrnFocus && jrnFocus.sym === sym && (jrnFocus.sid || '') === (m.sid || '');
+      const tagOutcome = m.outcome === 'Failed' ? 'bad' : m.outcome === 'Filled' || m.outcome === 'Ordered' ? 'ok' : '';
+      return `<tr data-sym="${esc(sym)}" data-sig="${esc(m.sid || '')}"${on ? ' class="is-on"' : ''}>`
+        + `<td><button type="button" class="ag-jopen" data-open="room"${sym ? '' : ' disabled'} aria-label="Open the ${esc(when(m.t))} ${esc(sym)} decision in the Agent Room">${esc(when(m.t))}</button></td>`
+        + `<td>${sym ? `<a class="ag-jsym" href="${href}" title="Open ${esc(sym)} on Trade">${esc(sym)}</a>` : DASH}</td>`
+        + `<td><span class="ag-jcall ${side}">${side ? UI.arrow(side) : ''}${word}${m.qty ? ` <span class="ag-mono">${esc(String(m.qty))}</span>` : ''}</span></td>`
+        + `<td class="r m">${m.conf !== null ? `${Math.round(m.conf * 100)}%` : `<span class="ag-t3">${DASH}</span>`}</td>`
+        + `<td><span class="ag-jstrat" title="${esc(m.strat)}">${m.strat ? esc(m.strat) : `<span class="ag-t3">${DASH}</span>`}</span></td>`
+        + `<td class="ag-jrules">${m.rules[1] ? `<span class="ag-tag ${m.rules[0]}">${esc(m.rules[1])}</span>${m.rules[2] ? `<span class="ag-jwhy" title="${esc(m.rules[2])}">${esc(m.rules[2])}</span>` : ''}` : `<span class="ag-t3">${DASH}</span>`}</td>`
+        + `<td><span class="ag-tag ${tagOutcome}">${esc(m.outcome)}</span></td>`
+        + `<td class="r m">${m.pnl !== null ? money(m.pnl) : `<span class="ag-t3">${DASH}</span>`}</td></tr>`;
+    }).join('') + (rows.length > MAX ? `<tr><td colspan="8" class="ag-jrn-more">${rows.length - MAX} earlier ${rows.length - MAX === 1 ? 'decision is' : 'decisions are'} in the activity log.</td></tr>` : '');
+    const body = $('ag-jrn-rows');
+    if (body.dataset.html !== html) { body.dataset.html = html; body.innerHTML = html; }
+    const empty = $('ag-jrn-empty');
+    empty.hidden = rows.length > 0;
+    $('ag-jrn').hidden = !rows.length;
+    if (!rows.length) {
+      empty.textContent = k === 'desk' ? `No orders from the ticket ${periodLabel()}.`
+        : k === 'newsbot' ? `No news bot calls ${periodLabel()}.`
+          : `No buy or sell calls ${periodLabel()}. ${running() ? 'Checks that ended in hold count in the funnel above, not here.' : 'Start the autopilot to see its calls here.'}`;
+    }
+  }
+  function openDecision(sym, sid, scroll = true) {
+    if (!sym) return;
+    jrnFocus = { sym, sid: sid || '' };
+    toRoom((r) => r.focus({ symbol: sym, signalId: sid || undefined }));
+    renderJournal();
+    if (scroll) $('room').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }
+  $('ag-jrn-rows').addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;       // the symbol link opens Trade
+    const tr = e.target.closest('tr[data-sym]');
+    if (!tr || !tr.dataset.sym) return;
+    openDecision(tr.dataset.sym, tr.dataset.sig);
+  });
+
+  /* The funnel. Autopilot: the RoomSteps.STEPS stages, each counting the calls that reached it
+     (distinct checks), built from its own step events; Filled counts fills, Stop and target
+     working the positions it holds now, Exit its closed trades. The news bot and You have no step
+     sequence of their own: their stages are counted from their events and trades. */
+  function funnelOf(k) {
+    const evs = periodEvents(k);
+    const b = bookedOf(k);
+    const closed = b ? b.trades : 0;
+    const holding = lotsOf(k).length;
+    const submitted = evs.filter((e) => e.type === 'order_submitted' && e.level !== 'error');
+    if (k === 'autopilot') {
+      let steps = [];
+      try { steps = RoomSteps.build({ events: evs, autopilot: S.autopilot, now: API.now() / 1000, live: true }); } catch { steps = []; }
+      const keys = {};
+      let held = 0;
+      for (const s of steps) {
+        if (s.agent !== 'autopilot') continue;
+        const id = s.signalId || String(s.id).split(':')[0];
+        (keys[s.step] || (keys[s.step] = new Set())).add(id);
+        if (s.step === 'rules' && s.state === 'held') held += 1;
+      }
+      const fills = evs.filter((e) => e.type === 'fill').length;
+      const n = (id) => (keys[id] ? keys[id].size : 0);
+      const out = RoomSteps.STEPS.filter((s) => s.agent === 'autopilot').map((s) => {
+        let c = n(s.id);
+        if (s.id === 'fill') c = Math.max(c, fills);
+        if (s.id === 'hold') c = holding;
+        if (s.id === 'exit') c = closed;
+        if (s.id === 'order') c = Math.max(c, submitted.length);
+        return { id: s.id, label: s.label, n: c, sub: s.id === 'rules' && held ? `${held} held back` : '' };
+      });
+      // A call that reached a stage passed every stage before it (a journaled call was read and
+      // scored even when the start of its read was not kept), so Read to Order are at least the next.
+      for (let i = out.findIndex((x) => x.id === 'fill') - 1; i >= 0 && out[i].id !== 'pick'; i -= 1) out[i].n = Math.max(out[i].n, out[i + 1].n);
+      return out;
+    }
+    if (k === 'newsbot') {
+      const judged = evs.filter((e) => e.type === 'news_signal' || e.type === 'news_skip' || e.type === 'decision').length;
+      const sigs = evs.filter((e) => e.type === 'news_signal' || (e.type === 'decision' && ['BUY', 'SELL'].includes(callOf(e)))).length;
+      return [
+        { label: 'Headlines judged', n: judged }, { label: 'Buy or sell calls', n: sigs }, { label: 'Ordered', n: submitted.length },
+        { label: 'Open at the broker', n: holding }, { label: 'Closed', n: closed },
+      ];
+    }
+    const failed = evs.filter((e) => e.type === 'order_failed' || (e.type === 'order_submitted' && e.level === 'error')).length;
+    return [
+      { label: 'Orders sent', n: submitted.length + failed }, { label: 'Went through', n: submitted.length, sub: failed ? `${failed} failed` : '' },
+      { label: 'Open at the broker', n: holding }, { label: 'Closed', n: closed },
+    ];
+  }
+  function renderFunnel() {
+    const k = selKey();
+    const list = funnelOf(k);
+    const html = list.map((s) => `<li class="ag-fst${s.n ? '' : ' z'}"><b>${s.n}</b>${esc(s.label)}${s.sub ? `<small class="warn">${esc(s.sub)}</small>` : ''}</li>`).join('');
+    const el = $('ag-funnel');
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+    $('ag-fun-h').textContent = `How it works, with counts for ${periodLabel()}`;
+    $('ag-fun-hint').textContent = k === 'autopilot' ? 'Each call moves left to right until a rule stops it' : 'Counted from its events and trades';
+    const note = $('ag-fun-note');
+    note.hidden = k !== 'autopilot';
+    note.textContent = k === 'autopilot' ? 'Stop and target working counts the positions open now. Read and Score start counting checks from when the server last kept them; a call that reached a later stage counts in every stage before it.' : '';
+  }
+  function renderFigs() {
+    const k = selKey();
+    const b = bookedOf(k);
+    const open = openOf(k);
+    const rows = journalRows(k).map(rowModel);
+    const held = rows.filter((m) => m.rules[1] === 'Held back').length;
+    const f = (l, v) => `<div class="ag-fig"><dt>${esc(l)}</dt><dd>${v}</dd></div>`;
+    const dash = `<span class="ag-t3">${DASH}</span>`;
+    const html = [
+      f(k === 'desk' ? 'Orders' : 'Calls', String(rows.length)),
+      k === 'desk' ? '' : f('Held back by rules', String(held)),
+      f('Entries', b ? esc(entriesText(k)) : dash),
+      f(`Booked, ${periodLabel()}`, b ? money(b.booked) : dash),
+      f('Closed trades', b ? String(b.trades) : dash),
+      f('Won', b && b.trades ? `${b.wins} of ${b.trades}` : dash),
+      f('Open now', open === null ? dash : money(open)),
+    ].join('');
+    const el = $('ag-figs');
+    if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+  }
+  function renderAgents() { renderList(); renderSel(); renderFigs(); renderFunnel(); renderJournal(); }
+  let agTimer = null;
+  const agentsSoon = () => { clearTimeout(agTimer); agTimer = setTimeout(renderAgents, 250); };
+
   /* ── autopilot: what is allowed ── */
   const vaultConn = (env) => ((S.cx && S.cx.connections) || []).find((c) => c.provider === 'alpaca' && c.env === env && (c.source || 'vault') === 'vault') || null;
   // Alpaca paper orders need paper keys that passed their check. The server checks again on start.
@@ -756,7 +1054,7 @@
       const k = names[i];
       if (r.status !== 'fulfilled') { if (!(r.reason && r.reason.redirecting) && !OPTIONAL.has(k)) failed += 1; return; }
       const v = r.value;
-      if (k === 'events') { const evs = Array.isArray(v) ? v : (v && v.events) || []; AgentsFeed.load(evs); toRoom((r) => r.setEvents(evs)); }
+      if (k === 'events') { const evs = Array.isArray(v) ? v : (v && v.events) || []; evs.forEach(keepEvent); AgentsFeed.load(evs); toRoom((r) => r.setEvents(evs)); }
       else if (k === 'portfolios') { S.portfolios = Array.isArray(v) ? v : (v && v.portfolios) || []; fillDest(); }
       else if (k === 'pnl') { S.pnl = v; AgentsFeed.setTrades(v && v.trades); toRoom((r) => r.setPnl(v)); }
       else if (k === 'autopilot') { S.autopilot = v; AgentsFeed.setAutopilot(v); toRoom((r) => r.setAutopilot(v)); }
@@ -775,7 +1073,7 @@
     n.hidden = S.failures < 2;
     if (!n.hidden) n.textContent = S.okAt ? `Can’t reach the server. Showing what it last sent at ${when(S.okAt)} ET, and trying again.` : 'Can’t reach the server. Trying again.';
   }
-  function renderAll() { renderTable(); renderPilot(); renderNewsbot(); renderChart(); }
+  function renderAll() { renderTable(); renderPilot(); renderNewsbot(); renderChart(); renderAgents(); }
 
   let pollTimer = null;
   function poll(delay = 15000) {
@@ -810,6 +1108,8 @@
     UI.socket.on('event', (ev) => {
       if (!ev) return;
       AgentsFeed.push(ev);
+      keepEvent(ev);
+      agentsSoon();
       toRoom((r) => r.push(ev));
       if (ORDERISH.has(ev.type) || ev.type === 'news_signal') soon();
     });

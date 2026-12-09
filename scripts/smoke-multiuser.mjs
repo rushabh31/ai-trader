@@ -332,9 +332,14 @@ async function main() {
   console.log('pages');
   // docs/design/v5.md 5.2 and 7.5: the v5 places open for a session; /desk and /account are
   // redirects to / and /settings once workstream C merges (the old pages before that).
-  for (const p of ['/', '/chart', '/chart/NVDA', '/agents', '/orders', '/settings', '/welcome']) {
+  for (const p of ['/', '/trade', '/trade/NVDA', '/agents', '/portfolio', '/settings', '/welcome']) {
     const r = await call('GET', p, { headers: { cookie: trader.cookie } });
     check(r.status === 200 && /<!doctype html>/i.test(r.text), `${p} opens for a signed-in user`, r.status);
+  }
+  // The pages renamed after v5 keep their old addresses as permanent redirects (src/desk.rs renamed_page).
+  for (const [old, to] of [['/chart', '/trade'], ['/chart/NVDA', '/trade/NVDA'], ['/orders', '/portfolio']]) {
+    const r = await call('GET', old, { headers: { cookie: trader.cookie } });
+    check(r.status === 308 && r.headers.get('location') === to, `${old} redirects to ${to}`, `${r.status} ${r.headers.get('location')}`);
   }
   for (const [old, target] of [['/desk', '/'], ['/account', '/settings']]) {
     const r = await call('GET', old, { headers: { cookie: trader.cookie } });

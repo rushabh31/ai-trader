@@ -628,7 +628,7 @@ const Room = (() => {
         timeframe: S.timeframe, ohlc: false,
         indicators: { sma20: false, ema9: false, vwap: false, levels: true, volume: true },
         lanes: { count: 2, height: 28 },
-        axisWidth: () => (window.innerWidth >= 768 ? 108 : 74),
+        axisWidth: () => (window.innerWidth >= 721 ? 108 : 74),
       });
     } catch (err) { console.warn('Agent room chart:', err); core = null; return; }
     const uid = C.config && C.config.user && C.config.user.id !== undefined ? C.config.user.id : 'me';

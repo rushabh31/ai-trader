@@ -5,51 +5,61 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Set up · Ennead AI</title>
   <meta name="description" content="Ennead AI setup: connect a broker, pick a model, set your risk, choose how the autopilot starts.">
-  <meta name="theme-color" content="#F5F6F8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)">
   <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
   <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap" media="print">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@600;700&family=JetBrains+Mono:wght@400;500&display=swap"></noscript>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"></noscript>
   <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
   <link rel="stylesheet" href="/static/css/welcome.css?v=__ADT_VERSION__">
 </head>
 <body class="ob">
   <a class="app-skip" href="#main">Skip to content</a>
-  <aside class="ob-side" aria-label="Setup progress">
-    <div class="ob-brand"><svg class="app-logo" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><defs><linearGradient id="al-ob" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2772"/><stop offset="1" stop-color="#17132f"/></linearGradient></defs><rect x="1" y="1" width="126" height="126" rx="30" fill="url(#al-ob)" stroke="#9b87f5" stroke-opacity=".4"/><g class="al-c"><path d="M34 62v46" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/><rect x="25" y="72" width="18" height="26" rx="5" fill="#7cc4ff"/></g><g class="al-c al-c2"><path d="M64 44v52" stroke="#5fd4d6" stroke-width="3" stroke-linecap="round"/><rect x="55" y="54" width="18" height="30" rx="5" fill="#5fd4d6"/></g><g class="al-c al-c3"><path d="M94 24v54" stroke="#9b87f5" stroke-width="3" stroke-linecap="round"/><rect x="85" y="34" width="18" height="32" rx="5" fill="#9b87f5"/></g><path class="al-ln" pathLength="100" d="M22 96 46 76l18 6 36-52" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle class="al-ring" cx="100" cy="30" r="7" fill="none" stroke="#62d2a4" stroke-width="2"/><circle class="al-dot" cx="100" cy="30" r="7" fill="#62d2a4" stroke="#fff" stroke-width="2.5"/></svg><span class="app-wordmark-text" aria-hidden="true">Ennead<span class="app-wordmark-ai">AI</span></span><span class="sr-only" id="ob-brand">Ennead AI</span></div>
-    <p class="ob-side-h">Set up your desk</p>
-    <p class="ob-pitch">Four short steps. Nothing is ordered until you say so.</p>
-    <ol class="ob-rail" id="ob-steps">
-      <li><button type="button" class="ob-rstep" data-step="0"><span class="ob-rstep-n" aria-hidden="true">1</span><span><span class="ob-rstep-t">Connect a broker</span><span class="ob-rstep-s">Alpaca paper keys</span></span></button></li>
-      <li><button type="button" class="ob-rstep" data-step="1"><span class="ob-rstep-n" aria-hidden="true">2</span><span><span class="ob-rstep-t">Pick a model</span><span class="ob-rstep-s">Optional</span></span></button></li>
-      <li><button type="button" class="ob-rstep" data-step="2"><span class="ob-rstep-n" aria-hidden="true">3</span><span><span class="ob-rstep-t">Set your risk</span><span class="ob-rstep-s">Three presets</span></span></button></li>
-      <li><button type="button" class="ob-rstep" data-step="3"><span class="ob-rstep-n" aria-hidden="true">4</span><span><span class="ob-rstep-t">Start</span><span class="ob-rstep-s">Paper or signals only</span></span></button></li>
-    </ol>
-    <p class="ob-side-note" id="ob-keys-note"></p>
-  </aside>
+  <!-- v8 (docs/design/v8.md 2, "Sign-in and Welcome"): a slim top bar with the logo and the theme
+       button, then one centred bordered form: the flow's name and "Set up later", the four steps
+       (a reached step can be revisited), the step itself, and Back, Skip and the step's primary. -->
+  <header class="ent-top">
+    <div class="app-wordmark ob-brand"><span class="app-wordmark-in"><svg class="app-logo" viewBox="1 1 22 22" aria-hidden="true" focusable="false"><g class="nine-off"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/></g><g class="nine-on"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/><rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></svg><span class="app-wordmark-text" aria-hidden="true">ennead<span class="app-wordmark-ai">ai</span></span></span><span class="sr-only" id="ob-brand">Ennead AI</span></div>
+    <span class="ent-grow"></span>
+    <button type="button" class="app-icon-btn" id="ob-theme" aria-label="Switch between dark and light theme"></button>
+  </header>
   <main id="main" class="ob-main" tabindex="-1">
-    <div class="ob-top">
-      <span class="ob-count" id="ob-count" aria-live="polite">Getting ready…</span>
-      <span class="ob-grow"></span>
-      <button type="button" class="app-icon-btn" id="ob-theme" aria-label="Switch between dark and light theme"></button>
-      <button type="button" class="btn btn-quiet" id="ob-later">Set up later</button>
-    </div>
-    <ol class="steps ob-bar" id="ob-bar" aria-hidden="true">
-      <li class="step"></li><li class="step"></li><li class="step"></li><li class="step"></li>
-    </ol>
-    <div class="ob-center">
-      <div class="ob-col">
-        <p class="ob-kicker" id="ob-kicker" aria-hidden="true"></p>
-        <span class="ob-done-ico" id="ob-done-ico" hidden></span>
-        <h1 class="ob-h1" id="ob-h1" tabindex="-1">Set up your desk</h1>
-        <div id="ob-body"><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span></div>
+    <div class="ob-panel">
+      <div class="ob-top">
+        <div class="ob-intro">
+          <p class="ob-side-h">Set up your desk</p>
+          <p class="ob-pitch">Four short steps. Nothing is ordered until you say so.</p>
+        </div>
+        <span class="ob-count" id="ob-count" aria-live="polite">Getting ready…</span>
+        <span class="ob-grow"></span>
+        <button type="button" class="btn btn-quiet" id="ob-later">Set up later</button>
       </div>
+      <nav class="ob-side" aria-label="Setup progress">
+        <ol class="ob-rail" id="ob-steps">
+          <li><button type="button" class="ob-rstep" data-step="0"><span class="ob-rstep-n" aria-hidden="true">1</span><span class="ob-rstep-txt"><span class="ob-rstep-t">Connect a broker</span><span class="ob-rstep-s">Alpaca paper keys</span></span></button></li>
+          <li><button type="button" class="ob-rstep" data-step="1"><span class="ob-rstep-n" aria-hidden="true">2</span><span class="ob-rstep-txt"><span class="ob-rstep-t">Pick a model</span><span class="ob-rstep-s">Optional</span></span></button></li>
+          <li><button type="button" class="ob-rstep" data-step="2"><span class="ob-rstep-n" aria-hidden="true">3</span><span class="ob-rstep-txt"><span class="ob-rstep-t">Set your risk</span><span class="ob-rstep-s">Three presets</span></span></button></li>
+          <li><button type="button" class="ob-rstep" data-step="3"><span class="ob-rstep-n" aria-hidden="true">4</span><span class="ob-rstep-txt"><span class="ob-rstep-t">Start</span><span class="ob-rstep-s">Paper or signals</span></span></button></li>
+        </ol>
+      </nav>
+      <ol class="steps ob-bar" id="ob-bar" aria-hidden="true">
+        <li class="step"></li><li class="step"></li><li class="step"></li><li class="step"></li>
+      </ol>
+      <div class="ob-center">
+        <div class="ob-col">
+          <span class="ob-done-ico" id="ob-done-ico" hidden></span>
+          <p class="ob-kicker" id="ob-kicker" aria-hidden="true"></p>
+          <h1 class="ob-h1" id="ob-h1" tabindex="-1">Set up your desk</h1>
+          <div id="ob-body"><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span><span class="skeleton ob-sk"></span></div>
+        </div>
+      </div>
+      <div class="ob-foot" id="ob-foot"></div>
+      <p class="ob-side-note" id="ob-keys-note"></p>
     </div>
-    <div class="ob-foot" id="ob-foot"></div>
   </main>
   <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
   <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>

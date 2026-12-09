@@ -5,17 +5,17 @@
  *
  *   UI.PLACES                       [{id, label, href, icon}]: home, trade, agents, portfolio, settings
  *   UI.mountShell({page, title?})   -> shell. Idempotent: a second call returns the same shell.
- *                                   Builds (docs/design/v7.md 1.5) the skip link; the left rail
- *                                   aside.app-rail (768 px and up: wordmark .app-brand, nav.app-nav
- *                                   "Screens" with .app-nav-group labels Desk / Automation / Account and
- *                                   .app-nav-link items, Admin for admins, the account .app-acct at the
- *                                   foot); the top bar header.app-top (.app-mbrand on a phone, the crumb
- *                                   .app-top-title > .app-crumb-page, the search pill .app-cmd, one page
- *                                   action slot, theme button, the user menu .app-user on a phone); the
- *                                   MODE BAR strip under it; and the phone tab bar .app-tabs (under
- *                                   768 px); marks `page` with aria-current and
- *                                   loads the signed-in user (redirects to /login if none). Pages
- *                                   with <body data-page="..."> are mounted on DOMContentLoaded.
+ *                                   Builds (docs/design/v8.md 1.3) the skip link; the 48 px top bar
+ *                                   header.app-top at every width: the Nine logo and wordmark
+ *                                   (.app-wordmark.app-brand), nav.app-nav "Screens" with .app-nav-link
+ *                                   page links (Home, Trade, Portfolio, Agents, Settings, and Admin for
+ *                                   admins; shown from 721 px), the command box .app-cmd, one page action
+ *                                   slot, the compact trading-mode control .mode-bar, the theme button
+ *                                   and the user menu .app-user; the Top candidates ribbon .app-ribbon
+ *                                   under it (UI.ribbon; not on welcome); and the phone tab bar
+ *                                   .app-tabs (to 720 px). Marks `page` with aria-current and loads the
+ *                                   signed-in user (redirects to /login if none). Pages with
+ *                                   <body data-page="..."> are mounted on DOMContentLoaded.
  *                                   `page` also accepts the old ids 'chart' and 'orders'.
  *     shell.main                    the <main id="main"> element
  *     shell.ready                   Promise<user>: the session user ({id, username, role, is_owner, ...})
@@ -23,10 +23,26 @@
  *     shell.setTitle(text)          document.title (Brand.title)
  *     shell.setAction(node|null)    the one page action in the top bar
  *     shell.mode                    'signals' | 'paper' | 'live' | 'demo' | null (not known yet)
- *     shell.setLive(bool)           the account trades real money: amber bar and the app frame
+ *     shell.setLive(bool)           the account trades real money: amber control and the app frame
  *     shell.setDemo(bool)           demo data
+ *     shell.unrestrict()            after a temporary password is replaced: loads the mode bar, the
+ *                                   autopilot status and the ribbon, which wait while
+ *                                   user.must_change_password is set (the server refuses them then)
  *     shell.setAutopilot(status)    the autopilot's status ({running, config: {mode}}); the shell
  *                                   reads it once and follows the `autopilot` socket message itself
+ *
+ *   UI.ribbon                       the Top candidates ribbon (docs/design/v8.md 1.3). It feeds itself
+ *                                   from what the page already has: the watchlist plus held symbols
+ *                                   (socket `hello` / `account`), quotes from the socket (its own watch
+ *                                   key 'ribbon'), the latest stored call per symbol from the socket's
+ *                                   `hello` events and live `event` messages, and the confidence rule
+ *                                   from the autopilot status. It never asks for an analysis.
+ *     .el                           the ribbon element (null before mountShell, or on welcome)
+ *     .feedQuotes({SYM: {last, change_pct}})   quotes a page already holds
+ *     .feedEvents([event])          journal events a page already holds (decision, strategy_signal,
+ *                                   news_signal give the call; others are ignored)
+ *     .setRule(fraction|null)       the user's confidence rule (0.5 = 50%) when a page knows it better
+ *     .refresh()                    paint again now
  *
  *   The mode bar. One of three modes is shown on every page, from GET /api/desk/config
  *   (account_mode, demo_mode, alpaca_configured) and GET /api/desk/autopilot:
@@ -70,6 +86,8 @@
  *     .on('socket', fn)             fn({state, again}) on open and close; again = a reconnect
  *     .send(obj)                    JSON to the server (queued until open)
  *     .watch(key, symbols)          the quote symbols this part of the page needs (union, at most 40)
+ *     .resume()                     dials again after a temporary password is replaced (a socket
+ *                                   refused for that, on the page that replaces it, waits for this)
  *     .state                        'idle' | 'connecting' | 'open' | 'closed'
  *   UI.config() -> Promise          GET /api/desk/config, fetched once per page
  *   UI.isLive(config)               the account trades real money (live mode, not demo)
@@ -83,6 +101,7 @@
  *   UI.agentName(agent), UI.AGENTS  display names: autopilot, newsbot, desk, claude, simulation
  *   UI.browser(ua), UI.actionLabel(action), UI.outcomePill(outcome), UI.auditDetail(detail),
  *   UI.ACTION                       audit wording shared by Settings and Admin
+ *   Breakpoints (app.css, tokens.css): phone to 720 px, tablet 721 to 1280 px, desktop from 1281 px.
  *   Search and command box (tablet and desktop): before the shell acts on a command it dispatches
  *   a cancelable `ui:command` event on document with detail {raw, parts}; a page that handles the
  *   command calls preventDefault(). Unhandled: SYMBOL opens /trade/SYMBOL, `SYMBOL AN` and
@@ -147,8 +166,6 @@ const UI = (() => {
     { id: 'settings', label: 'Settings', href: '/settings', icon: 'settings' },
   ]);
   const PAGE_ALIAS = { chart: 'trade', orders: 'portfolio' };
-  // The rail's groups (docs/design/v7.md 1.5); Admin joins Account for admins once the user is known.
-  const NAV_GROUPS = Object.freeze([['Desk', ['home', 'trade', 'portfolio']], ['Automation', ['agents']], ['Account', ['settings']]]);
   const icon = (id, cls = '') => `<svg class="icon${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICON[id] || ICON[ICON_ALIAS[id]] || ICON.info}"/></svg>`;
   /** The filled triangle that goes with every gain, loss, buy and sell. */
   const arrow = (dir, cls = 'arrow') => {
@@ -355,6 +372,9 @@ const UI = (() => {
     let everOpen = false;
     let lastMsgAt = 0;
     let timer = null;
+    // Refused because a temporary password must be replaced, on the page that replaces it: the server
+    // refuses every dial until then, so the socket waits for resume() instead of redialling.
+    let parked = false;
     const api = { state: 'idle' };
     function emit(msg) {
       for (const key of [msg && msg.type, '*']) {
@@ -371,7 +391,7 @@ const UI = (() => {
       return false;
     }
     function connect() {
-      if (ws) return;
+      if (ws || parked) return;
       clearTimeout(timer);
       setState('connecting');
       const sock = new WebSocket(API.socketUrl());
@@ -397,7 +417,11 @@ const UI = (() => {
         ws = null;
         setState('closed', { code: e.code });
         if (e.code === API.WS_AUTH_CLOSE && await refused()) return;
-        if (e.code === API.WS_PASSWORD_CLOSE && API.goChangePassword()) return;
+        if (e.code === API.WS_PASSWORD_CLOSE) {
+          if (API.goChangePassword()) return;
+          parked = true;
+          return;
+        }
         timer = setTimeout(connect, API.backoff(attempt++));
       });
     }
@@ -431,6 +455,8 @@ const UI = (() => {
       return () => handlers.get(type)?.delete(fn);
     };
     api.send = (obj) => { const s = JSON.stringify(obj); if (ws && ws.readyState === WebSocket.OPEN) ws.send(s); else { queue.push(s); connect(); } };
+    /** Dials again after a temporary password was replaced (see `parked`). */
+    api.resume = () => { if (!parked) return; parked = false; attempt = 0; clearTimeout(timer); connect(); };
     api.watch = (key, symbols) => {
       watches.set(String(key), (symbols || []).map((s) => String(s).toUpperCase()).filter((s) => SYMBOL.test(s)));
       sendWatch();
@@ -571,8 +597,179 @@ const UI = (() => {
     go();
   }
 
+  /* ── Top candidates ribbon (docs/design/v8.md 1.3) ──
+     The watchlist plus held symbols, ranked by the confidence of the latest stored call for each.
+     Everything comes from what the page already receives: quotes from the socket (its own watch key),
+     calls from the socket's `hello` events and live `event` messages, holdings from `hello` /
+     `account`, the rule from the autopilot status. It never asks for an analysis and never polls. */
+  const ribbon = (() => {
+    const S = { root: null, view: null, track: null, quotes: {}, calls: {}, held: [], rule: null, ready: false, key: '', want: false, timer: 0, started: false };
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    const CALL_TYPES = new Set(['decision', 'strategy_signal', 'news_signal']);
+    const WORD = { buy: 'Buy', sell: 'Sell', hold: 'Hold' };
+    const MAX = 24;
+    function callOf(e) {
+      if (!e || !CALL_TYPES.has(e.type)) return null;
+      const sym = String(e.symbol || '').toUpperCase();
+      if (!SYMBOL.test(sym)) return null;
+      const d = e.data || {};
+      const s = e.type === 'news_signal' ? (d.signal || {}) : null;
+      // News signals carry call BUY / BEARISH and a probability (desk.rs signal_from_record);
+      // decisions carry recommendation or action and a 0-1 confidence.
+      const NEWS = { buy: 'buy', bearish: 'sell', sell: 'sell' };
+      const side = s ? NEWS[String(s.side || s.call || '').toLowerCase()] || ''
+        : String(d.recommendation || d.action || '').toLowerCase();
+      if (!WORD[side]) return null;
+      const t = Date.parse(e.timestamp || '');
+      const conf = s ? num(s.confidence ?? s.probability) : num(d.confidence);
+      return { sym, side, conf, t: Number.isFinite(t) ? t : 0 };
+    }
+    const symbols = () => [...new Set([...watchlist.get(), ...S.held])].filter((x) => SYMBOL.test(x)).slice(0, MAX);
+    function rows() {
+      const score = (r) => (r.c && r.c.conf !== null ? r.c.conf : -1);
+      return symbols().map((sym, i) => ({ sym, i, c: S.calls[sym] || null })).sort((a, b) => score(b) - score(a) || a.i - b.i);
+    }
+    function callTag(c) {
+      if (!c) return '<span class="pill">No call</span>';
+      const pct = c.conf !== null ? ` ${Math.round(c.conf * 100)}%` : '';
+      const under = c.side !== 'hold' && S.rule !== null && c.conf !== null && c.conf < S.rule;
+      const tone = under || c.side === 'hold' ? '' : c.side === 'buy' ? ' pill-ok' : ' pill-bad';
+      return `<span class="pill${tone}">${WORD[c.side]}${pct}${under ? ' · under your rule' : ''}</span>`;
+    }
+    const lastText = (q) => (q && num(q.last) !== null ? fmt.px(q.last) : '—');
+    const chgHtml = (q) => { const ch = q ? num(q.change_pct) : null; return ch === null ? '' : delta(ch, fmt.pct(ch)); };
+    function itemHtml(r, n) {
+      const q = S.quotes[r.sym];
+      return `<a class="app-ribbon-item" href="/trade/${encodeURIComponent(r.sym)}" data-sym="${esc(r.sym)}">`
+        + `<span class="app-ribbon-rank">${n}</span><b class="app-ribbon-sym">${esc(r.sym)}</b>`
+        + `<span class="app-ribbon-last">${esc(lastText(q))}</span><span class="app-ribbon-chg">${chgHtml(q)}</span>${callTag(r.c)}</a>`;
+    }
+    const busy = () => !!S.view && (S.view.matches(':hover') || S.view.contains(document.activeElement));
+    function paint(force = false) {
+      if (!S.root) return;
+      const list = rows();
+      const key = JSON.stringify([S.ready, S.rule, list.map((r) => [r.sym, r.c && r.c.side, r.c && r.c.conf])]);
+      if (key === S.key) { updateQuotes(); return; }
+      // Never rebuild under the pointer or the keyboard: the change waits until they leave.
+      if (!force && busy()) { S.want = true; updateQuotes(); return; }
+      S.key = key;
+      S.want = false;
+      if (!list.length) {
+        S.root.dataset.scroll = 'off';
+        S.track.innerHTML = S.ready ? '<div class="app-ribbon-copy"><a class="app-ribbon-empty" href="/trade">Add symbols to your watchlist</a></div>' : '';
+        return;
+      }
+      S.track.innerHTML = `<div class="app-ribbon-copy">${list.map((r, i) => itemHtml(r, i + 1)).join('')}</div>`;
+      fit();
+    }
+    // Scroll only when the items are wider than the view: then a second, hidden copy makes the loop.
+    function fit() {
+      if (!S.root) return;
+      const first = S.track.firstElementChild;
+      S.track.querySelectorAll('.app-ribbon-copy + .app-ribbon-copy').forEach((n) => n.remove());
+      const w = first && first.querySelector('.app-ribbon-item') ? first.getBoundingClientRect().width : 0;
+      const over = w > S.view.clientWidth + 1 && !reduce.matches;
+      S.root.dataset.scroll = over ? 'on' : 'off';
+      if (!over) return;
+      const dup = first.cloneNode(true);
+      dup.setAttribute('aria-hidden', 'true');
+      dup.inert = true;
+      dup.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
+      S.track.appendChild(dup);
+      S.track.style.setProperty('--ribbon-dur', `${Math.max(24, Math.round(w / 36))}s`);
+    }
+    function updateQuotes() {
+      if (!S.track) return;
+      S.track.querySelectorAll('.app-ribbon-item[data-sym]').forEach((a) => {
+        const q = S.quotes[a.dataset.sym];
+        if (!q) return;
+        const last = a.querySelector('.app-ribbon-last');
+        const t = lastText(q);
+        if (last.textContent !== t) last.textContent = t;
+        const h = chgHtml(q);
+        const chg = a.querySelector('.app-ribbon-chg');
+        if (chg.dataset.h !== h) { chg.dataset.h = h; chg.innerHTML = h; }
+      });
+    }
+    const schedule = () => { clearTimeout(S.timer); S.timer = setTimeout(() => paint(), 250); };
+    const syncWatch = () => socket.watch('ribbon', symbols());
+    function feedEvents(list) {
+      let changed = false;
+      for (const e of Array.isArray(list) ? list : []) {
+        const c = callOf(e);
+        if (!c) continue;
+        const cur = S.calls[c.sym];
+        if (!cur || c.t >= cur.t) { S.calls[c.sym] = c; changed = true; }
+      }
+      if (changed) schedule();
+    }
+    function feedQuotes(map) {
+      if (!map || typeof map !== 'object') return;
+      Object.assign(S.quotes, map);
+      updateQuotes();
+    }
+    function setRule(v) { const n = num(v); if (n !== S.rule) { S.rule = n; schedule(); } }
+    const ruleFrom = (a) => { const n = num(a && a.limits && a.limits.min_confidence); if (n !== null) setRule(n); };
+    function heldFrom(acct) {
+      if (!acct || !Array.isArray(acct.positions)) return;
+      const next = acct.positions.map((p) => String((p && p.symbol) || '').toUpperCase()).filter((x) => SYMBOL.test(x));
+      if (next.join() === S.held.join()) return;
+      S.held = next;
+      syncWatch();
+      schedule();
+    }
+    /** The ribbon element, built once by mountShell. */
+    function mount() {
+      if (S.root) return S.root;
+      const root = el('div', 'app-ribbon');
+      root.setAttribute('role', 'region');
+      root.setAttribute('aria-label', 'Top candidates');
+      root.dataset.scroll = 'off';
+      root.dataset.stream = socket.state;
+      root.innerHTML = '<span class="app-ribbon-label"><i class="app-ribbon-dot" aria-hidden="true"></i>Top candidates</span>'
+        + '<div class="app-ribbon-view" role="group" tabindex="0" aria-label="Watchlist and held symbols, ranked by the agents\' latest confidence"><div class="app-ribbon-track"></div></div>';
+      S.root = root;
+      S.view = root.querySelector('.app-ribbon-view');
+      S.track = root.querySelector('.app-ribbon-track');
+      const resume = () => { if (S.want) setTimeout(() => { if (!busy()) paint(); }, 0); };
+      S.view.addEventListener('pointerleave', resume);
+      S.view.addEventListener('focusout', resume);
+      if (window.ResizeObserver) {
+        let lastW = 0;
+        new ResizeObserver(() => { const w = S.view.clientWidth; if (w !== lastW) { lastW = w; fit(); } }).observe(S.view);
+      }
+      reduce.addEventListener?.('change', fit);
+      return root;
+    }
+    /** Starts the feeds once the user is known (the socket needs a session). */
+    function start() {
+      if (S.started || !S.root) return;
+      S.started = true;
+      socket.on('hello', (d) => { feedEvents(Array.isArray(d && d.events) ? d.events.slice().reverse() : null); /* newest first: oldest fed first so a tie goes to the newer */ heldFrom(d && d.account); ruleFrom(d && d.autopilot); });
+      socket.on('event', (e) => feedEvents([e]));
+      socket.on('account', heldFrom);
+      socket.on('autopilot', ruleFrom);
+      socket.on('quotes', feedQuotes);
+      socket.on('socket', (d) => { if (S.root) S.root.dataset.stream = d.state; });
+      watchlist.onChange(() => { syncWatch(); schedule(); });
+      config().catch(() => null).then(() => { S.ready = true; syncWatch(); paint(); });
+    }
+    return {
+      mount, start, feedEvents, feedQuotes, setRule,
+      refresh() { S.key = ''; paint(true); },
+      get el() { return S.root; },
+    };
+  })();
+
   /* ── shell ── */
-  const LOGO = '<svg class="app-logo" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><defs><linearGradient id="al-shell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2772"/><stop offset="1" stop-color="#17132f"/></linearGradient></defs><rect x="1" y="1" width="126" height="126" rx="30" fill="url(#al-shell)" stroke="#9b87f5" stroke-opacity=".4"/><g class="al-c"><path d="M34 62v46" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/><rect x="25" y="72" width="18" height="26" rx="5" fill="#7cc4ff"/></g><g class="al-c al-c2"><path d="M64 44v52" stroke="#5fd4d6" stroke-width="3" stroke-linecap="round"/><rect x="55" y="54" width="18" height="30" rx="5" fill="#5fd4d6"/></g><g class="al-c al-c3"><path d="M94 24v54" stroke="#9b87f5" stroke-width="3" stroke-linecap="round"/><rect x="85" y="34" width="18" height="32" rx="5" fill="#9b87f5"/></g><path class="al-ln" pathLength="100" d="M22 96 46 76l18 6 36-52" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle class="al-ring" cx="100" cy="30" r="7" fill="none" stroke="#62d2a4" stroke-width="2"/><circle class="al-dot" cx="100" cy="30" r="7" fill="#62d2a4" stroke="#fff" stroke-width="2.5"/></svg>';
+  // The Nine mark: a 3 by 3 grid; the six cells that form three rising bars are indigo (.nine-on),
+  // the other three a hairline grey (.nine-off). Colours come from app.css, so it follows the theme.
+  const LOGO = '<svg class="app-logo" viewBox="1 1 22 22" aria-hidden="true" focusable="false">'
+    + '<g class="nine-off"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/></g>'
+    + '<g class="nine-on"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/>'
+    + '<rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></svg>';
+  // Top bar and tab bar order (docs/design/v8.md 1.3).
+  const NAV_ORDER = Object.freeze(['home', 'trade', 'portfolio', 'agents', 'settings']);
   let shell = null;
   function mountShell({ page = document.body.dataset.page || '', title } = {}) {
     if (shell) return shell;
@@ -589,21 +786,17 @@ const UI = (() => {
     const top = el('header', 'app-top');
     const current = PLACES.find((p) => p.id === page);
     const here = (p) => (p.id === page ? ' aria-current="page"' : '');
-    const wordmark = (cls) => `<a class="app-wordmark ${cls}" href="/" aria-label="${esc(Brand.homeLabel)}">${LOGO}<span class="app-wordmark-text">Ennead<span class="app-wordmark-ai">AI</span></span></a>`;
-    const navLink = (p) => `<a class="app-nav-link" href="${p.href}" title="${esc(p.label)}"${here(p)}>${icon(p.icon)}<span class="app-nav-label">${esc(p.label)}</span></a>`;
+    const wordmark = (cls) => `<a class="app-wordmark ${cls}" href="/" aria-label="${esc(Brand.homeLabel)}"><span class="app-wordmark-in">${LOGO}<span class="app-wordmark-text">ennead<span class="app-wordmark-ai">ai</span></span></span></a>`;
+    const navLink = (p) => `<a class="app-nav-link" href="${p.href}"${here(p)}>${icon(p.icon)}<span class="app-nav-label">${esc(p.label)}</span></a>`;
     const byId = (id) => PLACES.find((p) => p.id === id);
-    // The rail (768 px and up): brand, the real pages in groups (docs/design/v7.md 1.5), the account at the foot.
-    const rail = el('aside', 'app-rail');
-    rail.setAttribute('aria-label', 'Navigation');
-    rail.innerHTML = wordmark('app-brand')
-      + `<nav class="app-nav" aria-label="Screens">`
-      + NAV_GROUPS.map(([g, ids]) => `<p class="app-nav-group" data-group="${esc(g.toLowerCase())}">${esc(g)}</p>${ids.map((id) => navLink(byId(id))).join('')}`).join('')
-      + `</nav><div class="app-acct"></div>`;
-    top.innerHTML = wordmark('app-mbrand')
+    // One top bar at every width (docs/design/v8.md 1.3): logo, page links (from 721 px), command box,
+    // page action, trading mode, theme, account. No rail.
+    top.innerHTML = wordmark('app-brand')
+      + `<nav class="app-nav" aria-label="Screens">${NAV_ORDER.map((id) => navLink(byId(id))).join('')}</nav>`
       + `<p class="app-top-title app-crumb"><span class="app-crumb-root">${esc(Brand.name || 'Ennead AI')}</span><span aria-hidden="true">/</span><b class="app-crumb-page"></b></p>`
       + `<span class="app-top-space"></span>`
       + `<form class="app-cmd" role="search" autocomplete="off">${icon('search')}<label class="sr-only" for="app-cmd-input">Search symbols and commands</label>`
-      + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Search a symbol or page" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
+      + `<input class="app-cmd-input" id="app-cmd-input" placeholder="Symbol or command" spellcheck="false" autocapitalize="characters" enterkeyhint="go"><kbd class="app-cmd-key" aria-hidden="true">/</kbd></form>`
       + `<span class="app-top-action"></span>`
       + `<button type="button" class="app-icon-btn app-theme" aria-label="Switch to the light theme">${icon('sun')}</button>`
       + `<div class="app-user" hidden></div>`;
@@ -612,13 +805,14 @@ const UI = (() => {
     bar.setAttribute('aria-label', 'Trading mode');
     const conn = el('span', 'app-conn', '<i class="app-conn-dot" aria-hidden="true"></i><span class="app-conn-label">Offline</span>');
     conn.dataset.state = 'idle';
+    top.insertBefore(bar, top.querySelector('.app-theme'));
     const tabs = el('nav', 'app-tabs');
     tabs.setAttribute('aria-label', 'Main');
-    tabs.innerHTML = PLACES.map((p) => `<a class="app-tab" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('');
+    tabs.innerHTML = NAV_ORDER.map((id) => byId(id)).map((p) => `<a class="app-tab" href="${p.href}"${here(p)}>${icon(p.icon)}<span>${esc(p.label)}</span></a>`).join('');
     body.insertBefore(top, body.firstChild);
-    body.insertBefore(rail, top);
-    body.insertBefore(skip, rail);
-    top.after(bar);
+    body.insertBefore(skip, top);
+    // The Top candidates ribbon sits under the top bar on every shell page except the setup steps.
+    if (page !== 'welcome') top.after(ribbon.mount());
     body.appendChild(tabs);
 
     const titleEl = top.querySelector('.app-crumb-page');
@@ -652,28 +846,45 @@ const UI = (() => {
         ? ['Nothing is ordered.', 'The autopilot only shows what it would buy or sell.', 'Change mode', '/agents']
         : ['No broker connected.', 'Agents show signals; your own orders stay in a local practice portfolio.', 'Connect a broker', '/settings#connections']),
     };
+    // The words on the compact control; the sentence goes in its title, the mode menu and the
+    // read-out text. Live says it in full.
+    const MODE_LABEL = { live: 'LIVE · REAL MONEY', demo: 'Demo data', paper: 'Paper', signals: 'Signals only' };
+    const badgeFor = (m) => {
+      const b = el('span', `mode-badge mode-${m || 'demo'}`);
+      if (m === 'live') b.insertAdjacentHTML('beforeend', icon('shield'));
+      b.appendChild(conn);
+      b.appendChild(document.createTextNode(m ? MODE_LABEL[m] : 'Checking…'));
+      return b;
+    };
     const paintMode = () => {
       const next = modeNow();
       const [lead, more, linkText, href] = next ? MODE_TEXT[next]() : ['Checking the trading mode…', '', '', ''];
-      const html = (next === 'live' ? icon('shield') : next ? modeBadge(next) : '')
-        + `<span class="mode-bar-text"><b>${esc(lead)}</b>${more ? `<span class="mode-bar-more"> ${esc(more)}</span>` : ''}</span>`;
       // Signals and Paper get the mode menu; Live keeps its plain way back to paper; demo has neither.
       const menu = (next === 'signals' || next === 'paper') && page !== 'welcome';
-      const key = html + href + (menu ? `|menu|${pilot && pilot.running ? 'run' : 'off'}|${cfg && cfg.alpaca_configured ? 'a' : ''}` : '');
+      const key = `${next}|${lead}|${more}|${href}` + (menu ? `|menu|${pilot && pilot.running ? 'run' : 'off'}|${cfg && cfg.alpaca_configured ? 'a' : ''}` : '');
       if (bar.dataset.html !== key) {
         bar.dataset.html = key;
-        bar.innerHTML = html;
-        bar.appendChild(conn);
+        bar.replaceChildren();
+        bar.title = `${lead}${more ? ` ${more}` : ''}`;
+        const text = el('span', 'mode-bar-text', `<b>${esc(lead)}</b>${more ? `<span class="mode-bar-more"> ${esc(more)}</span>` : ''}`);
+        const badge = badgeFor(next);
         if (menu) {
+          bar.appendChild(modeMenu(next, badge, lead, more));
+          bar.appendChild(text);
           const lock = el('span', 'mode-bar-lock', `${icon('lock')}<span>Live is locked</span>`);
+          lock.title = 'Live is locked';
           bar.appendChild(lock);
-          bar.appendChild(modeMenu(next));
-        } else if (linkText && page !== 'welcome' && href !== location.pathname) {
-          // No way out of the setup steps, and no link to the page you are on.
-          const a = el('a', 'mode-bar-link');
-          a.href = href;
-          a.textContent = linkText;
-          bar.appendChild(a);
+        } else {
+          bar.appendChild(badge);
+          bar.appendChild(text);
+          if (linkText && page !== 'welcome' && href !== location.pathname) {
+            // No way out of the setup steps, and no link to the page you are on.
+            const a = el('a', 'mode-bar-link');
+            a.href = href;
+            a.textContent = linkText;
+            a.title = linkText;
+            bar.appendChild(a);
+          }
         }
       }
       bar.dataset.mode = next || 'unknown';
@@ -688,9 +899,12 @@ const UI = (() => {
     /* The mode menu: Signals only, Paper, and Live listed but locked. With the autopilot running, a pick
        restarts it in the new mode with the same stocks; otherwise it opens Agents with that mode chosen. */
     const liveWhy = () => 'Locked. Live trading is off for this account and is never turned on from this menu.';
-    function modeMenu(current) {
+    function modeMenu(current, badge, lead, more) {
       const wrap = el('div', 'mode-menu');
-      const btn = el('button', 'btn btn-sm mode-menu-btn-text', `<span>Change mode</span>${icon('chevD', 'icon-sm')}`);
+      // The badge is the button: "Paper ▾". The menu opens with the sentence, the stream and the lock.
+      const btn = el('button', 'btn btn-sm mode-menu-btn-text');
+      badge.insertAdjacentHTML('beforeend', `<span class="sr-only">. Change mode</span>${icon('chevD', 'icon-sm')}`);
+      btn.appendChild(badge);
       btn.type = 'button';
       btn.setAttribute('aria-haspopup', 'menu');
       btn.setAttribute('aria-expanded', 'false');
@@ -739,7 +953,10 @@ const UI = (() => {
       };
       btn.addEventListener('click', () => {
         if (pop) { close(true); return; }
-        pop = el('div', 'pop menu', `<div class="menu-label">Autopilot mode</div>`
+        const stream = (CONN_LABEL[socket.state] || 'Offline').toLowerCase();
+        pop = el('div', 'pop menu', `<div class="mode-menu-note"><b>${esc(lead)}</b>${esc(more)}`
+          + `<span class="mode-menu-meta"><span>Stream: ${esc(stream)}</span><span>${icon('lock')}Live is locked</span></span></div>`
+          + `<div class="menu-label">Autopilot mode</div>`
           + item('signals', 'eye', 'Signals only', 'Shows what it would do. Nothing is ordered.')
           + item('paper', 'paper', 'Paper', cfg && cfg.alpaca_configured ? 'Places orders with pretend money.' : 'Connect your Alpaca paper keys first.')
           + item('live', 'lock', 'Live', liveWhy(), true));
@@ -777,24 +994,47 @@ const UI = (() => {
       if (!u) return;
       const userRoot = top.querySelector('.app-user');
       userMenu(userRoot, u);
-      // The account menu sits at the foot of the rail from 768 px and in the top bar on a phone (no rail there).
-      const phone = matchMedia('(max-width:767.98px)');
-      const place = () => { (phone.matches ? top : rail.querySelector('.app-acct')).appendChild(userRoot); };
-      place();
-      phone.addEventListener('change', place);
-      if (u.role === 'admin') rail.querySelector('.app-nav').insertAdjacentHTML('beforeend', navLink({ id: 'admin', label: 'Admin', href: '/admin', icon: 'shield' }));
+      // The account menu is always in the top bar; admins get the Admin page link after Settings.
+      if (u.role === 'admin') top.querySelector('.app-nav').insertAdjacentHTML('beforeend', navLink({ id: 'admin', label: 'Admin', href: '/admin', icon: 'shield' }));
     }).catch(() => { /* currentUser already redirected, or the page shows its own error */ });
-    config().then((c) => { cfg = c; demo = !!c.demo_mode; live = isLive(c); known = true; paintMode(); }).catch(() => { /* the bar keeps saying it is checking */ });
+    // The desk feeds: the config (mode bar), the autopilot status and the ribbon. A user who must replace
+    // a temporary password can reach only that form and the server refuses these calls (403), so they
+    // wait, with the ribbon hidden, until the page calls shell.unrestrict() after the new password.
+    let modeOn = false;
+    let feedsOn = false;
+    const loadMode = () => {
+      if (modeOn) return;
+      modeOn = true;
+      config().then((c) => { cfg = c; demo = !!c.demo_mode; live = isLive(c); known = true; paintMode(); }).catch(() => { /* the bar keeps saying it is checking */ });
+    };
+    const startFeeds = () => {
+      if (feedsOn) return;
+      feedsOn = true;
+      socket.on('hello', () => {});
+      socket.on('autopilot', (a) => shell.setAutopilot(a));
+      ribbon.start();
+      API.getAutopilot().then((a) => shell.setAutopilot(a)).catch(() => { /* signals or paper then follows the account alone */ });
+    };
+    shell.unrestrict = () => {
+      if (ribbon.el) ribbon.el.hidden = false;
+      bar.hidden = false;
+      socket.resume();
+      loadMode();
+      startFeeds();
+    };
 
     themeButton(top.querySelector('.app-theme'));
     connPill(conn);
     commandBox(top.querySelector('.app-cmd'));
     shell.ready.then((u) => {
-      if (!u) return;
-      socket.on('hello', () => {});
-      socket.on('autopilot', (a) => shell.setAutopilot(a));
-      API.getAutopilot().then((a) => shell.setAutopilot(a)).catch(() => { /* signals or paper then follows the account alone */ });
-    }).catch(() => {});
+      if (u && u.must_change_password) {
+        if (ribbon.el) ribbon.el.hidden = true;
+        bar.hidden = true; // no mode to show until the desk opens
+        return;
+      }
+      loadMode();
+      if (u) startFeeds();
+    }).catch(() => loadMode());
     return shell;
   }
 
@@ -1023,7 +1263,7 @@ const UI = (() => {
   document.addEventListener('DOMContentLoaded', () => { if (document.body.dataset.page) mountShell({ page: document.body.dataset.page }); });
 
   return {
-    PLACES, MODES, mountShell, sheet, toast, socket, signalTag, signalChip, esc,
+    PLACES, MODES, mountShell, ribbon, sheet, toast, socket, signalTag, signalChip, esc,
     config, isLive, confirm: confirmSheet, boot, watchlist, fmt, store, icon, arrow, delta, empty, modeBadge,
     AGENTS, agentName, browser, ACTION, actionLabel, outcomePill, auditDetail, lotLevels, brokerReason,
   };

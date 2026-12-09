@@ -4,8 +4,9 @@
  * starts, then a recap.
  *
  * Load order: brand.js, theme.js, desk-api.js, ui.js, welcome.js. The page has no app shell (no
- * navigation, no mode bar): a progress rail beside the step (a bar on a phone), a theme button,
- * "Set up later", and a footer bar with Back, Skip and the one ink primary of the step.
+ * navigation, no mode bar). v8 (docs/design/v8.md 2): a slim top bar with the Nine logo and the
+ * theme button, then one centred bordered form holding "Set up later", the four-step row (#ob-steps:
+ * a reached step can be revisited), the step, and a footer row with Back, Skip and the step's primary.
  *
  * - Without a master key, step 1 is a card with the `adt auth keygen` command for the operator
  *   instead of a key form.
@@ -100,7 +101,7 @@
       a ? `Alpaca ${a.env} connected` : W.skipped.broker ? 'Skipped' : 'Alpaca paper keys',
       modelLabel() || (W.skipped.model ? 'Skipped' : 'Optional'),
       W.done.risk ? (PRESET_LABEL[W.preset] || W.preset) : W.skipped.risk ? 'Skipped' : 'Three presets',
-      'Paper or signals only',
+      'Paper or signals',
     ];
     [...$('ob-steps').querySelectorAll('.ob-rstep')].forEach((b, n) => {
       const done = n < W.step;

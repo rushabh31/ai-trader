@@ -6,9 +6,10 @@
  * sections here. No inline script or style (CSP, 5.9).
  *
  * Sections are URL hashes: #connections, #rules, #live, #security, #appearance, #activity, and
- * #password (Security with the password form focused). On a phone /settings is a list of sections and a
- * section opens as its own view with a back link; from 768 px the list is a sticky card on the
- * left (offset by --sticky-top) and the open section sits on the right (no hash = Connections).
+ * #password (Security with the password form focused). No hash opens Connections. v8: the section
+ * list is a column on the left from 1281 px and a sticky strip that scrolls sideways under the
+ * ribbon below that (also on a phone, where it is the way to every section and to Admin).
+ * The back links stay in the markup for the old phone list view and are hidden.
  *
  * A user whose password must change sees only the password form: desk-api.js does not redirect
  * away from /settings (goChangePassword treats it as "already there"), so this page enforces it.
@@ -55,7 +56,7 @@ const Settings = (() => {
   const icon = (name, cls = '') => (ICONS[name]
     ? `<svg class="icon${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`
     : UI.icon(name, cls));
-  const wide = window.matchMedia('(min-width: 768px)');
+  const wide = window.matchMedia('(min-width: 721px)');
   const modules = new Map();
   const mounted = new Set();
   const listeners = new Map();
@@ -181,8 +182,9 @@ const Settings = (() => {
     const want = parse(location.hash);
     let id = want.id;
     if (S.restricted) id = 'security';
-    const listOnly = !id && !wide.matches && !S.restricted;
-    if (!id && wide.matches) id = 'connections';
+    // v8: no list-only view on a phone; the section strip is always there.
+    const listOnly = false;
+    if (!id) id = 'connections';
     document.body.classList.toggle('st-list', listOnly);
     document.body.classList.toggle('st-detail', !listOnly);
     for (const sec of document.querySelectorAll('[data-pane]')) sec.hidden = listOnly || sec.dataset.pane !== id;
@@ -263,6 +265,7 @@ const Settings = (() => {
     unrestrict() {
       if (S.user) S.user = { ...S.user, must_change_password: false };
       setRestricted(false);
+      if (S.shell && S.shell.unrestrict) S.shell.unrestrict();
       connections(true).catch(() => {});
     },
     liveSwitch: () => Promise.resolve(false), // replaced by settings-security.js

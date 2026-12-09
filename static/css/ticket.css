@@ -1,4 +1,4 @@
-/* Order ticket (ticket.js): Home, Portfolio and Trade. Owned by the ticket.
+/* Order ticket (ticket.js): Home, Portfolio and Trade. Owned by the ticket (P-trade in v8).
    One card that turns over: ticket -> review -> sending -> result. Inline in Trade's card
    (.ticket-inline) or in a UI.sheet (.ticket-sheet; a bottom sheet on a phone).
    Every ticket style lives here; the old .tk-* / .ticket-* rules in chart.css are no longer used. */
@@ -102,8 +102,27 @@
 .ticket .raw-reply summary{min-height:var(--tap)}
 
 /* In a sheet the ticket keeps to a calm width on desktop */
-@media (min-width:768px){
+@media (min-width:721px){
   .tkt-sheet{width:min(440px,calc(100vw - 48px))}
+}
+/* v8 density from 721px with a fine pointer: 30px sides, 32px fields, 28px fact rows, 38px send.
+   Touch screens keep the 44px targets (the coarse rules below and in app.css). */
+@media (min-width:721px) and (pointer:fine){
+  .ticket .stack{gap:var(--s3)}
+  .tkt-sides{padding:3px;border-radius:8px;border:0;background:var(--panel2)}
+  .tkt-side{min-height:30px;border-radius:6px;font-size:var(--t-sm)}
+  .tkt-side .icon{width:14px;height:14px}
+  .tkt-side[data-side=buy][aria-pressed=true],.tkt-side[data-side=sell][aria-pressed=true]{box-shadow:none}
+  .ticket .stepper-input{font-size:var(--t-sm);min-height:32px}
+  .tkt-kv>div{min-height:28px;font-size:12.5px}
+  .tkt-kv>div+div{border-top:0}
+  .tkt-kv dt{white-space:nowrap}
+  .tkt-kv dd{font-size:12.5px;font-weight:500}
+  .ticket .btn-lg.ticket-review,.ticket .btn-lg.ticket-send{min-height:38px;border-radius:8px}
+  .tkt-order{font-size:var(--t-lg)}
+  .tkt-bigic{width:44px;height:44px}
+  .tkt-bigic .icon{width:22px;height:22px}
+  .tkt-res-title{font-size:var(--t-card)}
 }
 @media (pointer:coarse){
   .tkt-chips .chip{min-height:var(--tap)}

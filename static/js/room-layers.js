@@ -32,7 +32,7 @@ const RoomLayers = (() => {
   const pct = (v) => (isNum(v) ? Math.round(v <= 1 ? v * 100 : v) : null);
   const timeEt = (ts) => (isNum(ts) && fmt() ? fmt().etHm(ts * 1000) : '');
   const cap = (s) => { const t = String(s || ''); return t ? t[0].toUpperCase() + t.slice(1) : ''; };
-  const phone = () => !(window.matchMedia && window.matchMedia('(min-width: 768px)').matches);
+  const phone = () => !(window.matchMedia && window.matchMedia('(min-width: 721px)').matches);
   const arrow = (v) => (window.UI && UI.arrow ? UI.arrow(v) : '');
 
   const RULE_WORD = {
@@ -464,7 +464,7 @@ const RoomLayers = (() => {
     bound = true;
     for (const name of ['data', 'steps', 'cursor', 'focus', 'layout', 'fullscreen']) Room.on(name, name === 'layout' ? schedule : update);
     window.addEventListener('themechange', schedule);
-    const mq = window.matchMedia && window.matchMedia('(min-width: 768px)');
+    const mq = window.matchMedia && window.matchMedia('(min-width: 721px)');
     if (mq && mq.addEventListener) mq.addEventListener('change', () => { lastHtml.plan = lastHtml.why = lastHtml.against = ''; update(); });
     update();
   }

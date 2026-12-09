@@ -1,7 +1,7 @@
-/* Trade page (v7 Ennead look; layout from v3.1 "Clear Signal"): the chart, its lanes and marker card, and the page around it.
-   Loaded after tokens.css, app.css and ticket.css. Mobile-first: min-width queries only (768 / 1280).
-   The overlay rules (.cs-*, .ln-*) are also what scripts/test-chart-signals.mjs renders.
-   The order ticket's own styles live in ticket.css; this file only places its card. */
+/* Trade page (v8 terminal): the chart, its overlay and marker card, and the page around it.
+   Loaded after tokens.css, app.css and ticket.css; trade-desk.css adds the v8 panels (watchlist tabs,
+   strategy lanes, book, journey, top of book). Breakpoints: phone to 720, tablet 721-1280, desktop 1281.
+   The overlay rules (.cs-*, .ln-*) are also what scripts/test-chart-signals.mjs renders. */
 
 /* The overlay test page (scripts/test-chart-signals.mjs) sizes its chart with this class. */
 .cp-chart{position:relative;height:max(360px,calc(100dvh - 400px));overflow:hidden;touch-action:pan-y}
@@ -94,7 +94,7 @@
 .cs-pnl{--c:var(--buy);--i:var(--buy-ink);position:absolute;padding:3px 10px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--c) 14%,var(--pop-bg));border:1px solid color-mix(in srgb,var(--c) 55%,transparent);color:var(--up);
   font:600 var(--t-xs)/1.2 var(--num);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity var(--d-press)}
 .cs-pnl.cs-loss{--c:var(--sell);--i:var(--sell-ink);color:var(--down)}
-.cs-pnl.cs-open{background:var(--c);border-color:transparent;color:var(--i);box-shadow:0 6px 18px -6px var(--c)}
+.cs-pnl.cs-open{background:var(--c);border-color:transparent;color:var(--i)}
 .cs-pnl.cs-quiet:not(.is-hot){opacity:0;visibility:hidden}
 .cs-pnl.is-hot:not(.cs-open){box-shadow:var(--sh-ctl)}
 
@@ -169,47 +169,65 @@
 .sd-bar u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-inline-start:-1px;background:var(--text)}
 @media (prefers-reduced-motion:reduce){.mc{animation:none}}
 
-/* ── page layout ─────────────────────────────────────────────────────────────────────── */
-/* Phone: one column in reading order (price, chart, position, signal, ticket by sheet, activity, news). */
-.trade-page.has-stick{padding-bottom:calc(64px + var(--s6) + var(--safe-bottom))}
-.tp-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4)}
-.tp-main{display:contents}
-.tp-head{order:1}.tp-chartcard{order:2}.tp-pos{order:3}.tp-sum{order:4}.tp-side{order:5}.tp-under{order:6}
-.tp-side{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
-.tp-under{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s4);min-width:0}
+/* ── page layout (v8 terminal) ───────────────────────────────────────────────────────── */
+/* Edge to edge: a quote strip, then panels divided by 1px hairlines (the grid's background shows
+   through its 1px gaps). Phone: one column in reading order (chart, lanes, book, journey, quote,
+   ticket by sheet, news). Tablet 721-1280: the chart column full width, the journey and order
+   columns side by side below. Desktop from 1281: chart | journey 348 | order 308. */
+.app-main.trade-page{max-width:none;padding:0}
+.trade-page.has-stick{padding-bottom:calc(72px + var(--s4) + var(--safe-bottom))}
+.tp-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.tp-main,.tp-jcol,.tp-side{display:flex;flex-direction:column;min-width:0;background:var(--panel)}
 .tp-meta{font-size:var(--t-xs);color:var(--text-3);font-variant-numeric:tabular-nums}
 .tp-loading{display:flex;flex-direction:column;gap:var(--s2);margin:0;padding:var(--s2) 0;font-size:var(--t-sm);color:var(--text-2)}
 .tp-loading .skeleton{height:14px}
 .tp-loading .skeleton:nth-child(2){width:60%}
 
-/* ── header: tile, symbol (the one switcher), the price as the hero, freshness ───────── */
-.tp-head{position:relative;display:flex;align-items:center;gap:var(--s2) var(--s3);min-width:0;container-type:inline-size}
-.tp-tile{width:36px;height:36px;border-radius:12px;font-size:11px}
-.tp-tile:empty{display:none}
+/* Cards inside the columns are flat panels: no frame, a hairline under each, a 44px head. */
+.tp-grid .card{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:0 14px 14px;background:var(--panel)}
+.tp-grid .card-h{min-height:44px;margin:0 -14px 12px;padding:0 14px;border-bottom:1px solid var(--line)}
+.tp-grid .card-title{font-size:13px}
+
+/* ── quote strip: symbol (the one switcher), price, top of book, the day, the account ── */
+.tp-strip{position:relative;z-index:6;display:flex;align-items:center;gap:var(--s4);min-height:60px;padding:6px calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));background:var(--panel);border-bottom:1px solid var(--line)}
+.tp-head{position:relative;display:flex;align-items:center;gap:var(--s2) var(--s3);flex:none;min-width:0}
+.tp-tile{display:none}
 .tp-title{margin:0;min-width:0;font-size:inherit;font-weight:inherit}
-.tp-symbtn{display:inline-flex;align-items:center;gap:6px;min-height:var(--tap);padding:0 var(--s2);border:1px solid transparent;border-radius:var(--r-ctl);
+.tp-symbtn{display:inline-flex;align-items:center;gap:4px;min-height:var(--tap);padding:0 6px;margin-left:-6px;border:1px solid transparent;border-radius:var(--r-ctl);
   background:transparent;color:var(--text);font:inherit;cursor:pointer}
-.tp-symbtn:hover,.tp-symbtn[aria-expanded=true]{background:var(--fill)}
-.tp-sym{font:600 22px/1.2 var(--font-display);letter-spacing:-.022em;color:var(--strong)}
-.tp-chev{color:var(--text-3);transition:transform var(--d-reveal) var(--e-out)}
+.tp-symbtn:hover,.tp-symbtn[aria-expanded=true]{background:var(--panel2)}
+.tp-sym{font:600 18px/1.2 var(--font);letter-spacing:-.01em;color:var(--strong)}
+.tp-chev{width:16px;height:16px;color:var(--dim);transition:transform var(--d-reveal) var(--e-out)}
 .tp-symbtn[aria-expanded=true] .tp-chev{transform:rotate(180deg)}
 .tp-symhint{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.tp-quote{display:flex;flex-direction:column;align-items:flex-end;gap:2px;min-width:0;margin-inline-start:auto;text-align:end}
-.tp-price{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:flex-end;gap:2px var(--s2);margin:0}
-.tp-last.hero{font-family:var(--font-display);font-size:22px;font-weight:600;letter-spacing:-.02em;padding:0 4px;margin:0 -4px;border-radius:8px}
+.tp-quote{display:flex;flex-direction:column;gap:1px;min-width:0}
+.tp-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--s2);margin:0}
+.tp-last.hero{font:600 22px/1.05 var(--num);letter-spacing:-.02em;color:var(--strong);padding:0 3px;margin:0 -3px;border-radius:4px}
 .tp-last:empty{display:none}
 .tp-chg .delta{font-size:var(--t-sm)}
-.tp-chg .arrow{width:9px;height:9px}
 .tp-chg:empty{display:none}
-.tp-qmeta{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px var(--s3);margin:0}
-.tp-ba{display:none;font-size:var(--t-xs);color:var(--text-3)}
-.tp-ba:empty{display:none}
-.tp-watchbtn{flex:none;width:var(--tap);min-width:var(--tap);padding:0}
+.tp-qmeta{display:flex;flex-wrap:wrap;align-items:center;gap:2px var(--s3);margin:0;font-size:var(--t-xs);color:var(--sub)}
+.tp-qmeta .fresh{font-size:var(--t-xs)}
+.tp-ba{display:none}
+.tp-watchbtn{flex:none;width:var(--tap);min-width:var(--tap);padding:0;border-color:transparent}
 .tp-watchbtn[hidden]{display:none}
 .tp-watchbtn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.tp-watchbtn[aria-pressed=true] .icon{fill:currentColor;color:var(--text)}
+.tp-watchbtn[aria-pressed=true] .icon{fill:currentColor;color:var(--accent-h)}
+.tp-figs{display:flex;align-items:center;gap:var(--s5);flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tp-figs::-webkit-scrollbar{display:none}
+.tp-stats,.tp-acct{display:flex;align-items:center;gap:var(--s5);flex:none;margin:0}
+.tp-acct{margin-left:auto;padding-left:var(--s5);border-left:1px solid var(--line);min-height:36px}
+.tp-stat{display:flex;flex-direction:column;gap:1px;white-space:nowrap}
+.tp-stat dt{font-size:var(--t-xs);color:var(--dim)}
+.tp-stat dd{margin:0;font:500 13px/1.35 var(--num);color:var(--text)}
+.tp-stat .delta{font-size:13px}
+.tp-x{color:var(--dim)}
+.tp-acct-src{padding:0 4px;border-radius:var(--r-chip);background:var(--panel3);color:var(--sub);font-size:12px}
+.tp-acct-none{font-family:var(--font);color:var(--sub);white-space:normal}
+.tp-sk{display:inline-block;width:72px;height:12px}
 
-.tp-switch{position:absolute;top:calc(var(--tap) + 6px);inset-inline-start:0;z-index:15;width:400px;max-width:100%;padding:var(--s3);border:1px solid var(--border-strong);border-radius:var(--r-pop);
+/* The symbol switcher: a popover under the symbol. */
+.tp-switch{position:absolute;top:calc(100% + 6px);inset-inline-start:0;z-index:40;width:400px;max-width:calc(100vw - 24px);padding:var(--s3);border:1px solid var(--border-strong);border-radius:var(--r-pop);
   background:var(--pop-bg);box-shadow:var(--sh-2)}
 .tp-switch[hidden]{display:none}
 .tp-find{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);padding:0 var(--s3);border:1px solid var(--border-control);border-radius:var(--r-ctl);background:var(--well);color:var(--text-3)}
@@ -218,26 +236,33 @@
 .tp-find-input::placeholder{color:var(--text-3);text-transform:none}
 .tp-find-hint{margin:var(--s2) 10px 0;font-size:var(--t-xs);color:var(--text-2)}
 .tp-find-hint:empty{display:none}
-.tp-switch-label{margin:0;padding:var(--s3) 10px var(--s1);font-size:var(--t-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
+.tp-switch-label{margin:0;padding:var(--s3) 10px var(--s1);font-size:var(--t-xs);font-weight:600;color:var(--text-3)}
 .tp-switch-label[hidden]{display:none}
 .tp-watch{list-style:none;margin:0;padding:0;max-height:min(46dvh,352px);overflow-y:auto}
 .tp-watch li[hidden]{display:none}
 .tp-wrow{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);padding:0 10px;border:0;border-radius:var(--r-ctl);background:transparent;color:var(--text);font:400 var(--t-md) var(--font);text-align:start;cursor:pointer}
-.tp-wrow:hover{background:var(--fill)}
+.tp-wrow:hover{background:var(--panel2)}
 .tp-wrow:focus-visible{outline-offset:-2px}
-.tp-wrow[aria-current=true]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.tp-wrow[aria-current=true]{background:var(--accent-soft)}
 .tp-wsym{flex:none;min-width:56px;font-weight:600}
 .tp-wnow{flex:1;min-width:0;font-size:var(--t-xs);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tp-wlast{flex:none;font-size:var(--t-sm)}
 .tp-wchg{flex:none;min-width:76px;display:flex;justify-content:flex-end}
-.tp-wchg .delta{font-size:var(--t-xs)}
 
-/* ── chart card: candle size, Chart options, OHLC, chart, key ─────────────────────────── */
-/* The card lets the marker card spill below it (app.css clips .card). */
-.tp-chartcard{position:relative;z-index:2;display:flex;flex-direction:column;overflow:visible;padding:var(--s3)}
-.tp-tools{display:flex;align-items:center;gap:var(--s2);margin-bottom:var(--s2)}
+/* ── chart panel: candle size, line toggles, Chart options, OHLC, chart, lanes, key ───── */
+/* The panel lets the marker card spill below it (app.css clips .card). */
+.tp-grid .tp-chartcard{position:relative;z-index:2;display:flex;flex-direction:column;overflow:visible;padding:0}
+.tp-tools{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line)}
 .tp-tf{flex:1 1 auto;min-width:0}
-.tp-tf .seg-btn{flex:1 1 0;min-height:var(--tap)}
+.tp-tf .seg-btn{flex:1 1 0}
+.tp-chips{display:none}
+.tp-chip i{display:block;width:12px;height:2px;flex:none;border-radius:1px;background:currentColor}
+.tp-chip-ema9 i{background:var(--accent)}
+.tp-chip-sma20 i{background:var(--text-3)}
+.tp-chip-vwap i{background:var(--agent-technical)}
+.tp-chip-volume i,.tp-chip-levels i{display:none}
+.tp-chip[aria-pressed=false]{color:var(--dim)}
+.tp-chip:disabled{opacity:.45;cursor:not-allowed}
 .tp-optwrap{position:relative;flex:none;margin-inline-start:auto}
 .tp-opts-btn{gap:6px;width:var(--tap);min-height:var(--tap);padding:0}
 .tp-opts-l,.tp-opts-n,.tp-opts-chev{display:none}
@@ -245,7 +270,7 @@
 .tp-opts-btn[aria-expanded=true] .tp-opts-chev{transform:rotate(180deg)}
 .tp-opts{right:0;top:calc(100% + 6px);width:min(320px,calc(100vw - 32px));max-height:min(70dvh,560px);overflow-y:auto}
 .tp-opts[hidden]{display:none}
-.tp-ohlcrow{display:none;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s4);min-height:20px;padding:0 var(--s1) var(--s1)}
+.tp-ohlcrow{display:none;align-items:center;flex-wrap:wrap;gap:var(--s1) var(--s4);min-height:28px;padding:4px 12px}
 .tp-ohlc{flex:0 1 auto}
 .tp-key-lines{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px var(--s3);font-size:var(--t-xs);color:var(--text-3)}
 .tp-key-lines:empty{display:none}
@@ -253,11 +278,15 @@
 .tp-line i{display:block;width:14px;height:2px;flex:none;border-radius:1px;background:var(--text-3)}
 .tp-line-ema9 i{background:var(--accent)}
 .tp-line-vwap i{background:var(--agent-technical)}
-.tp-chartwrap{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-.tp-chart{position:relative;flex:1 1 auto;height:clamp(340px,54dvh,420px);overflow:hidden;touch-action:pan-y}
+.tp-chartwrap{position:relative;display:flex;flex-direction:column;flex:none;min-height:0}
+.tp-chart{position:relative;height:clamp(300px,calc(100dvh - 480px),400px);overflow:hidden;touch-action:pan-y}
 .tp-msg{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:var(--s6);text-align:center;color:var(--text-2);background:var(--panel);font-size:var(--t-sm)}
 .tp-msg[hidden]{display:none}
-.tp-key{margin-top:var(--s2);padding:var(--s3) var(--s1) 0;border-top:1px solid var(--border);font-size:var(--t-xs);color:var(--text-3)}
+/* A journey step's moment, marked on the chart. */
+.tp-cursor{position:absolute;top:0;bottom:28px;width:0;border-left:1px dashed var(--accent-line);pointer-events:none;z-index:4}
+.tp-cursor[hidden]{display:none}
+.tp-cursor span{position:absolute;top:6px;left:6px;white-space:nowrap;padding:1px 6px;border-radius:var(--r-chip);background:var(--accent);color:var(--accent-ink);font-size:12px;font-weight:500}
+.tp-key{padding:8px 12px;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
 .tp-key-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:0}
 .tp-k{display:inline-flex;align-items:center;gap:6px}
 .tp-k[hidden]{display:none}
@@ -272,12 +301,13 @@
 .tp-key-note{margin:var(--s1) 0 0}
 
 /* ── your position: a strip under the chart ──────────────────────────────────────────── */
-.tp-pos{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s3) var(--s4);padding:var(--s3) var(--s4)}
+.tp-grid .tp-pos{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--s2) var(--s4);padding:10px 14px}
 .tp-pos[hidden]{display:none}
 .tp-pos-main,.tp-pos-pl{min-width:0}
 .tp-pos-pl{text-align:end}
-.tp-pos-label{margin:0;font-size:var(--t-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--text-3)}
-.tp-pos-qty{display:inline-flex;align-items:center;min-height:var(--tap);font-weight:600;color:var(--accent);text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
+.tp-pos-label{margin:0;font-size:var(--t-xs);font-weight:500;color:var(--text-3)}
+.tp-pos-qty{display:inline-flex;align-items:center;min-height:var(--tap);font-weight:600;color:var(--accent-h);text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px}
+html[data-theme=light] .tp-pos-qty{color:var(--accent)}
 .tp-pos-held{display:block;font-size:var(--t-xs);color:var(--text-2)}
 .tp-pos-fig{margin:2px 0 0;font-weight:600}
 .tp-pos-fig .delta{font-size:var(--t-md)}
@@ -292,30 +322,30 @@
 .tp-pos-act{grid-column:1 / -1;display:flex;justify-content:flex-end}
 .tp-pos-act:empty{display:none}
 
-/* ── phone: the signal in one line under the chart ───────────────────────────────────── */
-.tp-sum{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4)}
+/* ── phone and tablet: the signal in one line under the chart ────────────────────────── */
+.tp-grid .tp-sum{display:flex;align-items:center;gap:var(--s3);padding:10px 14px}
 .tp-sum:empty{display:none}
 .tp-sum-main{flex:1;min-width:0}
-.tp-sum-call{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--t-card);font-weight:700}
+.tp-sum-call{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);font-size:var(--t-sm);font-weight:600}
 .tp-sum-call .up{color:var(--up)}.tp-sum-call .down{color:var(--down)}
-.tp-sum-text{margin:2px 0 0;font-size:var(--t-sm);color:var(--text-2)}
+.tp-sum-text{margin:2px 0 0;font-size:var(--t-xs);color:var(--text-2)}
 .tp-sum .btn{flex:none}
 
-/* ── order ticket card (ticket.js styles the ticket itself) ──────────────────────────── */
+/* ── order ticket panel (ticket.js styles the ticket itself) ─────────────────────────── */
 .tp-ticket{display:none}
-.tp-ticket .card-h{margin-bottom:var(--s3)}
+.tp-grid .tp-ticket .card-h{margin-bottom:12px}
 .tp-viewonly{margin:0}
 .tp-viewonly[hidden]{display:none}
 
-/* ── signal card ─────────────────────────────────────────────────────────────────────── */
+/* ── signal panel ────────────────────────────────────────────────────────────────────── */
 .tp-signal:focus{outline:none}
 .tp-signal:focus-visible{outline:var(--focus-ring);outline-offset:-2px}
 .tp-sig{display:flex;flex-direction:column}
 .tp-call{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:6px}
-.tp-call-word{font:600 var(--t-xl)/1.2 var(--font-display);letter-spacing:-.025em;color:var(--text)}
+.tp-call-word{font:600 var(--t-lg)/1.25 var(--font);letter-spacing:-.01em;color:var(--text)}
 .tp-call-word.up{color:var(--up)}.tp-call-word.down{color:var(--down)}
 .tp-call .pill:not([class*=pill-]){background:transparent;box-shadow:inset 0 0 0 1px var(--border-strong);color:var(--text-2)}
-.tp-why{margin:0 0 14px;font-size:var(--t-sm);color:var(--text-2);overflow-wrap:anywhere}
+.tp-why{margin:0 0 12px;font-size:var(--t-sm);color:var(--text-2);overflow-wrap:anywhere}
 .tp-why code,.tp-input-sub code{font-size:var(--t-xs)}
 /* Sell to Buy: where the inputs lean. The knob's place is set by script. */
 .lean{position:relative;height:6px;margin:var(--s1) var(--s2) 0;border-radius:3px;background:var(--fill-2)}
@@ -339,12 +369,12 @@
 .tp-sig>.btn-block{margin-top:var(--s2)}
 .tp-sig>.notice{margin:0 0 var(--s3)}
 
-/* ── activity and news, under the chart ──────────────────────────────────────────────── */
-.tp-alist{list-style:none;margin:0;padding:0}
-.tp-arow{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);padding:10px var(--s1);border:0;border-top:1px solid var(--border);border-radius:0;background:none;
+/* ── activity and news ───────────────────────────────────────────────────────────────── */
+.tp-alist{list-style:none;margin:-12px -14px 0;padding:0}
+.tp-arow{display:flex;align-items:center;gap:10px;width:100%;min-height:var(--tap);padding:8px 14px;border:0;border-top:1px solid var(--border);border-radius:0;background:none;
   color:var(--text);font:400 var(--t-md) var(--font);text-align:start;cursor:pointer}
 .tp-alist li:first-child .tp-arow{border-top:0}
-.tp-arow:hover{background:var(--fill)}
+.tp-arow:hover{background:var(--panel2)}
 .tp-arow:focus-visible{outline-offset:-2px}
 .tp-arow.is-flash{background:var(--accent-soft)}
 .tp-atime{flex:none;min-width:44px;font-size:var(--t-xs);color:var(--text-3)}
@@ -352,7 +382,7 @@
 .tp-asub{display:block;font-size:var(--t-xs);color:var(--text-3)}
 .tp-aside{flex:none;display:inline-flex}
 .tp-arow .sig{flex:none}
-.tp-aquiet{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) 10px;padding:10px var(--s1) 0;border-top:1px solid var(--border);font-size:var(--t-sm);color:var(--text-3)}
+.tp-aquiet{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) 10px;padding:10px 0 0;border-top:1px solid var(--border);font-size:var(--t-sm);color:var(--text-3)}
 .tp-aquiet:first-child{border-top:0;padding-top:0}
 .tp-aquiet>.icon{flex:none}
 .tp-aquiet p{flex:1 1 200px;min-width:0;margin:0}
@@ -360,81 +390,75 @@
 .tp-judged:empty{display:none}
 .tp-judged-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-bottom:6px}
 .tp-judged .tp-why{margin-bottom:var(--s2)}
-.tp-nlist{list-style:none;margin:0;padding:0}
-.tp-nlist li{padding:10px 0;border-top:1px solid var(--border)}
+.tp-nlist{list-style:none;margin:-12px -14px 0;padding:0}
+.tp-nlist li{padding:10px 14px;border-top:1px solid var(--border)}
 .tp-nlist li:first-child{border-top:0}
-.tp-nlist a,.tp-ntitle{display:inline-block;min-height:24px;color:var(--text);font-weight:600;text-decoration:none;overflow-wrap:anywhere}
+.tp-nlist a,.tp-ntitle{display:inline-block;min-height:24px;color:var(--text);font-weight:500;line-height:1.35;text-decoration:none;overflow-wrap:anywhere}
 .tp-nlist a:hover{text-decoration:underline}
-.tp-nmeta{font-size:var(--t-xs);color:var(--text-3)}
+.tp-nmeta{margin-top:2px;font-size:var(--t-xs);color:var(--text-3)}
+.tp-nread{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .tp-news-foot{margin-top:var(--s3)}
 .tp-news-foot .btn{width:100%}
 
 /* ── phone: Buy and Sell stay within reach, above the tab bar ─────────────────────────── */
 .tp-stick{position:fixed;left:0;right:0;bottom:0;z-index:25;display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);
-  padding:12px calc(var(--s4) + var(--safe-right)) calc(12px + var(--bar-h) + var(--safe-bottom)) calc(var(--s4) + var(--safe-left));background:var(--shell);border-top:1px solid var(--border)}
+  padding:12px calc(var(--s4) + var(--safe-right)) calc(12px + var(--bar-h) + var(--safe-bottom)) calc(var(--s4) + var(--safe-left));background:var(--panel);border-top:1px solid var(--line)}
 .tp-stick[hidden]{display:none}
 .tp-stick .btn{min-height:48px}
 
-@media (min-width:768px){
-  .trade-page.has-stick{padding-bottom:var(--s7)}
+@media (max-width:720px){
+  .tp-strip{gap:var(--s3)}
+  .tp-acct{padding-left:var(--s4);gap:var(--s4)}
+  .tp-stats{gap:var(--s4)}
+}
+@media (min-width:721px){
+  .trade-page.has-stick{padding-bottom:0}
   .tp-stick{display:none}
-  .tp-head{gap:var(--s2) var(--s4)}
-  .tp-tile{width:48px;height:48px;border-radius:14px;font-size:var(--t-sm)}
-  .tp-symbtn{min-height:48px}
-  .tp-sym{font-size:clamp(24px,2.1vw,30px)}
-  .tp-quote{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s4);margin-inline-start:var(--s2);text-align:start}
-  .tp-price{justify-content:flex-start;gap:var(--s1) var(--s3)}
-  .tp-last.hero{font-size:36px;letter-spacing:-.03em}
-  .tp-chg .delta{font-size:16px}
-  .tp-chg .arrow{width:10px;height:10px}
-  .tp-qmeta{justify-content:flex-start}
-  .tp-ba{display:inline}
-  .tp-ba:empty{display:none}
-  .tp-quote{flex:0 1 auto}
-  .tp-watchbtn{width:auto;padding:0 var(--s3);margin-inline-start:auto;gap:var(--s2)}
-  .tp-watchbtn>span{position:static;width:auto;height:auto;overflow:visible;clip:auto}
-  .tp-switch{top:58px}
-  .tp-chartcard{padding:var(--s3) var(--s4) var(--s4)}
+  .tp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tp-main{grid-column:1 / -1}
+  .tp-strip{gap:var(--s5);padding-left:calc(16px + var(--safe-left));padding-right:calc(16px + var(--safe-right))}
+  .tp-symbtn{min-height:36px}
+  .tp-sym{font-size:20px}
+  .tp-last.hero{font-size:26px}
+  .tp-watchbtn{width:32px;min-width:32px;min-height:32px}
   .tp-tf{flex:none}
-  .tp-tf .seg-btn{flex:none;min-height:36px}
-  .tp-opts-btn{width:auto;padding:0 var(--s3)}
-  .tp-opts-l,.tp-opts-chev{display:inline}
+  .tp-tf .seg-btn{flex:none;min-height:28px;padding:0 9px}
+  .tp-chips{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .tp-chips::-webkit-scrollbar{display:none}
+  .tp-chip{flex:none;min-height:28px;padding:0 9px}
+  .tp-opts-btn{width:auto;min-height:28px;padding:0 9px}
   .tp-opts-n{display:inline-flex}
   .tp-opts{width:340px}
   .tp-ohlcrow{display:flex}
-  .tp-chart{height:clamp(440px,calc(100dvh - 400px),620px)}
-  .tp-pos{grid-template-columns:auto auto minmax(160px,1fr) auto;padding:var(--s3) var(--s5)}
+  .tp-chart{height:clamp(380px,calc(100dvh - var(--sticky-top) - 500px),560px)}
+  .tp-grid .tp-pos{grid-template-columns:auto auto minmax(160px,1fr) auto}
   .tp-pos-pl{text-align:start}
   .tp-pos-track{grid-column:auto}
   .tp-pos-act{grid-column:auto}
   .tp-ticket{display:block}
-  .tp-side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-  .tp-under{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .tp-atime{min-width:52px}
   .tp-news-foot .btn{width:auto}
 }
-@media (min-width:768px) and (hover:hover) and (pointer:fine){
-  .mc-pick,.mc-more summary{min-height:36px}
+@media (min-width:721px) and (pointer:coarse){
+  .tp-tf .seg-btn,.tp-chip,.tp-opts-btn,.tp-watchbtn,.tp-symbtn{min-height:var(--tap)}
+  .tp-watchbtn{width:var(--tap);min-width:var(--tap)}
 }
-/* 1280, not 1024: with the v7 rail (72px from 768, 244px from 1181) a 1024 window leaves the chart too narrow beside the ticket. */
-@media (min-width:1280px){
-  /* Two columns: the chart (with the position strip and the activity under it), and the ticket and
-     the signal beside it. The chart card fills the window so the time axis is never below the fold. */
-  .tp-grid{grid-template-columns:minmax(0,1fr) minmax(340px,392px);align-items:start;gap:var(--s6)}
-  .tp-main{display:flex;flex-direction:column;gap:var(--s4);min-width:0}
-  .tp-side{display:flex}
-  .tp-sum{display:none}
-  .tp-chartcard{height:calc(100dvh - var(--sticky-top) - 140px);min-height:540px;max-height:940px}
-  .tp-chart{flex:1 1 0;height:auto;min-height:360px}
-  .tp-ticket,.tp-signal{padding:var(--s5)}
+@media (min-width:721px) and (hover:hover) and (pointer:fine){
+  .mc-pick,.mc-more summary{min-height:36px}
+  .tp-input{min-height:36px}
+  .tp-arow{min-height:36px}
+}
+@media (min-width:1281px){
+  /* Three columns: the chart (lanes and book under it), the journey, the order column. The chart
+     takes what the first screen leaves after the strip, the tabs, the lanes and the book's tabs. */
+  .tp-grid{grid-template-columns:minmax(0,1fr) 348px 308px}
+  .tp-main{grid-column:auto}
+  .tp-grid .tp-sum{display:none}
+  .tp-chart{height:clamp(360px,calc(100dvh - var(--sticky-top) - 380px),780px)}
+}
+@media (min-width:1600px){
+  .tp-opts-l,.tp-opts-chev{display:inline}
 }
 @media (prefers-reduced-motion:reduce){
   .tp-chev,.tp-opts-chev{transition:none}
-}
-
-/* The header stays on one row: a narrow header drops bid/ask, then the watchlist label (the star stays). */
-@container (max-width:900px){.tp-ba{display:none}}
-@container (max-width:640px){
-  .tp-watchbtn{width:var(--tap);padding:0}
-  .tp-watchbtn>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 }

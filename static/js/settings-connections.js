@@ -354,9 +354,9 @@
     if (box.hidden) return;
     const on = S.sel.newsbot_allow_any_model;
     box.innerHTML = `<div class="cx-row">
-        <div class="cx-card-main"><h4 class="cx-name" id="cx-anymodel-t">Let the news bot place orders with any model</h4>
-          <p class="cx-sub" id="cx-anymodel-why">${on ? 'On: the news bot may place orders using whichever model reads the headline.'
-    : `Off (recommended): the news bot places orders only when ${TYPESAFE} reads the headline, and sends signals only with any other model.`}</p></div>
+        <div class="cx-card-main"><h4 class="cx-name" id="cx-anymodel-t">News bot: use any model</h4>
+          <p class="cx-sub" id="cx-anymodel-why">${on ? `On: the first model in the reading order reads each headline, and the news bot may place orders on its score. ${TYPESAFE} is not needed.`
+    : `Off: the ${TYPESAFE} logic. The news bot places orders only when ${TYPESAFE} reads the headline; with any other model it reads the news and sends signals only.`}</p></div>
         <div class="cx-card-act"><label class="switch cx-switch" for="cx-anymodel"><input class="switch-input" type="checkbox" role="switch" id="cx-anymodel" data-act="anymodel"${on ? ' checked' : ''}${Settings.canWrite() ? '' : ' disabled'} aria-labelledby="cx-anymodel-t" aria-describedby="cx-anymodel-why"><span class="switch-track" aria-hidden="true"></span></label></div>
       </div>`;
   }
@@ -512,7 +512,7 @@
     }
     if (t.dataset.act === 'anymodel') {
       const want = t.checked;
-      if (want && !(await Settings.confirm({ title: 'Let the news bot place orders with any model?', text: `Its order thresholds were tuned with ${TYPESAFE}. Other models are less reliable on a single headline, so orders may be placed on weaker evidence.`, ok: 'Allow orders', danger: true }))) { t.checked = false; return; }
+      if (want && !(await Settings.confirm({ title: 'Use any model for the news bot?', text: `Its order thresholds were tuned with ${TYPESAFE}. Other models are less reliable on a single headline, so orders may be placed on weaker evidence.`, ok: 'Allow orders', danger: true }))) { t.checked = false; return; }
       t.disabled = true;
       try { Settings.setSelection(await API.setSelection({ newsbot_allow_any_model: want })); } catch (err) {
         if (err.redirecting) return;

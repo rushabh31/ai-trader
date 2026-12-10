@@ -148,15 +148,27 @@ pub fn agent_settings() -> AgentSettings {
     }
 }
 
-pub fn newsbot_start_blocker() -> Option<&'static str> {
-    if market_feed::demo_mode_enabled() {
+/// Why the news bot cannot start, or None. Judged the way the bot itself resolves its
+/// setup (`newsbot::owner_setup`): the Alpaca keys and the reading order the owner saved
+/// in Settings first, the server environment second. Any connected model can read the
+/// headlines; Typesafe is not required.
+pub fn newsbot_start_blocker(owner: &UserRuntime) -> Option<&'static str> {
+    newsbot_blocker(
+        market_feed::demo_mode_enabled(),
+        matches!(owner.data.market, crate::clients::MarketData::User(_)) || alpaca_configured(),
+        owner.data.model.is_some() || jev::is_configured(),
+    )
+}
+
+fn newsbot_blocker(demo: bool, alpaca: bool, judge: bool) -> Option<&'static str> {
+    if demo {
         return Some("demo mode (DESK_DEMO_MODE=true) has no real news stream");
     }
-    if !alpaca_configured() {
-        return Some("ALPACA_API_KEY / ALPACA_SECRET_KEY are not set");
+    if !alpaca {
+        return Some("no Alpaca keys: connect Alpaca in Settings > Connections (or set ALPACA_API_KEY / ALPACA_SECRET_KEY)");
     }
-    if !jev::is_configured() {
-        return Some("TYPESAFE_API_KEY is not set (Jev judges every headline)");
+    if !judge {
+        return Some("no model to read headlines: connect a model in Settings > Connections (or set TYPESAFE_API_KEY)");
     }
     None
 }
@@ -500,7 +512,7 @@ pub fn newsbot_status(journal: &Journal) -> Value {
 
 pub async fn judge_symbol(data: &UserData, symbol: &str) -> Result<Value, ApiError> {
     if data.model.is_none() {
-        return Err(ApiError::bad(if data.owner { "TYPESAFE_API_KEY is not set: Jev is needed to judge headlines." } else { MODEL_NOT_CONNECTED }));
+        return Err(ApiError::bad(if data.owner { "No model is connected to read headlines: connect one in Settings > Connections (or set TYPESAFE_API_KEY)." } else { MODEL_NOT_CONNECTED }));
     }
     // The server's bot settings are the owner's (fact 10); others judge with the defaults.
     let settings = if data.owner { bot_settings().unwrap_or_default() } else { Settings::default() };
@@ -1097,7 +1109,7 @@ impl Desk {
         debug_assert!(owner.is_owner());
         let settings = agent_settings();
         if settings.start_newsbot {
-            match newsbot_start_blocker() {
+            match newsbot_start_blocker(owner) {
                 Some(b) => self.hub.system_event_to(OWNER_ID, &format!("News bot not started: {b}"), "warning"),
                 None => {
                     self.proc.start();
@@ -1700,7 +1712,7 @@ async fn newsbot_process(State(d): State<AppState>, who: Who, Json(req): Json<Pr
     require_newsbot_owner(&d, &who, "newsbot/process")?;
     let rt = d.rt(&who.user)?;
     if req.run {
-        if let Some(b) = newsbot_start_blocker() {
+        if let Some(b) = newsbot_start_blocker(&rt) {
             d.audit(&who, "newsbot_process", "error", json!({"run": true}));
             return Err(ApiError::bad(format!("Cannot start the news bot: {b}")));
         }
@@ -2411,6 +2423,15 @@ pub async fn serve() -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn newsbot_start_needs_alpaca_and_any_model_not_typesafe_env_keys() {
+        assert!(newsbot_blocker(true, true, true).unwrap().contains("demo"));
+        assert!(newsbot_blocker(false, false, true).unwrap().contains("Alpaca"));
+        assert!(newsbot_blocker(false, true, false).unwrap().contains("model"));
+        // Keys saved in Settings and any connected model are enough.
+        assert_eq!(newsbot_blocker(false, true, true), None);
+    }
+
     use super::*;
     use crate::alpaca::Broker;
     use crate::auth::testing::{add_user, auth_in, sign_in, TestUser};

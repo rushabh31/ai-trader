@@ -29,8 +29,13 @@ can use), it runs on `.env` alone: the env keys, Jev, and the `NEWSBOT_*` thresh
 The buy thresholds were tuned on Jev, and chat models are less well calibrated for single-headline
 trades. So when the first judge is not Typesafe, the bot runs **signals only**: it journals what it
 would do and places nothing, and its status says "Signals only: thresholds are calibrated for Jev".
-The owner can allow any model with **Let the news bot order with any model** in Connections, which
-shows that warning next to it.
+The owner can switch that off with **News bot: use any model** in Settings → Connections. With it
+on, the first model in the reading order reads each headline and the bot may place orders on its
+score; Typesafe is not needed. With it off, the Typesafe logic above stays as it is.
+
+Starting the bot from the desk needs two things only: Alpaca keys (saved in Connections, or in
+`.env`) and at least one model that can read headlines (any connected model, or `TYPESAFE_API_KEY`
+in `.env`).
 
 The pre-close flatten follows the execution mode the bot started with. If the bot later drops to
 signals only (for example you change the first judge), the positions it already opened are still

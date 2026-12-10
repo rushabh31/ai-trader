@@ -45,10 +45,10 @@ export default function HomePage() {
       </div>
 
       <section className="mx-auto flex max-w-5xl flex-col items-center px-6 pb-10 pt-20 text-center">
-        <Logo size={108} className="drop-shadow-[0_10px_30px_rgba(91,69,224,0.45)]" />
-        <h1 aria-label={appName} className="mt-6 flex items-center gap-[0.22em] text-5xl font-bold tracking-[-0.04em] sm:text-7xl">
-          <span aria-hidden="true">{appName.replace(/\s*AI$/, '')}</span>
-          <span aria-hidden="true" className="rounded-2xl bg-[#9b87f5] px-[0.3em] pb-[0.12em] pt-[0.1em] text-[0.5em] tracking-normal text-[#17132f]">AI</span>
+        <Logo size={96} />
+        <h1 aria-label={appName} className="mt-6 text-5xl font-semibold tracking-[-0.04em] sm:text-7xl">
+          <span aria-hidden="true">{appName.replace(/\s*AI$/, '').toLowerCase()}</span>
+          <span aria-hidden="true" className="ml-[0.22em] font-normal text-[#5148E0] dark:text-[#8F88FF]">ai</span>
         </h1>
         <p className="mt-5 text-2xl text-fd-muted-foreground sm:text-3xl">
           AI agents trade your desk. <span className="font-semibold text-fd-primary">Your limits</span> decide.

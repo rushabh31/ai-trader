@@ -338,7 +338,7 @@
       <section class="st-group" data-s="sessions-card" aria-labelledby="sc-h-dev">
         <div class="st-group-row"><div><h3 class="st-group-h" id="sc-h-dev">Signed-in devices</h3><p class="st-group-sub">Every browser signed in as you. Sign out any you do not recognise.</p></div>
           <button type="button" class="btn btn-sm" data-s="others">Sign out everywhere else…</button></div>
-        <div class="card st-card sc-dev-card"><ul class="list st-sessions" data-s="sessions"><li>${Settings.skeleton(2, 'st-skel-flat')}</li></ul></div>
+        <div class="card st-card sc-dev-card"><ul class="list st-sessions scroll-box" data-s="sessions" tabindex="0" role="region" aria-label="Signed-in devices"><li>${Settings.skeleton(2, 'st-skel-flat')}</li></ul></div>
       </section>${Settings.user && Settings.user.role === 'admin' ? `
       <section class="st-group sc-admin" data-s="admin-card" aria-labelledby="sc-h-admin">
         <h3 class="st-group-h" id="sc-h-admin">People on this desk</h3>
@@ -534,7 +534,7 @@
   function mountActivity(root) {
     act.root = root;
     root.innerHTML = `<div class="card st-card ac-card">
-      <ul class="ac-list" data-a="list"><li>${Settings.skeleton(5, 'st-skel-flat')}</li></ul>
+      <ul class="ac-list scroll-box" data-a="list" tabindex="0" role="region" aria-label="Activity"><li>${Settings.skeleton(5, 'st-skel-flat')}</li></ul>
       <div class="ac-foot"><button type="button" class="btn btn-sm" data-a="more" hidden>Show older</button></div></div>`;
     root.querySelector('[data-a="more"]').addEventListener('click', async (e) => {
       const b = e.currentTarget;

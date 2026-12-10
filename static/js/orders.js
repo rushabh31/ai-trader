@@ -102,6 +102,8 @@
    * row as a card and shows data-label before each cell, so the explicit roles keep the table
    * semantics there.
    */
+  /** Each table scrolls inside its own capped box (app.css .scroll-box); this names the box for the keyboard. */
+  const BOX_LABEL = { pos: 'Holdings', ord: 'Open orders', cls: 'Closed trades', his: 'Order history' };
   function table(kind, cols, rows) {
     const head = cols.map((c) => `<th scope="col" role="columnheader"${c.cls ? ` class="${c.cls}"` : ''}>${c.sr ? `<span class="sr-only">${esc(c.label)}</span>` : esc(c.label)}</th>`).join('');
     const body = rows.map((r) => {
@@ -117,13 +119,15 @@
       }).join('');
       return `<tr role="row"${row.cls ? ` class="${row.cls}"` : ''}${row.attrs || ''}>${tds}</tr>${row.after || ''}`;
     }).join('');
-    return `<div class="table-wrap pf-wrap"><table class="table pf-table pf-table-${kind}" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${body}</tbody></table></div>`;
+    return `<div class="table-wrap pf-wrap scroll-box" tabindex="0" role="region" aria-label="${BOX_LABEL[kind] || 'List'}" data-key="box-${kind}"><table class="table pf-table pf-table-${kind}" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${body}</tbody></table></div>`;
   }
-  /** Repaint a region without losing keyboard focus on one of its controls. */
+  /** Repaint a region without losing keyboard focus on one of its controls, or the scroll position of its box. */
   function swap(node, html) {
     const key = node.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const pos = [...node.querySelectorAll('.scroll-box[data-key]')].map((b) => [b.dataset.key, b.scrollTop, b.scrollLeft]);
     node.innerHTML = html;
     node.removeAttribute('aria-busy');
+    pos.forEach(([k, top, left]) => { const b = node.querySelector(`.scroll-box[data-key="${k}"]`); if (b) { b.scrollTop = top; b.scrollLeft = left; } });
     if (key) node.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   }
 
@@ -664,7 +668,7 @@
       + (cash === null ? '' : `<tr><th scope="row"><span class="pf-sw pf-tone-cash" aria-hidden="true"></span><b class="pf-sym">Cash</b></th>`
         + `<td class="pf-a-who">${cash < 0 ? 'Borrowed from the broker' : 'Free to use'}</td><td class="r num">${esc(fmt.money(cash))}</td><td class="r num">${cash > 0 ? esc(pct(cash)) : dash}</td></tr>`);
     swap(body, `<div class="pf-abar" role="img" aria-label="${esc(`Share of portfolio: ${label}`)}">${segs}</div>`
-      + `<div class="table-wrap pf-wrap pf-a-wrap"><table class="table pf-a-table"><caption class="sr-only">Share of portfolio</caption><thead class="sr-only"><tr><th scope="col">Holding</th><th scope="col">Opened by</th><th scope="col">Value</th><th scope="col">Share</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+      + `<div class="table-wrap pf-wrap pf-a-wrap scroll-box" tabindex="0" role="region" aria-label="Share of portfolio" data-key="box-alloc"><table class="table pf-a-table"><caption class="sr-only">Share of portfolio</caption><thead class="sr-only"><tr><th scope="col">Holding</th><th scope="col">Opened by</th><th scope="col">Value</th><th scope="col">Share</th></tr></thead><tbody>${rows}</tbody></table></div>`);
     body.querySelectorAll('.pf-abar [data-w]').forEach((n) => n.style.setProperty('--w', n.dataset.w));
   }
 
@@ -1297,7 +1301,14 @@
       return;
     }
     if (e.target.closest('[data-sel-cancel]')) { cancelMany([...S.selected]); return; }
-    if (e.target.closest('[data-older]')) { S.shown += PAGE; paintHistory(); }
+    if (e.target.closest('[data-older]')) {
+      const from = S.shown;
+      S.shown += PAGE;
+      paintHistory();
+      // The older rows land below in the history box: bring the first of them to the top of the box.
+      const box = $('hist-body').querySelector('.scroll-box'), row = box?.querySelectorAll('tbody tr')[from];
+      if (row) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.querySelector('thead')?.getBoundingClientRect().height || 0);
+    }
   });
   $('open-body').addEventListener('change', (e) => {
     const box = e.target.closest('[data-sel]');

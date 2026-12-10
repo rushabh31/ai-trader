@@ -73,6 +73,11 @@ body[data-page=portfolio] .app-main{max-width:none;padding:0 var(--safe-right) 0
 .pf-empty .empty-state{padding-inline:0}
 .pf-foot{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;min-height:44px;padding:6px 14px;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--dim)}
 .pf .table-wrap{position:relative;margin:0} /* keeps .sr-only cells inside the scroller */
+/* Every list scrolls inside its own box (.scroll-box, app.css: default cap min(60dvh,520px)).
+   The split beside the value chart is capped lower so it does not stretch that row. */
+.pf-a-wrap.scroll-box{--box-h:min(50dvh,300px)}
+/* A lots table nested in a holdings row keeps a plain header: only the outer header sticks. */
+.scroll-box .pf-lots-table thead th{position:static;z-index:auto;border-bottom:1px solid var(--border);box-shadow:none;background:transparent}
 
 /* phone section switch (hidden from 721px, where every panel shows) */
 .pf-grid>.pf-tabs{display:flex;gap:2px;max-width:none;padding:8px 12px;border-radius:0;box-shadow:none}
@@ -255,6 +260,7 @@ body[data-page=portfolio] .app-main{max-width:none;padding:0 var(--safe-right) 0
   .pf-value-empty{min-height:0;padding:4px 12px}
   .pf-value-body{min-height:0}
   .pf-sec .pf-wrap{margin:0;overflow:visible}
+  .pf-sec .pf-wrap.scroll-box{overflow:auto}
   .pf-table,.pf-table>tbody{display:block}
   .pf-table>thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
   .pf-table>tbody>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px;padding:10px 12px;border-top:1px solid var(--line)}

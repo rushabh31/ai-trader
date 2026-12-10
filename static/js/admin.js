@@ -136,11 +136,14 @@
   function renderUsers() {
     const active = S.users.filter((u) => u.status === 'active').length;
     $('users-sub').textContent = `${S.users.length} account${S.users.length === 1 ? '' : 's'} · ${active} active`;
+    // A change re-renders the list: keep each box where the reader had scrolled it.
+    const kept = [...$('users-list').querySelectorAll('.scroll-box')].map((x) => x.scrollTop);
     $('users-list').innerHTML = S.users.length
-      ? `<ul class="list m-only">${S.users.map(card).join('')}</ul>
-        <div class="table-wrap d-only"><table class="table admin-table"><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col" class="r">Sessions</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      ? `<ul class="list m-only scroll-box admin-users-box" tabindex="0" role="region" aria-label="Users">${S.users.map(card).join('')}</ul>
+        <div class="table-wrap d-only scroll-box admin-users-box" tabindex="0" role="region" aria-label="Users"><table class="table admin-table"><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col" class="r">Sessions</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${S.users.map(tableRow).join('')}</tbody></table></div>`
       : UI.empty({ icon: 'user', title: 'No users yet', body: 'Add the first one with the form on this page.' });
+    $('users-list').querySelectorAll('.scroll-box').forEach((x, i) => { if (kept[i]) x.scrollTop = kept[i]; });
     const sel = $('au-user');
     const keep = sel.value;
     sel.innerHTML = '<option value="">Everyone</option>' + S.users.map((u) => `<option value="${esc(u.id)}">${esc(u.username)}</option>`).join('');
@@ -245,9 +248,9 @@
     const items = rows.map(auditItem);
     // A log (time, then what happened) on a phone and in the desktop column; the full table on a
     // tablet, where the page is one column wide enough for it.
-    return `<ul class="list admin-log au-list">${items.map((i) => `<li class="admin-audit-item"><time class="admin-log-t" aria-hidden="true" datetime="${esc(i.ts)}" title="${esc(i.when)}">${esc(i.short)}</time><span class="sr-only">${esc(i.when)}</span><div class="admin-log-main"><div class="admin-audit-head"><span><b>${esc(i.what)}</b> · ${esc(i.who)}${i.by !== 'self' ? ` by ${esc(i.by)}` : ''}</span>${i.outcome}</div>
+    return `<ul class="list admin-log au-list scroll-box" tabindex="0" role="region" aria-label="Audit log">${items.map((i) => `<li class="admin-audit-item"><time class="admin-log-t" aria-hidden="true" datetime="${esc(i.ts)}" title="${esc(i.when)}">${esc(i.short)}</time><span class="sr-only">${esc(i.when)}</span><div class="admin-log-main"><div class="admin-audit-head"><span><b>${esc(i.what)}</b> · ${esc(i.who)}${i.by !== 'self' ? ` by ${esc(i.by)}` : ''}</span>${i.outcome}</div>
         <p class="list-row-meta"><span class="admin-ip">${esc(i.ip)}</span>${i.detail ? ` · <span class="admin-detail">${i.detail}</span>` : ''}</p></div></li>`).join('')}</ul>
-      <div class="table-wrap admin-audit-wrap"><table class="table admin-audit-table"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Address</th><th scope="col">Detail</th></tr></thead>
+      <div class="table-wrap admin-audit-wrap scroll-box" tabindex="0" role="region" aria-label="Audit log"><table class="table admin-audit-table"><thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">By</th><th scope="col">What</th><th scope="col">Result</th><th scope="col">Address</th><th scope="col">Detail</th></tr></thead>
       <tbody>${items.map((i) => `<tr><td>${esc(i.when)}</td><td class="strong">${esc(i.who)}</td><td>${i.by === 'self' ? '<span class="dim">self</span>' : esc(i.by)}</td><td>${esc(i.what)}</td><td>${i.outcome}</td><td class="admin-ip">${esc(i.ip)}</td><td class="admin-detail">${i.detail}</td></tr>`).join('')}</tbody></table></div>`;
   }
   let auditRows = [];
@@ -255,7 +258,10 @@
     const limit = parseInt($('au-limit').value, 10) || 100;
     const rows = await API.adminAudit({ userId: $('au-user').value, action: $('au-action').value, limit, beforeId: more ? S.auditBefore : undefined });
     auditRows = more ? auditRows.concat(rows) : rows;
+    // Show more re-renders the log: keep each box where the reader had scrolled it.
+    const kept = more ? [...$('au-body').querySelectorAll('.scroll-box')].map((b) => b.scrollTop) : [];
     $('au-body').innerHTML = auditRows.length ? auditHtml(auditRows) : UI.empty({ icon: 'filter', title: 'Nothing matches these filters', body: 'Choose another user or action, or show more rows.' });
+    $('au-body').querySelectorAll('.scroll-box').forEach((b, i) => { if (kept[i]) b.scrollTop = kept[i]; });
     if (rows.length) S.auditBefore = rows[rows.length - 1].id;
     $('au-more').hidden = rows.length < limit;
   }

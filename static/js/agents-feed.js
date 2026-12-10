@@ -641,7 +641,8 @@
     const html = buildHtml();
     todayKey = '';
     if (S.html === html) { updateNewBtn(); return; }
-    const a = anchor(root);
+    const sc = S.els.sc || root;      // the box that scrolls: .feed-wrap holds the list and the "new" button
+    const a = anchor(sc);
     const active = document.activeElement;
     const hadFocus = Boolean(active && root.contains(active) && active !== root);
     const fk = S.focusKey || (hadFocus ? active.dataset.fk : null);
@@ -651,7 +652,7 @@
     root.setAttribute('aria-busy', 'false');
     if (a) {
       const el = [...root.querySelectorAll('[data-k]')].find((x) => x.dataset.k === a.key);
-      if (el) root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - a.off;
+      if (el) sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - a.off;
     }
     if (fk) {
       const el = [...root.querySelectorAll('[data-fk]')].find((x) => x.dataset.fk === fk);
@@ -664,7 +665,7 @@
     if (S.raf) return;
     S.raf = (window.requestAnimationFrame || ((f) => setTimeout(f, 16)))(paint);
   }
-  const awayFromTop = () => !!(S.els && S.els.root && S.els.root.scrollTop > 8);
+  const awayFromTop = () => !!(S.els && S.els.sc && S.els.sc.scrollTop > 8);
   function updateNewBtn() {
     const btn = S.els && S.els.newBtn;
     if (!btn) return;
@@ -697,7 +698,7 @@
     S.limit = PAGE;
     S.newCount = 0;
     syncControls();
-    if (S.els && S.els.root) S.els.root.scrollTop = 0;
+    if (S.els && S.els.sc) S.els.sc.scrollTop = 0;
     if (focusTab && S.els && S.els.tabsEl) {
       const tab = S.els.tabsEl.querySelector(`[data-view="${S.view}"]`);
       if (tab) tab.focus();
@@ -716,7 +717,7 @@
   /* ── public API ── */
   function init(opts = {}) {
     const { root, tabsEl, agentEl, newBtn } = opts;
-    S.els = { root, tabsEl, agentEl, newBtn };
+    S.els = { root, tabsEl, agentEl, newBtn, sc: (root && root.closest('.feed-wrap')) || root };
     S.cb.onView = typeof opts.onView === 'function' ? opts.onView : null;
     S.cb.onAgent = typeof opts.onAgent === 'function' ? opts.onAgent : null;
     if (VIEWS.includes(opts.view)) S.view = opts.view;
@@ -766,14 +767,14 @@
         const more = e.target.closest('[data-more]');
         if (more && root.contains(more)) { S.limit += PAGE; S.focusKey = 'more'; schedule(); }
       });
-      root.addEventListener('scroll', () => { if (!awayFromTop() && S.newCount) updateNewBtn(); }, { passive: true });
+      S.els.sc.addEventListener('scroll', () => { if (!awayFromTop() && S.newCount) updateNewBtn(); }, { passive: true });
     }
     if (newBtn) {
       newBtn.addEventListener('click', () => {
         S.newCount = 0;
         newBtn.hidden = true;
         if (root) {
-          root.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
+          S.els.sc.scrollTo({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' });
           root.focus({ preventScroll: true });
         }
       });

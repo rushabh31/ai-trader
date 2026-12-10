@@ -59,7 +59,7 @@
 
         <section class="ag-pn ag-jrn-pn" aria-labelledby="ag-jrn-h">
           <div class="ag-ph"><h2 class="ag-ph-t" id="ag-jrn-h">Decision journal</h2><span class="ag-hint">Open a row to see its journey in the Agent Room</span></div>
-          <div class="ag-jwrap">
+          <div class="ag-jwrap scroll-box" tabindex="0" role="region" aria-label="Decision journal">
             <table class="ag-jrn" id="ag-jrn" aria-labelledby="ag-jrn-h">
               <thead><tr><th scope="col">Time</th><th scope="col">Symbol</th><th scope="col">Call</th><th scope="col" class="r">Confidence</th><th scope="col">Strategy</th><th scope="col">Rules</th><th scope="col">Outcome</th><th scope="col" class="r">P&amp;L</th></tr></thead>
               <tbody id="ag-jrn-rows"></tbody>
@@ -147,7 +147,7 @@
               <span class="field-hint" id="ap-syms-hint">AUTO picks today's most active stocks. Or type a list such as NVDA, TSLA. Leave it empty to use your watchlist.</span>
               <div class="ag-watch" id="ap-watch" hidden>
                 <span class="ag-watch-l" id="ap-universe-l">Watching now</span>
-                <ul class="ag-syms" id="ap-universe" aria-labelledby="ap-universe-l"></ul>
+                <div class="ag-syms-box scroll-box" tabindex="0" role="region" aria-label="Stocks watched now"><ul class="ag-syms" id="ap-universe" aria-labelledby="ap-universe-l"></ul></div>
               </div>
             </div>
 
@@ -173,29 +173,7 @@
             </div>
             <p class="ag-rules"><span id="ap-rules">Your trading rules apply to every order.</span> <a href="/settings#rules">Edit rules</a></p>
           </form>
-          <div class="ag-sched" id="ap-sched" hidden>
-            <div class="ag-sched-h">
-              <div class="ag-sched-id">
-                <h3 class="ag-sched-t" id="sc-t">Schedule</h3>
-                <p class="ag-sched-s" id="sc-sub">Start and stop the autopilot on its own, with the mode, stocks and timing above.</p>
-              </div>
-              <label class="switch" for="sc-on"><input class="switch-input" type="checkbox" role="switch" id="sc-on" aria-labelledby="sc-t" aria-describedby="sc-sub"><span class="switch-track" aria-hidden="true"></span></label>
-            </div>
-            <div class="ag-sched-body" id="sc-body" hidden>
-              <div>
-                <div class="field-label" id="sc-days-l">Days</div>
-                <div class="ag-sched-days" id="sc-days" role="group" aria-labelledby="sc-days-l"><button type="button" class="chip" data-day="1" aria-pressed="true" aria-label="Monday">Mon</button><button type="button" class="chip" data-day="2" aria-pressed="true" aria-label="Tuesday">Tue</button><button type="button" class="chip" data-day="3" aria-pressed="true" aria-label="Wednesday">Wed</button><button type="button" class="chip" data-day="4" aria-pressed="true" aria-label="Thursday">Thu</button><button type="button" class="chip" data-day="5" aria-pressed="true" aria-label="Friday">Fri</button><button type="button" class="chip" data-day="6" aria-pressed="false" aria-label="Saturday">Sat</button><button type="button" class="chip" data-day="7" aria-pressed="false" aria-label="Sunday">Sun</button></div>
-              </div>
-              <div class="ag-sched-times">
-                <div class="field"><label class="field-label" for="sc-start">Start</label><input class="field-input ag-mono" type="time" id="sc-start" value="09:30" required></div>
-                <div class="field"><label class="field-label" for="sc-stop">Stop</label><input class="field-input ag-mono" type="time" id="sc-stop" value="16:00" required></div>
-              </div>
-              <p class="field-hint">Times are New York time. A scheduled stop leaves open positions open. With a stop at 16:00 or later, the autopilot still closes its own paper positions shortly before the market close.</p>
-            </div>
-            <p class="notice notice-bad" id="sc-error" role="alert" hidden></p>
-            <p class="ag-status" id="sc-status" aria-live="polite"></p>
-            <div class="ag-btns"><button type="button" class="btn" id="sc-save" hidden>Save schedule</button></div>
-          </div>
+          <p class="ag-rules ag-sched-line" id="ap-sched-line" hidden><span id="ap-sched-text"></span> <a href="/settings#schedule" id="ap-sched-link">Schedule</a></p>
         </section>
 
         <section class="card ag-nb" id="nb-card" aria-labelledby="nb-h" hidden>

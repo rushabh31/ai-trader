@@ -83,6 +83,11 @@
 .admin-table .admin-when{white-space:nowrap;font-family:var(--mono);font-size:var(--t-xs);color:var(--sub)}
 .admin-card-flush .empty-state{padding:var(--s4) 14px}
 
+/* Users and the audit log grow with data: each scrolls in its own box (.scroll-box, app.css).
+   position:relative makes the box the containing block of the rows' .sr-only text; without it
+   those absolutely placed spans escape the scroller and stretch the page anyway. */
+.admin-page .scroll-box{position:relative}
+
 /* Audit log: filters, then the log. */
 .admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:var(--s2) var(--s3);margin:0;padding:10px 14px;border-bottom:1px solid var(--line)}
 .admin-log{list-style:none;margin:0;padding:0}

@@ -337,7 +337,7 @@ const TradeDesk = (() => {
       const tok = AGENT_TOKEN[a];
       return `<span class="tp-who"${tok ? ` data-agent="${esc(a)}"` : ''}><i aria-hidden="true"></i>${esc(AGENT[a] || (a ? cap(a) : '—'))}</span>`;
     };
-    const table = (head, rows, label) => `<div class="tp-tbl" role="region" aria-label="${esc(label)}" tabindex="0"><table><thead><tr>${head.map(([t, r]) => `<th scope="col"${r ? ' class="r"' : ''}>${t}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+    const table = (head, rows, label) => `<div class="tp-tbl scroll-box" role="region" aria-label="${esc(label)}" tabindex="0"><table><thead><tr>${head.map(([t, r]) => `<th scope="col"${r ? ' class="r"' : ''}>${t}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
     function positions() {
       const a = D.acct;
       if (!a || !(a.kind === 'broker' || a.kind === 'local')) return [];
@@ -379,6 +379,9 @@ const TradeDesk = (() => {
       const booked = D.pnl && D.pnl.total ? num(D.pnl.total.booked) : null;
       $('tp-btot').innerHTML = booked === null ? '' : `Booked today ${booked ? UI.delta(booked, signedMoney(booked)) : '<span class="num">$0.00</span>'}`;
       const focusKey = panel.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+      // The table scrolls in its own box: a refresh of the same tab keeps its place and focus.
+      const was = panel.querySelector('.tp-tbl');
+      const keep = was && was.dataset.tab === D.tab ? { top: was.scrollTop, left: was.scrollLeft, focus: document.activeElement === was } : null;
       let html;
       if (!a) html = '<div class="tp-bempty"><span class="skeleton tp-sk-row"></span><span class="skeleton tp-sk-row"></span></div>';
       else if (a.kind === 'none' || a.kind === 'error') html = bookEmpty(a.kind === 'error' ? 'The account did not load' : 'No account to show', a.message || '');
@@ -387,6 +390,11 @@ const TradeDesk = (() => {
       else if (D.tab === 'hist') html = histHtml(hist);
       else html = pnlHtml();
       panel.innerHTML = html;
+      const box = panel.querySelector('.tp-tbl');
+      if (box) {
+        box.dataset.tab = D.tab;
+        if (keep) { box.scrollTop = keep.top; box.scrollLeft = keep.left; if (keep.focus) box.focus({ preventScroll: true }); }
+      }
       if (focusKey) panel.querySelector(`[data-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
     }
     function posHtml(pos) {

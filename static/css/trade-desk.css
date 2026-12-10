@@ -164,6 +164,27 @@ html[data-theme=light] .tp-link{color:var(--accent)}
 .tp-spread{display:flex;justify-content:space-between;margin:3px 0;padding:5px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:var(--t-xs);color:var(--dim)}
 .tp-tob .empty-state{padding:4px 0}
 
+/* ── boxes that scroll on their own ──
+   Every list that grows with the day (the book's tables, today's decisions, the journey, the
+   activity and the headlines) is a .scroll-box (app.css): capped, scrolling inside itself, with a
+   pinned table head. Short lists stay short. Inside the desktop one-screen layout the book's own
+   fixed height is the tighter cap. */
+.tp-tbl.scroll-box{--box-h:min(60dvh,420px)}
+.tp-decs{--box-h:min(60dvh,360px)}
+.tp-journey.scroll-box{--box-h:min(60dvh,520px)}
+.tp-abox{--box-h:min(60dvh,480px)}
+.tp-nbox{--box-h:min(60dvh,520px)}
+/* The activity and news lists run edge to edge under the card head; the box takes that bleed
+   so it does not scroll sideways, and what is not the list keeps the card's inset. */
+.tp-abox,.tp-nbox{margin:-12px -14px 0}
+.tp-abox>.tp-alist,.tp-nbox>.tp-nlist{margin:0}
+.tp-abox>:not(ul),.tp-nbox>:not(ul){margin-left:14px;margin-right:14px}
+.tp-abox>:first-child:not(ul),.tp-nbox>:first-child:not(ul){margin-top:12px}
+.tp-nbox>.btn{margin-bottom:2px}
+/* "Show them" stays in view at the foot of a long activity list. */
+.tp-abox>.tp-aquiet{position:sticky;bottom:0;z-index:1;margin:0;padding:10px 14px 0;background:var(--panel)}
+.tp-abox>.tp-aquiet:first-child{padding-top:12px}
+
 @media (max-width:720px){
   .tp-lane-nm{padding:0 10px}
   .tp-tbl td{height:44px}
@@ -173,7 +194,7 @@ html[data-theme=light] .tp-link{color:var(--accent)}
 }
 @media (min-width:721px){
   /* A busy day: the list scrolls so the journey under it stays near. */
-  .tp-decs{max-height:min(316px,42dvh);overflow-y:auto;overscroll-behavior:contain}
+  .tp-decs{--box-h:min(316px,42dvh)}
   .tp-rowbtn{min-height:28px}
   .tp-wtab{min-height:36px}
   .tp-btab{min-height:36px}

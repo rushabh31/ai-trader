@@ -147,12 +147,15 @@
               <a class="btn btn-ghost btn-sm home-link home-h-link" href="/agents" id="act-all">All activity</a>
             </div>
           </div>
+          <!-- Its own scroller: opened runs and checks scroll here, not down the page. -->
+          <div class="scroll-box home-box home-act-box" id="act-box" tabindex="0" role="region" aria-label="Today's decisions list">
           <ul class="home-act" id="act-list" aria-busy="true">
             <li class="home-sk-act" aria-hidden="true"><span class="skeleton home-sk-time"></span><span class="skeleton home-sk-chip"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span></li>
             <li class="home-sk-act" aria-hidden="true"><span class="skeleton home-sk-time"></span><span class="skeleton home-sk-chip"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span></li>
             <li class="home-sk-act" aria-hidden="true"><span class="skeleton home-sk-time"></span><span class="skeleton home-sk-chip"></span><span class="home-sk-lines"><span class="skeleton home-sk-l1"></span><span class="skeleton home-sk-l2"></span></span></li>
             <li class="sr-only">Loading today's activity</li>
           </ul>
+          </div>
         </section>
       </div>
 
@@ -168,8 +171,11 @@
           <button type="button" class="btn btn-quiet" id="watch-done">Done</button>
           <p class="field-error" id="watch-err" role="alert"></p>
         </form>
-        <div class="home-watch-cols" id="watch-cols" aria-hidden="true"><span>Symbol</span><span class="home-watch-cols-spark"></span><span class="r">Last</span><span class="r">Today</span><span>Agents say</span></div>
-        <ul class="home-watch" id="watch-list"></ul>
+        <!-- Its own scroller: a long watchlist scrolls here, under the column names, not down the page. -->
+        <div class="scroll-box home-box home-watch-box" id="watch-box" tabindex="0" role="region" aria-label="Watchlist symbols">
+          <div class="home-watch-cols" id="watch-cols" aria-hidden="true"><span>Symbol</span><span class="home-watch-cols-spark"></span><span class="r">Last</span><span class="r">Today</span><span>Agents say</span></div>
+          <ul class="home-watch" id="watch-list"></ul>
+        </div>
       </section>
 
       <!-- News the agents read: the headlines behind today's news readings, newest first. -->

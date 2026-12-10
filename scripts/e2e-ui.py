@@ -535,16 +535,17 @@ def t_agents(browser):
 
 @suite("schedule")
 def t_schedule(browser):
-    """The autopilot schedule: off by default, saved with its window, kept across a reload, off again."""
+    """Settings > Schedule: off by default, saved with its window, shown on Agents, off again."""
     ctx, page = ui_login(browser, TRADER)
-    page.goto(ORIGIN + "/agents")
-    box = page.locator("#ap-sched")
+    page.goto(ORIGIN + "/settings#schedule")
     status = page.locator("#sc-status")
-    soft(lambda: expect(status).to_contain_text("Off", timeout=8000), "the schedule starts off")
+    switch = page.locator("label.switch[for=sc-on]")
+    soft(lambda: expect(status).to_contain_text("Off.", timeout=8000), "the schedule starts off")
     soft(lambda: expect(page.locator("#sc-body")).to_be_hidden(), "its fields stay hidden while it is off")
-    box.locator("label[for=sc-on]").click()
+    switch.click()
     soft(lambda: expect(status).to_contain_text("Not saved yet"), "switching it on saves nothing yet")
-    soft(lambda: expect(box.locator("[data-day='1']")).to_have_attribute("aria-pressed", "true"), "Monday to Friday is preselected")
+    soft(lambda: expect(page.locator("#sc-days [data-day='1']")).to_have_attribute("aria-pressed", "true"), "Monday to Friday is preselected")
+    soft(lambda: expect(page.locator("#sc-mode option[value=live]")).to_have_count(0), "Live is not offered")
     # A one-minute window late at night: saved, but it does not start a run under the other suites.
     page.fill("#sc-stop", "23:59")
     page.fill("#sc-start", "23:59")
@@ -553,16 +554,21 @@ def t_schedule(browser):
     soft(lambda: expect(page.locator("#sc-save")).to_be_disabled(), "and cannot be saved")
     page.fill("#sc-start", "23:58")
     page.locator("#sc-start").dispatch_event("change")
-    box.locator("[data-day='3']").click()
+    page.locator("#sc-days [data-day='3']").click()
+    page.fill("#sc-syms", "nvda")
     page.locator("#sc-save").click()
-    soft(lambda: expect(status).to_contain_text("On: Mon, Tue, Thu, Fri, 23:58 to 23:59 New York time"), "the saved schedule is described in words")
+    soft(lambda: expect(status).to_contain_text("On: Mon, Tue, Thu, Fri, 23:58 to 23:59 New York time. Signals only, watching NVDA"), "the saved schedule is described in words")
     page.reload()
     soft(lambda: expect(status).to_contain_text("On: Mon, Tue, Thu, Fri", timeout=8000), "the schedule survives a reload")
     soft(lambda: expect(page.locator("#sc-on")).to_be_checked(), "and its switch is on")
-    box.locator("label[for=sc-on]").click()
-    soft(lambda: expect(status).to_contain_text("Still on"), "switching off waits for Save")
+    page.goto(ORIGIN + "/agents")
+    soft(lambda: expect(page.locator("#ap-sched-line")).to_contain_text("Scheduled Mon, Tue, Thu, Fri, 23:58 to 23:59", timeout=8000), "the Agents page shows the saved schedule")
+    page.locator("#ap-sched-link").click()
+    soft(lambda: expect(page).to_have_url(rx(r"/settings#schedule")), "its link opens Settings > Schedule")
+    switch.click()
+    soft(lambda: expect(status).to_contain_text("Still on"), "switching off waits for the button")
     page.locator("#sc-save").click()
-    soft(lambda: expect(status).to_contain_text("Off."), "Save switches the schedule off")
+    soft(lambda: expect(status).to_contain_text("Off."), "the button switches the schedule off")
     ctx.close()
 
 
@@ -677,7 +683,8 @@ def t_admin(browser):
     page.wait_for_timeout(800)
     page.reload()
     row = main.locator("table.admin-table tr").filter(has_text="e2enew").first
-    check(row.count() == 1, "the role change is kept")
+    # The user list loads after the page: wait for the row instead of counting straight away.
+    soft(lambda: expect(row).to_be_visible(timeout=8000), "the role change is kept")
     row.get_by_role("button", name=rx("^disable")).click()
     ok = page.locator("[role=dialog], [role=alertdialog]").get_by_role("button", name=rx("^disable"))
     if ok.count():

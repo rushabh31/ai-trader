@@ -131,11 +131,11 @@
         </section>
         <section class="tp-panel tp-decpanel" aria-labelledby="tp-dec-h">
           <div class="tp-ph"><h2 class="tp-ph-t" id="tp-dec-h">Today’s decisions</h2><span class="tp-hint" id="tp-dec-hint"></span></div>
-          <div class="tp-decs" id="tp-decs"></div>
+          <div class="tp-decs scroll-box" id="tp-decs" tabindex="0" role="region" aria-label="Today’s decisions"></div>
         </section>
         <section class="tp-panel tp-jpanel" aria-labelledby="tp-j-h">
           <div class="tp-ph"><h2 class="tp-ph-t" id="tp-j-h">Journey</h2><span class="tp-hint" id="tp-j-hint"></span></div>
-          <div class="tp-journey" id="tp-journey"><ol class="tp-steps" id="tp-steps"></ol></div>
+          <div class="tp-journey scroll-box" id="tp-journey" tabindex="0" role="region" aria-label="Journey steps"><ol class="tp-steps" id="tp-steps"></ol></div>
         </section>
         <section class="card tp-signal" id="tp-signal-card" aria-labelledby="tp-signal-h" tabindex="-1">
           <div class="card-h"><h2 class="card-title" id="tp-signal-h">Signal</h2><span class="tp-meta" id="tp-signal-meta"></span></div>
@@ -143,7 +143,7 @@
         </section>
         <section class="card tp-act" aria-labelledby="tp-act-h">
           <div class="card-h"><h2 class="card-title" id="tp-act-h">Activity</h2></div>
-          <div id="tp-activity"></div>
+          <div class="tp-abox scroll-box" id="tp-activity" tabindex="0" role="region" aria-label="Activity: orders and signals"></div>
         </section>
       </div>
 
@@ -161,7 +161,7 @@
         <section class="card tp-news" aria-labelledby="tp-news-h">
           <div class="card-h"><h2 class="card-title" id="tp-news-h">News</h2><span class="tp-meta" id="tp-news-meta"></span></div>
           <div id="tp-judged"></div>
-          <div id="tp-news"></div>
+          <div class="tp-nbox scroll-box" id="tp-news" tabindex="0" role="region" aria-label="Headlines"></div>
           <div class="tp-news-foot">
             <button type="button" class="btn" id="tp-judge">
               <svg class="icon icon-md" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1zM16 9h3a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2h-2M8 8h5M8 12h5M8 16h3"/></svg><span id="tp-judge-label">Judge news now</span>

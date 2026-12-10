@@ -81,7 +81,10 @@
 .ag-fun-note[hidden]{display:none}
 
 /* --- decision journal: a dense table that scrolls inside its panel ----------------------------- */
+/* A capped box (.scroll-box) with its own scrollers both ways, so a full day of calls never stretches
+   the page; the column head stays put while the rows scroll. Hidden when there are no rows. */
 .ag-jwrap{overflow-x:auto;scrollbar-width:thin}
+.ag-jwrap[hidden]{display:none}
 .ag-jrn{width:100%;min-width:720px;border-collapse:collapse;font-size:var(--t-sm);font-variant-numeric:tabular-nums}
 .ag-jrn th{height:32px;padding:0 14px;border-bottom:1px solid var(--line);text-align:left;font-size:var(--t-xs);font-weight:500;color:var(--dim);white-space:nowrap}
 .ag-jrn td{height:32px;padding:0 14px;border-bottom:1px solid var(--line);white-space:nowrap;color:var(--text)}
@@ -196,7 +199,9 @@
 .ag-watch{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:var(--s2)}
 .ag-watch[hidden]{display:none}
 .ag-watch-l{width:100%;font-size:var(--t-xs);color:var(--text-3)}
-.ag-syms{display:contents;list-style:none;margin:0;padding:0}
+/* Up to 40 symbols: about four rows of chips show, the rest scroll inside the box. */
+.ag-syms-box{--box-h:126px;width:100%}
+.ag-syms{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0;padding:0}
 .ag-sym{display:inline-flex;align-items:center;min-height:24px;padding:0 8px;border-radius:var(--r-chip);background:var(--panel3);color:var(--text-2);font:500 var(--t-xs)/1 var(--num);text-decoration:none}
 .ag-sym:hover{color:var(--text)}
 .ag-next{display:flex;align-items:center;gap:10px;margin-top:8px;font-size:var(--t-xs);color:var(--text-3)}
@@ -214,19 +219,9 @@
 .ag-btns .btn[hidden]{display:none}
 .ag-btns .btn:disabled{opacity:.5;cursor:not-allowed}
 .ag-rules{margin:0;font-size:var(--t-xs);line-height:1.5;color:var(--text-3)}
-/* The schedule: its own block under the form, same inset, one hairline above. */
-.ag-sched{display:grid;gap:12px;margin:14px 14px 0;padding-top:14px;border-top:1px solid var(--line)}
-.ag-sched[hidden],.ag-sched [hidden]{display:none}
-.ag-sched-h{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s3)}
-.ag-sched-t{margin:0;font:600 var(--t-sm)/1.3 var(--font);color:var(--strong)}
-.ag-sched-s{margin:2px 0 0;font-size:var(--t-xs);line-height:1.5;color:var(--text-3)}
-.ag-sched-body{display:grid;gap:12px}
-.ag-sched-body .field-label{display:block;margin-bottom:6px}
-.ag-sched-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-.ag-sched-days .chip{min-width:0;padding:0}
-.ag-sched-days .chip:disabled,.ag-sched .field-input:disabled{opacity:.5;cursor:not-allowed}
-.ag-sched-times{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
-.ag-sched-times .field-input{width:100%}
+/* The schedule pointer under the form (the schedule itself is in Settings). */
+.ag-sched-line{margin:12px 14px 0;padding-top:12px;border-top:1px solid var(--line)}
+.ag-sched-line[hidden]{display:none}
 .ag-confirm p{margin:0 0 var(--s3);font-size:var(--t-sm);line-height:1.5}
 
 .ag-nb[hidden]{display:none}
@@ -315,7 +310,7 @@
 /* --- tablet and phone: one column in DOM order, so Tab follows what is seen: agents, the selected
    agent, its funnel and journal, the room, the table, booked profit, the setup forms, then activity -- */
 @media (max-width:1280.98px){
-  .ag-act .feed-wrap{max-height:640px;overflow-y:auto;overscroll-behavior:contain}
+  .ag-act .feed-wrap{max-height:min(60dvh,640px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 }
 
 /* --- phone or touch: 44px targets ----------------------------------------------------------------- */

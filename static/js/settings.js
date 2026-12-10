@@ -2,10 +2,10 @@
  * /settings (docs/design/v5.md 5.3): the section router and the helpers the section scripts share.
  *
  * Owner: workstream F. Load order: brand.js, theme.js, desk-api.js, ui.js, settings.js, then
- * settings-connections.js, settings-rules.js and settings-security.js, which register their
+ * settings-connections.js, settings-rules.js, settings-schedule.js and settings-security.js, which register their
  * sections here. No inline script or style (CSP, 5.9).
  *
- * Sections are URL hashes: #connections, #rules, #live, #security, #appearance, #activity, and
+ * Sections are URL hashes: #connections, #rules, #schedule, #live, #security, #appearance, #activity, and
  * #password (Security with the password form focused). No hash opens Connections. v8: the section
  * list is a column on the left from 1281 px and a sticky strip that scrolls sideways under the
  * ribbon below that (also on a phone, where it is the way to every section and to Admin).
@@ -41,8 +41,8 @@
 const Settings = (() => {
   'use strict';
   const esc = UI.esc;
-  const SECTIONS = ['connections', 'rules', 'live', 'security', 'appearance', 'activity'];
-  const LABELS = { connections: 'Connections', rules: 'Trading rules', live: 'Live trading', security: 'Security', appearance: 'Appearance', activity: 'Activity' };
+  const SECTIONS = ['connections', 'rules', 'schedule', 'live', 'security', 'appearance', 'activity'];
+  const LABELS = { connections: 'Connections', rules: 'Trading rules', schedule: 'Schedule', live: 'Live trading', security: 'Security', appearance: 'Appearance', activity: 'Activity' };
   // Glyphs this page needs that ui.js does not draw (same 24px grid and stroke).
   const ICONS = {
     undo: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',

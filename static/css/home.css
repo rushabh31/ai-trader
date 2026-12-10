@@ -24,6 +24,14 @@ html:not([data-theme=light]) .home-grid .home-link{color:var(--accent-h)}
 html:not([data-theme=light]) .home-more{color:var(--accent-h)!important}
 .home-more:hover{color:var(--text)!important}
 
+/* --- boxes that scroll inside themselves --------------------------------------------------- */
+/* Today's decisions and the watchlist grow with the day's data, so each scrolls in its own box
+   (app.css .scroll-box). On a phone the shared cap (about 60dvh) keeps the page scrollable past
+   them; from 721px both stop at 328px, so at 1440x900 the row with positions ends at the bottom of
+   the screen. Short lists stay short: it is a max-height. */
+@media (min-width:721px){.home-box{--box-h:min(328px,60dvh)}}
+.home-watch-box .home-watch-cols{position:sticky;top:0;z-index:1;background:var(--panel)}
+
 /* --- setup --------------------------------------------------------------------------------- */
 .home-grid section.home-setup{padding:0 0 14px}
 .home-steps{list-style:none;margin:0;padding:8px 14px 0;display:flex;flex-direction:column;gap:2px}

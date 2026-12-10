@@ -249,6 +249,9 @@ const API = (() => {
     getAutopilot()    { return request('GET', '/desk/autopilot'); },
     startAutopilot(cfg) { return request('POST', '/desk/autopilot', cfg); },
     stopAutopilot()   { return request('DELETE', '/desk/autopilot'); },
+    /** {schedule: {enabled, days, start, stop, symbols, interval_seconds, mode, portfolio} | null, in_window, timezone} */
+    getSchedule()     { return request('GET', '/desk/autopilot/schedule'); },
+    saveSchedule(s)   { return request('PUT', '/desk/autopilot/schedule', s); },
     pauseNewsbot(paused) { return request('POST', '/desk/newsbot/pause', { paused }); },
     runNewsbot(run)   { return request('POST', '/desk/newsbot/process', { run }); },
     getPortfolios()   { return request('GET', '/desk/portfolios'); },

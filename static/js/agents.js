@@ -44,6 +44,7 @@
     mode: 'signals',        // the mode picked in the form: signals | paper | live
     picked: null,           // the mode that /agents?mode= preselected (until the autopilot starts)
     touched: false,         // the user changed the form since it was last filled from the server
+    sched: null, schedTouched: false, schedBusy: false,   // the autopilot schedule, as the server sent it
     refreshRules: false,    // settings changed: read connections and trading rules again
   };
 
@@ -788,6 +789,7 @@
     else if (!run && S.picked && S.mode === S.picked) st.textContent = `${S.picked === 'paper' ? 'Paper' : 'Signals only'} is picked. Nothing starts until you press Start autopilot.`;
     else if (!run) st.textContent = `Stopped. Nothing new will be ordered. ${today}`.trim();
     else st.textContent = `${changed ? 'Your changes apply when you save and restart. ' : ''}${today}`.trim();
+    renderSched();
   }
 
   // A confirm step that asks for a word to be typed (LIVE keeps its typed confirmation).
@@ -897,6 +899,119 @@
     startPilot('form-start');
   });
   $('ap-stop').addEventListener('click', () => stopPilot('form-stop'));
+
+  /* ── autopilot: the schedule ──
+     A weekly window in New York time. The server starts the autopilot when it opens and stops
+     that run when it closes. It is saved with the mode, stocks and timing of the form above,
+     and nothing changes until Save schedule is pressed. Live is never scheduled. */
+  const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const EVERY_TEXT = { 60: 'every minute', 300: 'every 5 minutes', 900: 'every 15 minutes', 1800: 'every 30 minutes', 3600: 'every hour' };
+  const MODE_TEXT = { signals: 'Signals only', paper: 'Paper', record: 'Paper (local portfolio)' };
+  const savedSched = () => (S.sched && S.sched.schedule) || null;
+  const pickedDays = () => [...$('sc-days').querySelectorAll('[aria-pressed=true]')].map((b) => +b.dataset.day);
+  function daysText(days) {
+    const d = [...days].sort((a, b) => a - b);
+    const run = d.length > 2 && d.every((v, i) => i === 0 || v === d[i - 1] + 1);
+    if (d.length === 7) return 'Every day';
+    return run ? `${DAY_NAMES[d[0] - 1]} to ${DAY_NAMES[d[d.length - 1] - 1]}` : d.map((v) => DAY_NAMES[v - 1]).join(', ');
+  }
+  // What Save schedule would send: the window from this block, the run settings from the form above.
+  function schedForm() {
+    const raw = $('ap-syms').value.trim();
+    const symbols = raw ? parseSyms(raw) : (S.config.watchlist || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    const mode = serverMode();
+    return {
+      enabled: true, days: pickedDays(), start: $('sc-start').value, stop: $('sc-stop').value,
+      symbols, interval_seconds: parseInt($('ap-every').value, 10), mode, portfolio: mode === 'record' ? destPortfolio() : 'default',
+    };
+  }
+  const schedKey = (s) => JSON.stringify([s.enabled, s.days, s.start, s.stop, s.symbols, s.interval_seconds, s.mode, s.portfolio]);
+  // Fill the block from the saved schedule, never over the user's edits.
+  function syncSched() {
+    if (S.schedTouched) return;
+    const s = savedSched();
+    $('sc-on').checked = !!(s && s.enabled);
+    if (!s) return;
+    $('sc-days').querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(s.days.includes(+b.dataset.day))));
+    $('sc-start').value = s.start;
+    $('sc-stop').value = s.stop;
+  }
+  function schedLine(s) {
+    return `${daysText(s.days)}, ${s.start} to ${s.stop} New York time. It starts in ${MODE_TEXT[s.mode] || s.mode}, ${s.symbols.length > 4 ? `${s.symbols.slice(0, 3).join(', ')} and ${s.symbols.length - 3} more` : s.symbols.join(', ')}, ${EVERY_TEXT[s.interval_seconds] || `every ${s.interval_seconds}s`}.`;
+  }
+  function renderSched() {
+    const box = $('ap-sched');
+    box.hidden = !S.sched;
+    if (box.hidden) return;
+    syncSched();
+    const viewer = isViewer();
+    const saved = savedSched();
+    const on = $('sc-on').checked;
+    const wasOn = !!(saved && saved.enabled);
+    const form = schedForm();
+    const live = on && form.mode === 'live';
+    const changed = on ? (!wasOn || schedKey(form) !== schedKey(saved)) : wasOn;
+    $('sc-body').hidden = !on;
+    [$('sc-on'), $('sc-start'), $('sc-stop'), ...$('sc-days').querySelectorAll('button')].forEach((n) => { n.disabled = viewer || S.schedBusy; });
+    const err = $('sc-error');
+    const why = !on ? '' : live ? 'A schedule cannot start Live mode: real money needs your confirmation at every start. Pick Signals only or Paper above.'
+      : !form.days.length ? 'Pick at least one day.'
+      : !form.start || !form.stop ? 'Set a start and a stop time.'
+      : form.start >= form.stop ? 'The stop time must be after the start time.'
+      : !form.symbols.length ? 'Add at least one stock above, or AUTO.' : '';
+    err.hidden = !why || !changed;
+    err.textContent = why;
+    const save = $('sc-save');
+    save.hidden = viewer || !(on || changed);
+    save.disabled = S.schedBusy || !changed || !!why;
+    save.classList.toggle('is-loading', !!S.schedBusy);
+    const st = $('sc-status');
+    if (viewer) st.textContent = wasOn ? `On: ${schedLine(saved)}` : 'Off.';
+    else if (wasOn && on) st.textContent = `On: ${schedLine(saved)}${changed ? ' Save schedule to use what is set here instead.' : ''}`;
+    else if (wasOn) st.textContent = 'Still on. Save schedule to switch it off.';
+    else if (on) st.textContent = 'Not saved yet. Nothing is scheduled until you press Save schedule.';
+    else st.textContent = 'Off. The autopilot runs only when you start it.';
+  }
+  const schedEdited = () => { S.schedTouched = true; renderSched(); };
+  $('sc-on').addEventListener('change', schedEdited);
+  $('sc-start').addEventListener('change', schedEdited);
+  $('sc-stop').addEventListener('change', schedEdited);
+  $('sc-days').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-day]');
+    if (!b || b.disabled) return;
+    b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true'));
+    schedEdited();
+  });
+  $('sc-save').addEventListener('click', async () => {
+    if (isViewer() || S.schedBusy) return;
+    const saved = savedSched();
+    const on = $('sc-on').checked;
+    // Switching off keeps the saved window and settings, so switching on again is one press.
+    const body = on ? schedForm() : { ...saved, enabled: false };
+    if (on && body.mode === 'paper') {
+      const ok = await UI.confirm({
+        title: 'Schedule the autopilot in paper mode?',
+        html: `<p>${esc(daysText(body.days))}, from ${esc(body.start)} to ${esc(body.stop)} New York time, it will start on its own and send <b>Alpaca paper orders</b> for ${esc(body.symbols.join(', '))}, within your trading rules. Nobody confirms each start. Paper orders use pretend money.</p>`,
+        ok: 'Save schedule', cancel: 'Cancel',
+      });
+      if (!ok) return;
+    }
+    S.schedBusy = true; renderSched();
+    try {
+      S.sched = await API.saveSchedule(body);
+      S.schedTouched = false;
+      const ran = S.sched.run;   // what the save did to a run the schedule had started
+      UI.toast(ran === 'stopped' ? `${on ? 'Schedule saved' : 'Schedule switched off'}. The run it started was stopped.`
+        : ran === 'restarted' ? 'Schedule saved. Its run restarted with these settings.'
+        : !on ? 'Schedule switched off'
+        : S.sched.in_window && !running() ? 'Schedule saved. Its window is open now, so the autopilot starts within a minute.' : 'Schedule saved', { kind: 'ok' });
+    } catch (err) {
+      if (!err.redirecting) UI.toast(`Schedule: ${err.message}`, { kind: 'bad' });
+    } finally {
+      S.schedBusy = false;
+      renderSched();
+    }
+  });
 
   /* ── news bot (owner only) ── */
   function renderNewsbot() {
@@ -1036,11 +1151,12 @@
   });
 
   /* ── loading ── */
-  const OPTIONAL = new Set(['positions', 'portfolios', 'cx', 'params']);
+  const OPTIONAL = new Set(['positions', 'portfolios', 'cx', 'params', 'sched']);
   async function fetchAll(first) {
     const jobs = {
       pnl: API.getPnl(S.days),
       autopilot: API.getAutopilot(),
+      sched: API.getSchedule(),
       positions: API.getPositions(),
       ...(newsbotOn() ? { newsbot: API.getNewsbot() } : {}),
       ...(first ? { events: API.getEvents(500), portfolios: API.getPortfolios() } : {}),
@@ -1121,6 +1237,7 @@
       if (!b || typeof b !== 'object' || !('execution' in b)) return;
       S.newsbot = b; renderNewsbot(); renderTable();
     });
+    UI.socket.on('autopilot_schedule', (v) => { if (v && typeof v === 'object' && 'schedule' in v) { S.sched = v; renderSched(); } });
     UI.socket.on('settings_changed', () => { S.refreshRules = true; soon(); });
     UI.socket.on('socket', (d) => { if (d && d.state === 'open' && S.okAt) soon(); });
   }

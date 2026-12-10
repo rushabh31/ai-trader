@@ -214,6 +214,19 @@
 .ag-btns .btn[hidden]{display:none}
 .ag-btns .btn:disabled{opacity:.5;cursor:not-allowed}
 .ag-rules{margin:0;font-size:var(--t-xs);line-height:1.5;color:var(--text-3)}
+/* The schedule: its own block under the form, same inset, one hairline above. */
+.ag-sched{display:grid;gap:12px;margin:14px 14px 0;padding-top:14px;border-top:1px solid var(--line)}
+.ag-sched[hidden],.ag-sched [hidden]{display:none}
+.ag-sched-h{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--s3)}
+.ag-sched-t{margin:0;font:600 var(--t-sm)/1.3 var(--font);color:var(--strong)}
+.ag-sched-s{margin:2px 0 0;font-size:var(--t-xs);line-height:1.5;color:var(--text-3)}
+.ag-sched-body{display:grid;gap:12px}
+.ag-sched-body .field-label{display:block;margin-bottom:6px}
+.ag-sched-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.ag-sched-days .chip{min-width:0;padding:0}
+.ag-sched-days .chip:disabled,.ag-sched .field-input:disabled{opacity:.5;cursor:not-allowed}
+.ag-sched-times{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+.ag-sched-times .field-input{width:100%}
 .ag-confirm p{margin:0 0 var(--s3);font-size:var(--t-sm);line-height:1.5}
 
 .ag-nb[hidden]{display:none}

@@ -29,7 +29,7 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use futures::stream::{self, StreamExt};
 use futures::SinkExt;
 use parking_lot::Mutex;
@@ -48,6 +48,7 @@ use crate::http::alpaca_configured;
 use crate::journal::{DecisionRow, Event, EventRow, Journal};
 use crate::newsbot::{self, Settings};
 use crate::portfolios::PortfolioError;
+use crate::schedule::{self, Schedule};
 use crate::signals::{self, SignalInputs};
 use crate::supervisor::NewsbotProcess;
 use crate::tenants::{real_broker_factory, BrokerFactory, TenantOptions, Tenants, UserRuntime};
@@ -65,6 +66,8 @@ const JOURNAL_POLL: StdDuration = StdDuration::from_secs(2);
 const NEWSBOT_STATUS_EVERY: StdDuration = StdDuration::from_secs(15);
 /// Open sockets are re-checked against their session this often (D14).
 const SOCKET_RECHECK: StdDuration = StdDuration::from_secs(30);
+/// How often the autopilot schedules are checked.
+const SCHEDULE_EVERY: StdDuration = StdDuration::from_secs(30);
 /// Request bodies above this are refused (section 7).
 const MAX_BODY_BYTES: usize = 64 * 1024;
 const BROKER_CACHE_TTL: StdDuration = StdDuration::from_secs(15);
@@ -927,6 +930,8 @@ pub struct Desk {
     started: std::sync::atomic::AtomicBool,
     /// Open broker orders per user, briefly cached (the chart polls the signals endpoint).
     open_orders: Mutex<HashMap<UserId, (std::time::Instant, Vec<Value>)>>,
+    /// What the schedule loop has done for each user today (see `schedule::Mark`).
+    sched_marks: Mutex<HashMap<UserId, crate::schedule::Mark>>,
 }
 
 type AppState = Arc<Desk>;
@@ -1117,7 +1122,12 @@ impl Desk {
                 }
             }
         }
-        if settings.autopilot_mode != "off" {
+        // The owner's schedule, when on, decides when the autopilot runs: the .env autostart
+        // would otherwise replace or outlive the scheduled run.
+        let scheduled = self.auth.db.connect().and_then(|c| schedule::load(&c, OWNER_ID)).ok().flatten().map(|(s, _)| s.enabled).unwrap_or(false);
+        if settings.autopilot_mode != "off" && scheduled {
+            self.hub.system_event_to(OWNER_ID, "Autopilot not started from DESK_AUTOPILOT_MODE: your schedule is on and decides when it runs", "system");
+        } else if settings.autopilot_mode != "off" {
             let run = RunConfig {
                 symbols: settings.autopilot_symbols.clone(),
                 interval_seconds: settings.autopilot_interval_seconds,
@@ -1239,6 +1249,69 @@ impl Desk {
         }
     }
 
+    /// One pass of the autopilot schedules at `now`: start the runs whose window opened and
+    /// stop the ones the schedule started whose window closed. Everything a start by hand
+    /// checks is checked again here, because the user's keys, role or status may have changed
+    /// since they saved the schedule.
+    pub async fn schedule_tick(&self, now: DateTime<Utc>) {
+        let rows = match self.auth.db.connect().and_then(|c| schedule::enabled(&c)) {
+            Ok(r) => r,
+            Err(e) => return tracing::warn!("autopilot schedules could not be read: {e}"),
+        };
+        for (id, s, skip) in rows {
+            let running = self.tenants.loaded(id).map(|rt| rt.pilot.running()).unwrap_or(false);
+            let action = schedule::decide(&s, skip, now, self.sched_marks.lock().entry(id).or_default(), running);
+            match action {
+                schedule::Action::Nothing => {}
+                schedule::Action::Stop => {
+                    let Some(rt) = self.tenants.loaded(id) else { continue };
+                    let status = rt.pilot.stop(true).await;
+                    self.schedule_audit(id, "autopilot_stopped", "ok", json!({"by": "schedule"}));
+                    self.hub.broadcast_to(id, &json!({"type": "autopilot", "data": status}));
+                    self.hub.system_event_to(id, &format!("Your schedule stopped the autopilot ({} New York time)", s.stop), "info");
+                }
+                schedule::Action::Start => {
+                    let detail = json!({"by": "schedule", "mode": s.mode, "symbols": s.symbols, "portfolio": s.portfolio, "interval_seconds": s.interval_seconds});
+                    match self.schedule_start(id, &s).await {
+                        Ok(status) => {
+                            if let Some(m) = self.sched_marks.lock().get_mut(&id) {
+                                m.by_schedule = true;
+                            }
+                            self.schedule_audit(id, "autopilot_started", "ok", detail);
+                            self.hub.broadcast_to(id, &json!({"type": "autopilot", "data": status}));
+                            self.hub.system_event_to(id, &format!("Your schedule started the autopilot (until {} New York time)", s.stop), "info");
+                        }
+                        Err(why) => {
+                            tracing::warn!("user {id}: scheduled autopilot start failed: {why}");
+                            let mut detail = detail;
+                            detail["error"] = json!(why);
+                            self.schedule_audit(id, "autopilot_started", "error", detail);
+                            self.hub.system_event_to(id, &format!("Your schedule could not start the autopilot: {why}"), "warning");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    async fn schedule_start(&self, id: UserId, s: &Schedule) -> Result<Value, String> {
+        // Never live, whatever the row says.
+        let s = s.clone().validate().map_err(|e| e.to_string())?;
+        let rec = self.auth.user(id).map_err(|e| e.to_string())?.ok_or("the account no longer exists")?;
+        if !rec.is_active() || !rec.role.can_trade() {
+            return Err("this account can no longer trade".into());
+        }
+        let rt = self.tenants.get_by_id(id).map_err(|e| e.to_string())?;
+        if !rt.data.market.connected() {
+            return Err(format!("{CONNECT_ALPACA} to use the autopilot"));
+        }
+        pilot_start(&rt, s.run()).await.map_err(|e| e.1)
+    }
+
+    fn schedule_audit(&self, id: UserId, action: &str, outcome: &str, detail: Value) {
+        self.auth.audit(AuditEntry { user_id: Some(id), actor_id: None, action, outcome, ip: None, session_id: None, detail });
+    }
+
     /// The hub's loops and the auth event listener. Idempotent; needs a tokio runtime
     /// (`router()` calls it when one is running, so a router alone streams live events).
     pub fn start(self: &Arc<Self>) {
@@ -1303,6 +1376,13 @@ impl Desk {
         let d = self.clone();
         tokio::spawn(async move {
             loop {
+                d.schedule_tick(Utc::now()).await;
+                tokio::time::sleep(SCHEDULE_EVERY).await;
+            }
+        });
+        let d = self.clone();
+        tokio::spawn(async move {
+            loop {
                 tokio::time::sleep(SOCKET_RECHECK).await;
                 d.recheck_sockets();
             }
@@ -1362,6 +1442,7 @@ pub fn build_with(auth: AuthState, vault: Arc<Vault>, factory: BrokerFactory, op
         demo_broker: opts.demo_broker,
         started: std::sync::atomic::AtomicBool::new(false),
         open_orders: Mutex::new(HashMap::new()),
+        sched_marks: Mutex::new(HashMap::new()),
     }))
 }
 
@@ -1384,6 +1465,7 @@ pub fn api_router(desk: AppState) -> Router {
         .route("/api/desk/judge/:symbol", post(judge))
         .route("/api/desk/analyze/:symbol", post(analyze_symbol))
         .route("/api/desk/autopilot", get(autopilot_status).post(autopilot_start).delete(autopilot_stop))
+        .route("/api/desk/autopilot/schedule", get(get_schedule).put(put_schedule))
         .route("/api/desk/newsbot/pause", post(newsbot_pause))
         .route("/api/desk/newsbot/process", post(newsbot_process))
         .route("/api/desk/portfolios", get(list_portfolios).post(create_portfolio))
@@ -1637,22 +1719,92 @@ async fn autopilot_start(State(d): State<AppState>, who: Who, Json(req): Json<Au
     }
     let detail = json!({"mode": req.mode, "symbols": req.symbols, "portfolio": req.portfolio, "interval_seconds": req.interval_seconds});
     let run = RunConfig { symbols: req.symbols, interval_seconds: req.interval_seconds, mode: req.mode, portfolio: req.portfolio };
-    let status = {
-        let _g = rt.lifecycle.lock().await;
-        if rt.retired() {
-            return Err(ApiError(StatusCode::CONFLICT, "Your settings just changed; try again".into()));
-        }
-        match rt.pilot.start(run).await {
-            Ok(s) => s,
-            Err(e) => {
+    let status = match pilot_start(&rt, run).await {
+        Ok(s) => s,
+        Err(e) => {
+            if e.0 != StatusCode::CONFLICT {
                 d.audit(&who, "autopilot_started", "error", detail);
-                return Err(ApiError::bad(e.to_string()));
             }
+            return Err(e);
         }
     };
+    // This run is the user's own: the schedule's stop time leaves it alone.
+    if let Some(m) = d.sched_marks.lock().get_mut(&who.user.id) {
+        m.by_schedule = false;
+    }
     d.audit(&who, "autopilot_started", "ok", detail);
     d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot", "data": status}));
     Ok(Json(status))
+}
+
+/// Start a user's autopilot under their lifecycle lock (a start by hand or by the schedule).
+async fn pilot_start(rt: &UserRuntime, run: RunConfig) -> Result<Value, ApiError> {
+    let _g = rt.lifecycle.lock().await;
+    if rt.retired() {
+        return Err(ApiError(StatusCode::CONFLICT, "Your settings just changed; try again".into()));
+    }
+    rt.pilot.start(run).await.map_err(|e| ApiError::bad(e.to_string()))
+}
+
+/// `{schedule, in_window, timezone}`; `schedule` is null until the user saves one.
+fn schedule_view(d: &Desk, user: UserId) -> Result<Value, ApiError> {
+    let row = schedule::load(&d.auth.db.connect()?, user)?;
+    let in_window = row.as_ref().map(|(s, _)| s.in_window(Utc::now())).unwrap_or(false);
+    Ok(json!({"schedule": row.map(|(s, _)| s), "in_window": in_window, "timezone": "America/New_York"}))
+}
+
+async fn get_schedule(State(d): State<AppState>, user: CurrentUser) -> ApiResult {
+    Ok(Json(schedule_view(&d, user.id)?))
+}
+
+/// Save the user's autopilot schedule. Live mode is refused: a schedule starts with nobody
+/// there to confirm it.
+async fn put_schedule(State(d): State<AppState>, who: Who, Json(req): Json<Schedule>) -> ApiResult {
+    who.user.require_trader()?;
+    let s = req.validate().map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    schedule::save(&d.auth.db.connect()?, who.user.id, &s)?;
+    // The saved schedule applies from the next tick; a run it already started stays its own.
+    let own_run = {
+        let mut marks = d.sched_marks.lock();
+        marks.get_mut(&who.user.id).map(|m| {
+            m.start_done = false;
+            m.stop_done = false;
+            m.by_schedule
+        })
+    };
+    d.audit(&who, "autopilot_schedule_saved", "ok", json!(s));
+    // A run the schedule started follows the save: stopped when the window no longer covers
+    // now (switched off, today unpicked, times moved), restarted when its settings changed.
+    let mut run_change = Value::Null;
+    if let Some(rt) = d.tenants.loaded(who.user.id).filter(|rt| own_run == Some(true) && rt.pilot.running()) {
+        let same = rt.pilot.config().map(|c| json!(c) == json!(s.run())).unwrap_or(false);
+        let status = if !s.in_window(Utc::now()) {
+            if let Some(m) = d.sched_marks.lock().get_mut(&who.user.id) {
+                m.by_schedule = false;
+            }
+            run_change = json!("stopped");
+            Some(rt.pilot.stop(true).await)
+        } else if !same {
+            run_change = json!("restarted");
+            // The mark already says this window's start is done, so the tick will not start it twice.
+            if let Some(m) = d.sched_marks.lock().get_mut(&who.user.id) {
+                m.start_done = true;
+            }
+            Some(pilot_start(&rt, s.run()).await?)
+        } else {
+            if let Some(m) = d.sched_marks.lock().get_mut(&who.user.id) {
+                m.start_done = true;
+            }
+            None
+        };
+        if let Some(status) = status {
+            d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot", "data": status}));
+        }
+    }
+    let mut view = schedule_view(&d, who.user.id)?;
+    view["run"] = run_change;
+    d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot_schedule", "data": view}));
+    Ok(Json(view))
 }
 
 async fn autopilot_stop(State(d): State<AppState>, who: Who) -> ApiResult {
@@ -1660,6 +1812,19 @@ async fn autopilot_stop(State(d): State<AppState>, who: Who) -> ApiResult {
     let rt = d.rt(&who.user)?;
     let was_running = rt.pilot.running();
     let status = rt.pilot.stop(true).await;
+    // A stop by hand inside the scheduled window holds until the next window, also across a
+    // desk restart.
+    if let Some(m) = d.sched_marks.lock().get_mut(&who.user.id) {
+        m.by_schedule = false;
+    }
+    let now = Utc::now();
+    let held = d.auth.db.connect().map_err(anyhow::Error::from).and_then(|conn| match schedule::load(&conn, who.user.id)? {
+        Some((s, _)) if s.in_window(now) => schedule::set_skip(&conn, who.user.id, schedule::market_date(now)),
+        _ => Ok(()),
+    });
+    if let Err(e) = held {
+        tracing::warn!("user {}: could not hold the schedule after a stop: {e}", who.user.id);
+    }
     d.audit(&who, "autopilot_stopped", "ok", json!({"was_running": was_running}));
     d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot", "data": status}));
     Ok(Json(status))
@@ -2706,6 +2871,134 @@ mod tests {
         // Loading the owner's runtime starts nothing either (serve() does that for the owner only).
         let owner = t.desk.tenants.get_by_id(OWNER_ID).unwrap();
         assert!(!owner.pilot.running());
+        t.desk.tenants.shutdown().await;
+    }
+
+    fn weekday_schedule(mode: &str) -> Value {
+        json!({"enabled": true, "days": [1, 2, 3, 4, 5], "start": "09:30", "stop": "16:00", "symbols": ["AAPL"], "interval_seconds": 600, "mode": mode})
+    }
+
+    /// New York wall time on Wednesday 9 December 2026.
+    fn ny_wed(h: u32, m: u32) -> DateTime<Utc> {
+        use chrono::TimeZone;
+        timeutil::MARKET_TZ.with_ymd_and_hms(2026, 12, 9, h, m, 0).unwrap().with_timezone(&Utc)
+    }
+
+    #[tokio::test]
+    async fn a_schedule_is_per_user_never_live_and_not_for_viewers() {
+        let t = TestDesk::new();
+        let (a, b, v) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader), t.user("vera", Role::Viewer));
+        let url = "/api/desk/autopilot/schedule";
+        let (s, got) = t.call(Some(&a.user), Method::GET, url, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(got["schedule"].is_null(), "{got}");
+        let (s, saved) = t.call(Some(&a.user), Method::PUT, url, Some(weekday_schedule("paper"))).await;
+        assert_eq!(s, StatusCode::OK, "{saved}");
+        assert_eq!(saved["schedule"]["start"], "09:30");
+        assert_eq!(saved["schedule"]["portfolio"], "default");
+        let (_, gb) = t.call(Some(&b.user), Method::GET, url, None).await;
+        assert!(gb["schedule"].is_null(), "A's schedule is not B's: {gb}");
+        let (s, e) = t.call(Some(&a.user), Method::PUT, url, Some(weekday_schedule("live"))).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+        let (_, kept) = t.call(Some(&a.user), Method::GET, url, None).await;
+        assert_eq!(kept["schedule"]["mode"], "paper", "the refused save changed nothing");
+        let (s, _) = t.call(Some(&v.user), Method::PUT, url, Some(weekday_schedule("signals"))).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+        // Saving a schedule starts nothing by itself.
+        assert!(t.desk.tenants.loaded(a.user.id).map(|rt| !rt.pilot.running()).unwrap_or(true));
+        t.desk.tenants.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_schedule_starts_and_stops_only_its_own_users_run() {
+        let t = TestDesk::new();
+        let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
+        let url = "/api/desk/autopilot/schedule";
+        t.call(Some(&a.user), Method::PUT, url, Some(weekday_schedule("signals"))).await;
+        let running = |id: UserId| t.desk.tenants.loaded(id).map(|rt| rt.pilot.running()).unwrap_or(false);
+
+        t.desk.schedule_tick(ny_wed(9, 0)).await;
+        assert!(!running(a.user.id), "before the window");
+        t.desk.schedule_tick(ny_wed(9, 30)).await;
+        assert!(running(a.user.id), "the window opened");
+        assert!(!running(b.user.id) && !running(OWNER_ID), "nobody else's autopilot starts");
+        let rt = t.desk.tenants.loaded(a.user.id).unwrap();
+        assert_eq!(rt.pilot.config().unwrap().mode, "signals");
+        t.desk.schedule_tick(ny_wed(12, 0)).await;
+        assert!(running(a.user.id));
+        t.desk.schedule_tick(ny_wed(16, 0)).await;
+        assert!(!running(a.user.id), "the window closed");
+
+        // B's own run is not the schedule's to stop, even with a schedule saved.
+        t.call(Some(&b.user), Method::PUT, url, Some(weekday_schedule("signals"))).await;
+        let start = json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"});
+        t.desk.schedule_tick(ny_wed(9, 30)).await;
+        assert!(running(b.user.id));
+        t.call(Some(&b.user), Method::POST, "/api/desk/autopilot", Some(start)).await;
+        t.desk.schedule_tick(ny_wed(16, 0)).await;
+        assert!(running(b.user.id), "a run restarted by hand is the user's own");
+        t.desk.tenants.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_stop_by_hand_holds_across_a_desk_restart_and_a_save_follows_its_own_run() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        let url = "/api/desk/autopilot/schedule";
+        let mut all_day = weekday_schedule("signals");
+        all_day["days"] = json!([1, 2, 3, 4, 5, 6, 7]);
+        all_day["start"] = json!("00:00");
+        all_day["stop"] = json!("23:59");
+        let running = |id: UserId| t.desk.tenants.loaded(id).map(|rt| rt.pilot.running()).unwrap_or(false);
+        t.call(Some(&a.user), Method::PUT, url, Some(all_day.clone())).await;
+        t.desk.schedule_tick(Utc::now()).await;
+        assert!(running(a.user.id));
+
+        // Changing the settings restarts the scheduled run with them; it is not started twice.
+        let mut other = all_day.clone();
+        other["symbols"] = json!(["MSFT"]);
+        let (_, v) = t.call(Some(&a.user), Method::PUT, url, Some(other.clone())).await;
+        assert_eq!(v["run"], "restarted", "{v}");
+        assert_eq!(t.desk.tenants.loaded(a.user.id).unwrap().pilot.config().unwrap().symbols, ["MSFT"]);
+        let (_, v) = t.call(Some(&a.user), Method::PUT, url, Some(other.clone())).await;
+        assert!(v["run"].is_null(), "an unchanged save leaves the run alone: {v}");
+        assert!(running(a.user.id));
+
+        // Stopped by hand: a restarted desk (no marks in memory) does not start it again today.
+        let (s, _) = t.call(Some(&a.user), Method::DELETE, "/api/desk/autopilot", None).await;
+        assert_eq!(s, StatusCode::OK);
+        t.desk.sched_marks.lock().clear();
+        t.desk.schedule_tick(Utc::now()).await;
+        assert!(!running(a.user.id), "the stop by hand holds for the day");
+
+        // Saving again lifts the hold; switching the schedule off stops the run it started.
+        t.call(Some(&a.user), Method::PUT, url, Some(other.clone())).await;
+        t.desk.schedule_tick(Utc::now()).await;
+        assert!(running(a.user.id));
+        other["enabled"] = json!(false);
+        let (_, v) = t.call(Some(&a.user), Method::PUT, url, Some(other)).await;
+        assert_eq!(v["run"], "stopped", "{v}");
+        assert!(!running(a.user.id));
+        t.desk.tenants.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_schedule_does_not_undo_a_deliberate_stop() {
+        let t = TestDesk::new();
+        let a = t.user("alice", Role::Trader);
+        t.call(Some(&a.user), Method::PUT, "/api/desk/autopilot/schedule", Some(weekday_schedule("signals"))).await;
+        let running = |id: UserId| t.desk.tenants.loaded(id).map(|rt| rt.pilot.running()).unwrap_or(false);
+        t.desk.schedule_tick(ny_wed(9, 30)).await;
+        assert!(running(a.user.id));
+        // Keys or role changed: the runtime is dropped, and the next tick leaves it stopped.
+        t.desk.evict_and_notify(a.user.id).await;
+        t.desk.schedule_tick(ny_wed(9, 31)).await;
+        assert!(!running(a.user.id), "one start per window");
+        // A disabled or demoted account is not started at all.
+        t.desk.sched_marks.lock().clear();
+        t.desk.auth.db.connect().unwrap().execute("UPDATE users SET role = 'viewer' WHERE id = ?1", [a.user.id]).unwrap();
+        t.desk.schedule_tick(ny_wed(9, 32)).await;
+        assert!(!running(a.user.id), "a viewer's schedule starts nothing");
         t.desk.tenants.shutdown().await;
     }
 

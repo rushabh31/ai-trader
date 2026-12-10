@@ -43,3 +43,34 @@ card. `DESK_AUTOPILOT_SYMBOLS=auto` picks today's in-play stocks each cycle.
 <Callout>
 In demo mode the autopilot cannot trade, because it needs Alpaca's market clock.
 </Callout>
+
+## Schedule
+
+The autopilot card on the **Agents** page has a **Schedule** block. Switch it on, pick the days, a
+start and a stop time, and press **Save schedule**. Times are New York time, so the window follows
+the market through daylight saving changes. The schedule is saved with the mode, stocks and timing
+shown in the card at that moment, and each user has their own.
+
+| What happens | When |
+|---|---|
+| The desk starts your autopilot | Within 30 seconds of the start time, on the days you picked. |
+| The desk stops that run | At the stop time. Only a run the schedule started is stopped. |
+| Nothing | Your autopilot is already running at the start time. That run stays yours, and the stop time leaves it alone. |
+| No start until the next window | You stopped the autopilot by hand inside the window, or the start failed (for example Alpaca is no longer connected). A failed start shows in the activity feed. |
+| The run starts again | The desk restarts inside the window, unless you stopped the run by hand that day. |
+| The scheduled run follows a save | You save the schedule while its run is going: the run restarts with the new settings, or stops if the window no longer covers now (switched off, today unpicked, times moved). |
+
+A schedule can use **Signals only** or **Paper**. It cannot use **Live**: real money needs your typed
+confirmation at every start, and a scheduled start has nobody there to give it.
+
+For the owner, a schedule that is on replaces the `DESK_AUTOPILOT_MODE` start in `.env`: the desk
+no longer starts the autopilot at boot, the schedule does at its start time.
+
+A scheduled stop leaves open positions open, exactly like **Stop**. In `paper` the autopilot closes
+its own positions shortly before the market close only while it is running, so keep the stop time at
+16:00 or later if you want that to happen.
+
+<Callout>
+The market's own holidays are not in the schedule. On a holiday the autopilot starts, sees a closed
+market, and places nothing.
+</Callout>

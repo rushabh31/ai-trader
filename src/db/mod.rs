@@ -23,18 +23,22 @@ const AUTH_0001_DOWN: &str = include_str!("../../migrations/auth/0001_initial.do
 // v5 (docs/design/v5.md, section 2.8): user_prefs and trade_params.
 const AUTH_0002_UP: &str = include_str!("../../migrations/auth/0002_providers_params.up.sql");
 const AUTH_0002_DOWN: &str = include_str!("../../migrations/auth/0002_providers_params.down.sql");
+// The autopilot schedule (src/schedule.rs).
+const AUTH_0003_UP: &str = include_str!("../../migrations/auth/0003_autopilot_schedule.up.sql");
+const AUTH_0003_DOWN: &str = include_str!("../../migrations/auth/0003_autopilot_schedule.down.sql");
 
 /// Every `auth.db` migration, oldest first. Version n = the first n entries applied.
 fn auth_migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(AUTH_0001_UP).down(AUTH_0001_DOWN),
         M::up(AUTH_0002_UP).down(AUTH_0002_DOWN),
+        M::up(AUTH_0003_UP).down(AUTH_0003_DOWN),
     ])
 }
 
 /// Number of migrations compiled into this binary.
 pub fn latest() -> usize {
-    2
+    3
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -121,20 +125,18 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         auth_migrations().validate().unwrap();
-        // docs/design/v5.md 7.5: migration 0002 makes latest() 2.
-        assert_eq!(latest(), 2, "latest() must equal the number of registered migrations");
+        assert_eq!(latest(), 3, "latest() must equal the number of registered migrations");
     }
 
     #[test]
     fn up_then_down_on_an_empty_database() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = Connection::open(dir.path().join("auth.db")).unwrap();
-        // docs/design/v5.md 7.5: latest() is 2 since migration 0002.
-        assert_eq!(status(&conn).unwrap(), MigrationStatus { current: 0, latest: 2 });
+        assert_eq!(status(&conn).unwrap(), MigrationStatus { current: 0, latest: 3 });
         assert!(user_tables(&conn).is_empty());
 
         let s = migrate(&mut conn).unwrap();
-        assert_eq!(s, MigrationStatus { current: 2, latest: 2 });
+        assert_eq!(s, MigrationStatus { current: 3, latest: 3 });
         let tables = user_tables(&conn);
         for t in ["users", "sessions", "credentials", "trading_settings", "audit_log"] {
             assert!(tables.iter().any(|n| n == t), "missing {t}: {tables:?}");
@@ -147,14 +149,14 @@ mod tests {
         assert!(conn.prepare("SELECT live_enabled FROM users").is_err());
 
         // Idempotent.
-        assert_eq!(migrate(&mut conn).unwrap().current, 2);
+        assert_eq!(migrate(&mut conn).unwrap().current, 3);
 
         let s = downgrade(&mut conn, 0).unwrap();
         assert_eq!(s.current, 0);
         assert!(user_tables(&conn).is_empty(), "down left {:?}", user_tables(&conn));
 
         // And back up again.
-        assert_eq!(migrate(&mut conn).unwrap().current, 2);
+        assert_eq!(migrate(&mut conn).unwrap().current, 3);
     }
 
     #[test]
@@ -170,7 +172,7 @@ mod tests {
         let dest = dir.path().join("auth.db.bak-v1");
         snapshot_to(&conn, &dest).unwrap();
         let copy = Connection::open(&dest).unwrap();
-        // docs/design/v5.md 7.5: a fresh database is at latest() (2 since migration 0002).
+        // docs/design/v5.md 7.5: a fresh database is at latest() (3 since migration 0003).
         assert_eq!(status(&copy).unwrap().current, latest());
         let n: i64 = copy.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
@@ -223,7 +225,8 @@ mod tests {
         let before = user_tables(&conn);
         assert!(!before.iter().any(|t| t == "user_prefs" || t == "trade_params"));
 
-        assert_eq!(migrate(&mut conn).unwrap(), MigrationStatus { current: 2, latest: 2 });
+        auth_migrations().to_version(&mut conn, 2).unwrap();
+        assert_eq!(status(&conn).unwrap().current, 2);
         assert_eq!(
             columns(&conn, "user_prefs"),
             ["user_id", "active_broker", "judge_chain", "news_sources", "newsbot_allow_any_model", "onboarding_done_at", "updated_at"]
@@ -271,7 +274,7 @@ mod tests {
         conn.execute("INSERT INTO user_prefs (user_id, updated_at) VALUES (1, 't')", []).unwrap();
 
         let s = downgrade(&mut conn, 1).unwrap();
-        assert_eq!(s, MigrationStatus { current: 1, latest: 2 });
+        assert_eq!(s, MigrationStatus { current: 1, latest: 3 });
         let tables = user_tables(&conn);
         assert!(!tables.iter().any(|t| t == "user_prefs" || t == "trade_params"), "{tables:?}");
         for t in ["users", "sessions", "credentials", "trading_settings", "audit_log"] {
@@ -281,8 +284,39 @@ mod tests {
         assert_eq!(n, 1, "version-1 data survives the down migration");
 
         // And up again: the tables come back empty.
-        assert_eq!(migrate(&mut conn).unwrap().current, 2);
+        assert_eq!(migrate(&mut conn).unwrap().current, 3);
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_prefs", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn migration_0003_adds_the_schedule_table_and_its_down_removes_only_that() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        // Start from version 2 exactly as an existing install would have it.
+        auth_migrations().to_version(&mut conn, 2).unwrap();
+        let before = user_tables(&conn);
+        conn.execute("INSERT INTO user_prefs (user_id, updated_at) VALUES (1, 't')", []).unwrap();
+
+        assert_eq!(migrate(&mut conn).unwrap(), MigrationStatus { current: 3, latest: 3 });
+        assert_eq!(
+            columns(&conn, "autopilot_schedules"),
+            ["user_id", "enabled", "days", "start_time", "stop_time", "symbols", "interval_seconds", "mode", "portfolio", "skip_date", "updated_at"]
+        );
+        let after = user_tables(&conn);
+        assert!(before.iter().all(|t| after.contains(t)), "{before:?} -> {after:?}");
+        conn.execute(
+            "INSERT INTO autopilot_schedules (user_id, start_time, stop_time, symbols, interval_seconds, mode, updated_at)
+             VALUES (1, '09:30', '16:00', '[\"AUTO\"]', 300, 'signals', 't')",
+            [],
+        )
+        .unwrap();
+        let (enabled, days): (i64, String) = conn.query_row("SELECT enabled, days FROM autopilot_schedules", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((enabled, days.as_str()), (0, "[1,2,3,4,5]"), "off until the user switches it on");
+
+        assert_eq!(downgrade(&mut conn, 2).unwrap().current, 2);
+        assert_eq!(user_tables(&conn), before);
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM user_prefs", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "version-2 data survives the down migration");
     }
 }

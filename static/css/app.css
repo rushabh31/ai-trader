@@ -122,6 +122,11 @@ kbd{font:500 12px/1.4 var(--mono);padding:0 5px;border-radius:4px;border:1px sol
 .app-wordmark .app-logo{width:.71em;height:.71em}
 .nine-off{fill:var(--line2)}
 .nine-on{fill:var(--brand)}
+/* The mark lights up as three rising bars, holds, dims, and repeats. Still when motion is reduced. */
+.nine-on rect{animation:nine 6s ease-in-out infinite both}
+.nine-on rect:nth-child(3){animation-delay:0.12s}.nine-on rect:nth-child(2){animation-delay:0.24s}.nine-on rect:nth-child(6){animation-delay:0.36s}.nine-on rect:nth-child(5){animation-delay:0.48s}.nine-on rect:nth-child(4){animation-delay:0.6s}
+@keyframes nine{0%,100%{fill:var(--line2)}12%,80%{fill:var(--brand)}}
+@media (prefers-reduced-motion:reduce){.nine-on rect{animation:none}}
 
 /* Old shell parts: not drawn any more; the names stay for page CSS that mentions them. */
 .app-rail,.app-acct,.app-mbrand,.app-nav-group{display:none}

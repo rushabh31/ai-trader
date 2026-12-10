@@ -3,12 +3,14 @@
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 .k{transform-box:fill-box;transform-origin:center;animation:bar 9s ease-out infinite both}
 .m{transform-box:fill-box;transform-origin:center;animation:mk 9s ease-out infinite both}
+.n9 rect{animation:nine 6s ease-in-out infinite both}.n9 rect:nth-child(3){animation-delay:0.12s}.n9 rect:nth-child(2){animation-delay:0.24s}.n9 rect:nth-child(6){animation-delay:0.36s}.n9 rect:nth-child(5){animation-delay:0.48s}.n9 rect:nth-child(4){animation-delay:0.6s}
+@keyframes nine{0%,100%{fill:rgba(255,255,255,.2)}12%,80%{fill:#8F88FF}}
 @keyframes bar{0%{opacity:0;transform:scaleY(.2)}6%,88%{opacity:1;transform:none}97%,100%{opacity:0}}
 @keyframes mk{0%{opacity:0;transform:scale(0)}4%{opacity:1;transform:scale(1.6)}8%,64%{opacity:1;transform:none}74%,100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
 <defs><radialGradient id="g1"><stop offset="0" stop-color="#818cea" stop-opacity="0.28"/><stop offset="1" stop-color="#818cea" stop-opacity="0"/></radialGradient><clipPath id="r"><rect width="1200" height="360" rx="24"/></clipPath></defs>
 <g clip-path="url(#r)"><rect width="1200" height="360" fill="#0b0d13"/><circle cx="90" cy="30" r="420" fill="url(#g1)"/></g>
-<g transform="translate(56 96) scale(5.8182) translate(-1 -1)"><g fill="rgba(255,255,255,.2)"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/></g><g fill="#8F88FF"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/><rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></g>
+<g transform="translate(56 96) scale(5.8182) translate(-1 -1)"><g fill="rgba(255,255,255,.2)"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/></g><g fill="#8F88FF" class="n9"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/><rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></g>
 <text x="212" y="150" font-size="60" font-weight="600" letter-spacing="-2.4" font-family="Geist, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#eceff4">ennead<tspan dx="12" font-weight="400" fill="#8F88FF">ai</tspan></text>
 <text x="214" y="190" font-size="22" fill="#a7b0bd">AI agents trade your desk.</text>
 <text x="214" y="220" font-size="22" font-weight="600" fill="#8F88FF">Your limits decide.</text>

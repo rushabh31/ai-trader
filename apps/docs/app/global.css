@@ -93,3 +93,20 @@ body {
   vertical-align: baseline;
   background: var(--c);
 }
+
+/* The Nine mark: the six lit squares light up as three rising bars, hold, dim, and repeat. */
+.nine-on { --nine: #5148E0; fill: var(--nine); }
+.dark .nine-on { --nine: #8F88FF; }
+.nine-on rect { animation: nine 6s ease-in-out infinite both; }
+.nine-on rect:nth-child(3){animation-delay:0.12s}
+.nine-on rect:nth-child(2){animation-delay:0.24s}
+.nine-on rect:nth-child(6){animation-delay:0.36s}
+.nine-on rect:nth-child(5){animation-delay:0.48s}
+.nine-on rect:nth-child(4){animation-delay:0.6s}
+@keyframes nine {
+  0%, 100% { fill: color-mix(in srgb, currentColor 20%, transparent); }
+  12%, 80% { fill: var(--nine); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nine-on rect { animation: none; }
+}

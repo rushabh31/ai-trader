@@ -39,6 +39,7 @@ mod routes_onboarding;
 mod routes_params;
 mod routes_selection;
 mod scan;
+mod schedule;
 mod signals;
 mod sizing;
 mod status;

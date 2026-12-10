@@ -533,6 +533,39 @@ def t_agents(browser):
     ctx.close()
 
 
+@suite("schedule")
+def t_schedule(browser):
+    """The autopilot schedule: off by default, saved with its window, kept across a reload, off again."""
+    ctx, page = ui_login(browser, TRADER)
+    page.goto(ORIGIN + "/agents")
+    box = page.locator("#ap-sched")
+    status = page.locator("#sc-status")
+    soft(lambda: expect(status).to_contain_text("Off", timeout=8000), "the schedule starts off")
+    soft(lambda: expect(page.locator("#sc-body")).to_be_hidden(), "its fields stay hidden while it is off")
+    box.locator("label[for=sc-on]").click()
+    soft(lambda: expect(status).to_contain_text("Not saved yet"), "switching it on saves nothing yet")
+    soft(lambda: expect(box.locator("[data-day='1']")).to_have_attribute("aria-pressed", "true"), "Monday to Friday is preselected")
+    # A one-minute window late at night: saved, but it does not start a run under the other suites.
+    page.fill("#sc-stop", "23:59")
+    page.fill("#sc-start", "23:59")
+    page.locator("#sc-start").dispatch_event("change")
+    soft(lambda: expect(page.locator("#sc-error")).to_contain_text("after the start time"), "a stop at or before the start is refused")
+    soft(lambda: expect(page.locator("#sc-save")).to_be_disabled(), "and cannot be saved")
+    page.fill("#sc-start", "23:58")
+    page.locator("#sc-start").dispatch_event("change")
+    box.locator("[data-day='3']").click()
+    page.locator("#sc-save").click()
+    soft(lambda: expect(status).to_contain_text("On: Mon, Tue, Thu, Fri, 23:58 to 23:59 New York time"), "the saved schedule is described in words")
+    page.reload()
+    soft(lambda: expect(status).to_contain_text("On: Mon, Tue, Thu, Fri", timeout=8000), "the schedule survives a reload")
+    soft(lambda: expect(page.locator("#sc-on")).to_be_checked(), "and its switch is on")
+    box.locator("label[for=sc-on]").click()
+    soft(lambda: expect(status).to_contain_text("Still on"), "switching off waits for Save")
+    page.locator("#sc-save").click()
+    soft(lambda: expect(status).to_contain_text("Off."), "Save switches the schedule off")
+    ctx.close()
+
+
 @suite("room-fallback")
 def t_room_fallback(browser):
     """Full screen where the Fullscreen API is missing (iPhone Safari): the overlay, Esc, focus."""

@@ -10,13 +10,14 @@ export const agentColors = {
 
 export type AgentName = keyof typeof agentColors;
 
-/** The Nine mark: a 3x3 grid, six squares lit as three rising bars. Drawn inline so it follows the site theme. */
+/** The Nine mark: a 3x3 grid, six squares lit as three rising bars. Drawn inline so it follows the site theme;
+ * the lit squares animate from global.css (.nine-on). */
 export function Logo({ size = 28, className }: { size?: number; className?: string }) {
   const sq = (x: number, y: number) => <rect key={`${x}-${y}`} x={x} y={y} width="6" height="6" rx="1.5" />;
   return (
     <svg viewBox="1 1 22 22" width={size} height={size} aria-hidden="true" focusable="false" className={className}>
       <g className="fill-current opacity-20">{[[1, 1], [1, 9], [9, 1]].map(([x, y]) => sq(x, y))}</g>
-      <g className="fill-[#5148E0] dark:fill-[#8F88FF]">{[[1, 17], [9, 9], [9, 17], [17, 1], [17, 9], [17, 17]].map(([x, y]) => sq(x, y))}</g>
+      <g className="nine-on">{[[1, 17], [9, 9], [9, 17], [17, 1], [17, 9], [17, 17]].map(([x, y]) => sq(x, y))}</g>
     </svg>
   );
 }

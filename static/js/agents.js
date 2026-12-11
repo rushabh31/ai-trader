@@ -757,7 +757,7 @@
         + `<button type="button" class="btn btn-sm" data-play="${s.id}" data-act="${on ? 'pause' : 'resume'}" aria-label="${on ? 'Pause' : 'Resume'} ${esc(s.name)}"${off}>${on ? 'Pause' : 'Resume'}</button>`
         + `<span class="ag-play-nums">${nums}</span></li>`;
     }).join('');
-    if ($('ap-play-list').innerHTML !== html) $('ap-play-list').innerHTML = html;
+    if (S.playHtml !== html) { S.playHtml = html; $('ap-play-list').innerHTML = html; }   // against what was set: innerHTML reads back differently
     $('ap-play-note').innerHTML = list.length ? 'Each vote moves the score by its weight. <a href="/backtest">Backtest</a>'
       : 'No strategy is adopted, so autopilot uses its built-in analysis alone. <a href="/backtest">Adopt one in Backtest</a>';
   }

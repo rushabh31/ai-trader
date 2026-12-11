@@ -36,6 +36,8 @@ use crate::{analysis, sizing, stops};
 const SHOWN_BARS: usize = 2000;
 const CURVE_POINTS: usize = 1000;
 const SYMBOL_CURVE_POINTS: usize = 300;
+/// The newest trades of a symbol a stored run lists; its numbers still count them all.
+const STORED_TRADES: usize = 2000;
 /// The bars the sizing rule's volatility is measured over, as the live analysis does.
 const VOLATILITY_BARS: usize = 600;
 /// The bars the built-in technical voice reads, as the live analysis does.
@@ -731,11 +733,21 @@ pub fn assemble(requested: &[String], runs: Vec<SymbolRun>, capital: f64, cancel
         "bars": runs.iter().map(|r| r.replay.out["bars"].as_f64().unwrap_or(0.0)).sum::<f64>(),
         "partial": partial,
         "sharpe": metrics["sharpe"], "max_drawdown_pct": metrics["max_drawdown_pct"],
+        "data_from": runs.iter().filter_map(|r| r.replay.out["data_from"].as_i64()).min(),
+        "data_to": runs.iter().filter_map(|r| r.replay.out["data_to"].as_i64()).max(),
     });
     let symbols: Vec<Value> = runs
         .into_iter()
         .map(|r| {
             let Replay { mut out, trades, curve, hold, capital, in_market, traded_bars } = r.replay;
+            // The numbers above count every trade; the stored list keeps the newest.
+            let total = trades.len();
+            out["trades_total"] = json!(total);
+            for (key, keep) in [("trades", STORED_TRADES), ("equity", STORED_TRADES), ("markers", 2 * STORED_TRADES)] {
+                if let Some(list) = out[key].as_array_mut().filter(|l| l.len() > keep) {
+                    list.drain(..list.len() - keep);
+                }
+            }
             out["metrics"] = stats::metrics(&trades.iter().collect::<Vec<_>>(), &curve, capital, &hold, (traded_bars > 0).then(|| in_market as f64 / traded_bars as f64));
             out["equity_curve"] = json!(stats::thin(&curve, SYMBOL_CURVE_POINTS));
             json!({"symbol": r.symbol, "result": out})

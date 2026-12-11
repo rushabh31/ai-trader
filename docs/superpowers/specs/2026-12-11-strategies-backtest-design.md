@@ -629,6 +629,12 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
     at the end of the run.
 31. `analysis::decide_ensemble` is the decision both the live analysis and the set
     backtest call; `combine_ensemble` wraps it with sizing and the result object.
+32. History: `"bars"` asks for a depth (100 to 20,000 a symbol). Without it a run reads
+    the newest 1,000 bars, or the whole range when `start` is given (the newest 20,000
+    of it). Before `start`, 400 bars' worth of clock time (times four for nights and
+    weekends) is read as warm-up. With no start the fetch looks back six years. A symbol
+    with no data fails the run with the reason. A stored run lists the newest 2,000
+    trades a symbol (`trades_total` has the count); its numbers count them all.
 
 ## Sources
 

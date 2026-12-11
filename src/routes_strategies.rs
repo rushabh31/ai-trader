@@ -18,7 +18,7 @@
 //! - `GET/POST /api/desk/backtests`, `GET/DELETE /api/desk/backtests/:id`. `POST`
 //!   `{"strategy_id" | "source", "symbols", "timeframe"?, "capital"?, "position_pct"?,
 //!   "params"?, "commission"?, "slippage_bps"?, "sizing"? ("fixed" | "rules"), "session"?,
-//!   "start"?, "end"?, "exits"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
+//!   "start"?, "end"?, "bars"? (up to 20,000 a symbol), "exits"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
 //!   per user) and stores the result. It answers at once with the `running` row, and `GET`
 //!   on the id then shows `progress`; with `"wait": true` it answers with the finished run.
 //!   A run ends `done`, `partial` (out of time), `cancelled` or `failed` (with `error`).
@@ -53,9 +53,11 @@ use crate::strategy;
 use crate::tenants::Tenants;
 use crate::util::pyround;
 
-/// Bars for a dry run and for a backtest (paged history comes with the full engine).
+/// Bars for a dry run, and for a backtest that names neither a depth nor a start date.
 const CHECK_BARS: i64 = 600;
 const BACKTEST_BARS: i64 = 1000;
+/// Bars read before a run's start date so its indicators are warm on the first day.
+const WARMUP_BARS: i64 = 400;
 const MAX_SYMBOLS: usize = 10;
 const DEFAULT_SYMBOL: &str = "SPY";
 /// Wall-clock limits: a dry run, and one symbol of a backtest. Past them the answer is partial.
@@ -422,6 +424,10 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         return Err(invalid("end", "end must be after start"));
     }
     let bar_seconds = market_feed::timeframe(&tf).map_or(900, |t| t.1);
+    // A date range is read in full, up to the most a backtest reads; without one, the newest bars.
+    let depth = number("bars", if start.is_some() { market_feed::BACKTEST_MAX_BARS as f64 } else { BACKTEST_BARS as f64 }, 100.0, market_feed::BACKTEST_MAX_BARS as f64)? as usize;
+    // shortcut: the warm-up before `start` is counted in clock time, four times the bars' own span to cover nights and weekends; count sessions if indicators start cold.
+    let fetch_from = start.map(|s| s - WARMUP_BARS * bar_seconds * if bar_seconds < 86_400 { 4 } else { 2 });
     // Market hours apply to intraday bars of a real market; the demo market never closes.
     let follow_hours = v.get("session").and_then(Value::as_bool).unwrap_or(!matches!(rt.data.market, crate::clients::MarketData::Demo));
     let gates = crate::params::load_effective(&s.auth.db, user.id).unwrap_or_else(|_| crate::params::TradeParams::server_defaults());
@@ -444,7 +450,7 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         "technical": matches!(what, What::Set(_, true)), "min_confidence": gates.min_confidence, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params,
         "commission": commission, "slippage_bps": slippage_bps, "sizing": if cfg.sizing.is_some() { "rules" } else { "fixed" },
         "session": session.map(|s| json!({"entry_cutoff_minutes": s.cutoff_minutes, "flatten_minutes": s.flatten_minutes})),
-        "start": start, "end": end,
+        "start": start, "end": end, "bars": depth,
         "exits": {"method": if exits.percent { "percent" } else { "atr" }, "atr_stop_mult": exits.stop_mult, "atr_target_mult": exits.target_mult, "stop_loss_pct": exits.stop_pct, "take_profit_pct": exits.target_pct},
     });
     let run_name = format!("{name} on {}", symbols.join(", "));
@@ -463,9 +469,11 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     let work = async move {
         let mut loaded = vec![];
         for symbol in &symbols {
-            let mut bars = market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| anyhow::anyhow!("{symbol}: {e}"))?.bars;
-            bars.retain(|b| end.is_none_or(|end| b.time < end));
-            loaded.push((symbol.clone(), bars));
+            let got = market.history(symbol, &tf, depth, fetch_from, end).await.map_err(|e| anyhow::anyhow!("{symbol}: {e}"))?;
+            if got.bars.is_empty() {
+                anyhow::bail!("No market data for {symbol}{}", got.errors.first().map(|e| format!(" ({e})")).unwrap_or_default());
+            }
+            loaded.push((symbol.clone(), got.bars));
         }
         ctl.total.store(loaded.iter().map(|l| l.1.len() as u64).sum(), Ordering::Relaxed);
         let watch = ctl.clone();
@@ -850,5 +858,28 @@ mod tests {
         call(&f, Some(&u), "POST", &format!("{BASE}/{}/adopt", a["id"]), json!({})).await;
         let (st, run) = call(&f, Some(&u), "POST", uri, json!({"adopted": true, "symbols": ["AAPL"], "technical": false, "wait": true})).await;
         assert_eq!((st, run["name"].as_str(), run["result"]["ensemble"]["voices"].as_array().map(Vec::len)), (StatusCode::OK, Some("Your adopted set on AAPL"), Some(1)), "{run}");
+    }
+
+    #[tokio::test]
+    async fn a_run_reads_deep_history_and_trades_from_its_start_date() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let uri = "/api/desk/backtests";
+        let (st, e) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"], "bars": 50})).await;
+        assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("bars")), "{e}");
+        let (_, run) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"], "bars": 20000, "capital": 50000, "wait": true})).await;
+        let one = &run["result"]["symbols"][0]["result"];
+        assert_eq!((run["status"].as_str(), run["summary"]["bars"].as_f64(), run["config"]["bars"].as_u64(), one["candles"].as_array().map(Vec::len)), (Some("done"), Some(20_000.0), Some(20_000), Some(2000)), "{}", run["summary"]);
+        // How far back the data really goes: 20,000 quarter-hours.
+        assert_eq!(run["summary"]["data_to"].as_i64().unwrap() - run["summary"]["data_from"].as_i64().unwrap(), 19_999 * 900);
+        assert_eq!(one["trades_total"].as_u64(), run["summary"]["trades"].as_u64());
+        assert!(run["result"]["equity"].as_array().unwrap().len() <= 1001 && run["result"]["metrics"]["annual_return_pct"].as_f64().is_some());
+        // A start date: earlier bars are read to warm the indicators up, and nothing trades before it.
+        let start = chrono::Utc::now() - chrono::Duration::days(2);
+        let (_, run) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"], "capital": 50000, "start": start.to_rfc3339(), "wait": true})).await;
+        let one = &run["result"]["symbols"][0]["result"];
+        assert!(one["data_from"].as_i64().unwrap() < start.timestamp() - 400 * 900, "{}", run["summary"]);
+        assert!(one["trades"].as_array().unwrap().iter().all(|t| t["entry_time"].as_i64().unwrap() > start.timestamp()));
+        assert!(run["result"]["equity"][0]["time"].as_i64().unwrap() >= start.timestamp());
     }
 }

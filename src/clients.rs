@@ -322,6 +322,17 @@ impl MarketData {
         self.quotes(symbols).await.into_iter().filter_map(|(k, v)| v.get("last").and_then(f).map(|p| (k, p))).collect()
     }
 
+    /// Deep, split-adjusted history for a backtest: the newest `max` bars between `start`
+    /// and `end` (epoch seconds), from this user's own source.
+    pub async fn history(&self, symbol: &str, tf: &str, max: usize, start: Option<i64>, end: Option<i64>) -> Result<Bars> {
+        match self {
+            MarketData::Demo => market_feed::demo_history(symbol, tf, max, start, end),
+            MarketData::Env => market_feed::get_history(symbol, tf, max, start, end).await,
+            MarketData::User(k) => market_feed::get_history_with(k, symbol, tf, max, start, end).await,
+            MarketData::Disconnected => self.bars(symbol, tf, 10).await,
+        }
+    }
+
     pub async fn bars(&self, symbol: &str, tf: &str, limit: i64) -> Result<Bars> {
         match self {
             MarketData::Demo => market_feed::demo_bars(symbol, tf, limit),

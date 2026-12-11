@@ -154,8 +154,13 @@ async fn alpaca_bars(keys: Option<&AlpacaKeys>, symbol: &str, tf: &str, limit: i
         ("sort", "desc".into()),
     ]))
     .await?;
-    let mut bars: Vec<Bar> = data
-        .get("bars")
+    let mut bars = parse_bars(&data);
+    bars.reverse();
+    Ok(bars)
+}
+
+fn parse_bars(data: &Value) -> Vec<Bar> {
+    data.get("bars")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -169,9 +174,106 @@ async fn alpaca_bars(keys: Option<&AlpacaKeys>, symbol: &str, tf: &str, limit: i
                 volume: b.get("v").and_then(f).unwrap_or(0.0),
             })
         })
-        .collect();
+        .collect()
+}
+
+// --- deep history for backtests ------------------------------------------------------------
+
+/// The most bars a backtest reads for one symbol.
+pub const BACKTEST_MAX_BARS: usize = 20_000;
+const HISTORY_PAGE: usize = 10_000;
+/// A stop for a provider that keeps handing out page tokens.
+const HISTORY_MAX_PAGES: usize = 12;
+/// How far back a backtest looks when no start is given.
+const HISTORY_YEARS: i64 = 6;
+
+/// The newest `max` bars from a source that serves pages newest first, each with the
+/// token of the next (older) page. Oldest first on return.
+async fn paged<F, Fut>(max: usize, mut page: F) -> Result<Vec<Bar>>
+where
+    F: FnMut(Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(Vec<Bar>, Option<String>)>>,
+{
+    let (mut bars, mut token) = (vec![], None);
+    for _ in 0..HISTORY_MAX_PAGES {
+        let (mut got, next) = page(token).await?;
+        bars.append(&mut got);
+        if bars.len() >= max || next.is_none() {
+            break;
+        }
+        token = next;
+    }
+    bars.truncate(max);
     bars.reverse();
     Ok(bars)
+}
+
+/// Split-adjusted bars between `start` and `end` (epoch seconds), the newest `max` of them.
+async fn alpaca_history(keys: Option<&AlpacaKeys>, symbol: &str, tf: &str, max: usize, start: Option<i64>, end: Option<i64>) -> Result<Vec<Bar>> {
+    let (alpaca_tf, _, _) = timeframe(tf).unwrap();
+    let end = end.and_then(|t| chrono::DateTime::from_timestamp(t, 0)).unwrap_or_else(Utc::now).min(Utc::now());
+    let start = start.and_then(|t| chrono::DateTime::from_timestamp(t, 0)).unwrap_or(end - Duration::days(365 * HISTORY_YEARS));
+    let fmt = |d: chrono::DateTime<Utc>| d.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let url = http::alpaca_data_url(&format!("/v2/stocks/{symbol}/bars"));
+    paged(max, |token| {
+        let mut query = vec![
+            ("timeframe", alpaca_tf.to_string()),
+            ("start", fmt(start)),
+            ("end", fmt(end)),
+            ("limit", HISTORY_PAGE.min(max).to_string()),
+            ("adjustment", "split".into()),
+            ("feed", feed()),
+            ("sort", "desc".into()),
+        ];
+        query.extend(token.map(|t| ("page_token", t)));
+        let request = data_get(keys, &url).query(&query);
+        async move {
+            let data = send_json(request).await?;
+            Ok((parse_bars(&data), data.get("next_page_token").and_then(Value::as_str).map(str::to_string)))
+        }
+    })
+    .await
+}
+
+fn history_of(symbol: &str, tf: &str, fetched: Result<Vec<Bar>>, hide_error: bool) -> Bars {
+    let (source, bars, errors) = match fetched {
+        Ok(b) if !b.is_empty() => (Some("alpaca".to_string()), b, vec![]),
+        Ok(_) => (None, vec![], vec!["alpaca: no bars in that range".to_string()]),
+        Err(e) if hide_error => (None, vec![], vec![format!("alpaca: HTTP {:?}", http::status_of(&e))]),
+        Err(e) => (None, vec![], vec![format!("alpaca: {e}")]),
+    };
+    Bars { symbol: symbol.to_uppercase(), timeframe: tf.to_string(), source, bars, errors }
+}
+
+fn history_args(tf: &str, max: usize) -> Result<usize> {
+    if timeframe(tf).is_none() {
+        bail!("Unsupported timeframe '{tf}'. Use one of: {}", timeframe_names().join(", "));
+    }
+    Ok(max.clamp(10, BACKTEST_MAX_BARS))
+}
+
+/// Deep history with the server's env keys (the owner only).
+pub async fn get_history(symbol: &str, tf: &str, max: usize, start: Option<i64>, end: Option<i64>) -> Result<Bars> {
+    let max = history_args(tf, max)?;
+    if !alpaca_configured() {
+        return Ok(Bars { symbol: symbol.to_uppercase(), timeframe: tf.to_string(), source: None, bars: vec![], errors: vec!["alpaca: keys not configured (or set DESK_DEMO_MODE=true)".into()] });
+    }
+    Ok(history_of(symbol, tf, alpaca_history(None, &symbol.to_uppercase(), tf, max, start, end).await, false))
+}
+
+/// Deep history with one user's Alpaca keys (never the env keys).
+pub async fn get_history_with(keys: &AlpacaKeys, symbol: &str, tf: &str, max: usize, start: Option<i64>, end: Option<i64>) -> Result<Bars> {
+    let max = history_args(tf, max)?;
+    Ok(history_of(symbol, tf, alpaca_history(Some(keys), &symbol.to_uppercase(), tf, max, start, end).await, true))
+}
+
+/// Deep history from the demo simulator: the same depth, ending now.
+pub fn demo_history(symbol: &str, tf: &str, max: usize, start: Option<i64>, end: Option<i64>) -> Result<Bars> {
+    let max = history_args(tf, max)?;
+    let symbol = symbol.to_uppercase();
+    let mut bars = demo_market().bars(&symbol, tf, max);
+    bars.retain(|b| start.is_none_or(|s| b.time >= s) && end.is_none_or(|e| b.time < e));
+    Ok(Bars { symbol, timeframe: tf.to_string(), source: Some("demo".into()), bars, errors: vec![] })
 }
 
 // --- demo simulator ----------------------------------------------------------------------
@@ -452,5 +554,43 @@ mod tests {
         let q = m.quotes(&["AAPL".into()]);
         assert_eq!(q["AAPL"]["source"], "demo");
         assert!(q["AAPL"]["last"].as_f64().unwrap() > 100.0);
+    }
+
+    fn bar(time: i64) -> Bar {
+        Bar { time, open: 1.0, high: 1.0, low: 1.0, close: 1.0, volume: 0.0 }
+    }
+
+    #[tokio::test]
+    async fn history_pages_newest_first_until_enough_and_returns_oldest_first() {
+        // Three pages of three bars, newest first: 9 8 7 | 6 5 4 | 3 2 1.
+        let pages = |token: Option<String>| async move {
+            let n: i64 = token.map_or(0, |t| t.parse().unwrap());
+            anyhow::Ok(((0..3).map(|k| bar(9 - n * 3 - k)).collect::<Vec<_>>(), (n < 2).then(|| (n + 1).to_string())))
+        };
+        let times = |bars: Vec<Bar>| bars.iter().map(|b| b.time).collect::<Vec<_>>();
+        assert_eq!(times(paged(100, pages).await.unwrap()), (1..=9).collect::<Vec<_>>());
+        // Enough after two pages: the third is never asked for, and the oldest surplus is cut.
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let counted = |token: Option<String>| {
+            asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            pages(token)
+        };
+        assert_eq!(times(paged(5, counted).await.unwrap()), vec![5, 6, 7, 8, 9]);
+        assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 2);
+        // A source that never runs out of tokens is cut off; an error is passed on.
+        let endless = |_: Option<String>| async { anyhow::Ok((vec![bar(1)], Some("more".to_string()))) };
+        assert_eq!(paged(1_000, endless).await.unwrap().len(), HISTORY_MAX_PAGES);
+        assert!(paged(10, |_| async { Err(anyhow::anyhow!("down")) }).await.is_err());
+    }
+
+    #[test]
+    fn demo_history_goes_as_deep_as_a_backtest_reads_and_keeps_to_the_range() {
+        let all = demo_history("aapl", "15Min", 50_000, None, None).unwrap();
+        assert_eq!((all.bars.len(), all.symbol.as_str(), all.source.as_deref()), (BACKTEST_MAX_BARS, "AAPL", Some("demo")));
+        assert!(all.bars.windows(2).all(|w| w[1].time - w[0].time == 900) && all.bars.iter().all(|b| b.low > 0.0));
+        let (from, to) = (all.bars[100].time, all.bars[200].time);
+        let part = demo_history("AAPL", "15Min", BACKTEST_MAX_BARS, Some(from), Some(to)).unwrap();
+        assert_eq!((part.bars.len(), part.bars[0].time), (100, from));
+        assert!(demo_history("AAPL", "2Min", 100, None, None).is_err());
     }
 }

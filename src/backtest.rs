@@ -563,15 +563,10 @@ impl Recorder {
             }
         }
         if self.graded.len() % WEIGHT_EVERY == 0 {
-            let weights: BTreeMap<&str, f64> = p.votes.iter().map(|v| (v.key.as_str(), pyround(weight(state, &v.key, p_be), 4))).collect();
+            let weights: BTreeMap<&str, f64> = p.votes.iter().map(|v| (v.key.as_str(), pyround(state.weight(&v.key, p_be), 4))).collect();
             self.weights.push(json!({"time": time, "weights": weights}));
         }
     }
-}
-
-/// What a full-strength BUY from this voice adds to the score right now, in log-odds.
-fn weight(state: &ensemble::State, key: &str, p_be: f64) -> f64 {
-    state.score(&[ensemble::Vote { key: key.to_string(), x: Some(1.0) }], p_be).voices[0].contribution
 }
 
 /// Replay a set of strategies over every symbol at once, oldest bar first across all of
@@ -674,7 +669,7 @@ pub fn replay_set(symbols: &[(String, Vec<Bar>)], plan: &SetPlan, cfg: &Config) 
                 "key": key, "name": name_of(key), "kind": if key == "technical" { "built-in" } else { "strategy" },
                 "votes": t.map_or(0, |t| t.votes),
                 "hit_rate": stats::num(t.filter(|t| t.votes > 0).map(|t| t.right as f64 / t.votes as f64), 4),
-                "weight": pyround(weight(&state, key, p_be), 4),
+                "weight": pyround(state.weight(key, p_be), 4),
                 "avg_contribution": stats::num(t.filter(|t| t.votes > 0).map(|t| t.contribution / t.votes as f64), 4),
                 "brier": stats::num(t.filter(|_| n > 0).map(|t| t.brier / n as f64), 4),
             })

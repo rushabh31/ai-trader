@@ -397,6 +397,24 @@ pub fn open_votes(db: &AuthDb, user: UserId, rules_key: &str, symbol: &str) -> a
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The newest graded votes of the live learning log: what was voted, the pooled score
+/// and how it turned out.
+pub fn recent_votes(db: &AuthDb, user: UserId, rules_key: &str, limit: i64) -> Result<Vec<Value>, AuthError> {
+    let conn = db.connect().map_err(internal)?;
+    let mut stmt = conn
+        .prepare("SELECT symbol, bar_time, votes, score, label, resolved_at FROM ensemble_votes WHERE user_id = ?1 AND rules_key = ?2 AND label IS NOT NULL ORDER BY resolved_at DESC, id DESC LIMIT ?3")
+        .map_err(internal)?;
+    let rows = stmt
+        .query_map(params![user, rules_key, limit], |r| {
+            let votes: Value = serde_json::from_str(&r.get::<_, String>(2)?).unwrap_or(Value::Null);
+            Ok(json!({"symbol": r.get::<_, String>(0)?, "bar_time": r.get::<_, i64>(1)?, "votes": votes, "pooled": r.get::<_, Option<f64>>(3)?, "label": r.get::<_, i64>(4)?, "resolved_at": r.get::<_, Option<String>>(5)?}))
+        })
+        .map_err(internal)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(internal)?;
+    Ok(rows)
+}
+
 /// Close a logged vote: with its label, or (None) dropped because it can no longer be resolved.
 pub fn close_vote(db: &AuthDb, user: UserId, id: i64, label: Option<u8>) -> anyhow::Result<()> {
     let conn = db.connect()?;

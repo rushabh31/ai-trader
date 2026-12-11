@@ -26,6 +26,10 @@
 //!   together through the walk-forward score (`"technical": false` leaves the built-in
 //!   voice out); the result then has `ensemble` and each trade its own `ensemble`.
 //! - `POST /api/desk/backtests/:id/cancel`, `GET /api/desk/backtests/:id/trades.csv`.
+//! - `GET /api/desk/ensemble` -> what the live score has learned: `{"rules_key", "active",
+//!   "samples", "break_even", "base_rate", "calibration", "voices", "recent"}`.
+//! - `GET /api/desk/candidates` -> `{"candidates": [{"symbol", "sources", "price",
+//!   "change_pct", "volume"}], "source"}` for the symbol picker.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -43,6 +47,7 @@ use serde_json::{json, Map, Value};
 use crate::auth::middleware::{client_ip, require_session};
 use crate::auth::{audit, AuditEntry, AuthError, AuthState, CurrentUser, UserId};
 use crate::backtest;
+use crate::ensemble;
 use crate::journal::Event;
 use crate::market_feed;
 use crate::pnl::SimExits;
@@ -60,6 +65,8 @@ const BACKTEST_BARS: i64 = 1000;
 const WARMUP_BARS: i64 = 400;
 const MAX_SYMBOLS: usize = 10;
 const DEFAULT_SYMBOL: &str = "SPY";
+/// The graded votes `GET /api/desk/ensemble` lists.
+const RECENT_VOTES: i64 = 50;
 /// Wall-clock limits: a dry run, and one symbol of a backtest. Past them the answer is partial.
 const CHECK_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 const SYMBOL_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
@@ -104,6 +111,8 @@ pub fn api_router(state: StrategiesState) -> Router {
         .route("/api/desk/backtests/:id", get(read_backtest).delete(remove_backtest))
         .route("/api/desk/backtests/:id/cancel", post(cancel_backtest))
         .route("/api/desk/backtests/:id/trades.csv", get(trades_csv))
+        .route("/api/desk/ensemble", get(ensemble_now))
+        .route("/api/desk/candidates", get(candidates))
         .with_state(state)
 }
 
@@ -578,6 +587,70 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     Ok(Json(row(&s, user.id, id)?))
 }
 
+/// What the live score has learned for this user under their current rules: every voice
+/// with its record and weight, the base rate, the calibration, and the newest graded votes.
+async fn ensemble_now(State(s): State<StrategiesState>, user: CurrentUser) -> ApiResult {
+    let rt = s.tenants.get(&user).map_err(AuthError::Internal)?;
+    let rules = rt.data.analysis_params();
+    let rules_key = ensemble::rules_key(&rules);
+    let adopted = strategies::in_play(&s.auth.db, user.id)?;
+    // A strategy edited since its numbers were learned starts again from the prior (5.6).
+    let hashes: HashMap<String, String> = adopted.iter().filter_map(|st| Some((format!("s:{}", st.id), strategy::compile(&st.source).ok()?.hash))).collect();
+    let state = strategies::load_state(&s.auth.db, user.id, &rules_key, &hashes).map_err(AuthError::Internal)?;
+    let p_be = match rules.exit_method {
+        crate::params::ExitMethod::Atr => ensemble::break_even(rules.atr_stop_mult, rules.atr_target_mult),
+        crate::params::ExitMethod::Percent => ensemble::break_even(rules.stop_loss_pct, rules.take_profit_pct),
+    };
+    let built_in = ["technical", "sentiment", "dividend"].map(|k| (k.to_string(), k.to_string(), "built-in", Value::Null));
+    let own = adopted.iter().map(|st| (format!("s:{}", st.id), st.name.clone(), "strategy", json!(st.id)));
+    let voices: Vec<Value> = built_in
+        .into_iter()
+        .chain(own)
+        .map(|(key, name, kind, id)| {
+            let v = state.voices.get(&key).cloned().unwrap_or_default();
+            let side = |n: f64, w: f64| json!({"votes": pyround(n, 1), "win_rate": if n > 0.0 { json!(pyround(w / n, 4)) } else { Value::Null }});
+            let votes = v.buy_n + v.sell_n;
+            json!({
+                "key": key, "name": name, "kind": kind, "strategy_id": id,
+                "weight": pyround(state.weight(&key, p_be), 4),
+                // Right is a BUY that won or a SELL that did not.
+                "hit_rate": if votes > 0.0 { json!(pyround((v.buy_w + v.sell_n - v.sell_w) / votes, 4)) } else { Value::Null },
+                "buy": side(v.buy_n, v.buy_w), "sell": side(v.sell_n, v.sell_w), "loss": pyround(v.loss, 4),
+            })
+        })
+        .collect();
+    let (intercept, slope) = state.calibration();
+    Ok(Json(json!({
+        "rules_key": rules_key,
+        "active": !adopted.is_empty(),
+        "samples": state.samples,
+        "break_even": pyround(p_be, 4),
+        "base_rate": pyround(state.base_rate(p_be), 4),
+        "calibration": {"intercept": pyround(intercept, 4), "slope": pyround(slope, 4), "calibrated": state.scored.len() >= ensemble::MIN_CALIBRATION, "scored": state.scored.len(), "needed": ensemble::MIN_CALIBRATION},
+        "voices": voices,
+        "recent": strategies::recent_votes(&s.auth.db, user.id, &rules_key, RECENT_VOTES)?,
+    })))
+}
+
+/// Symbols to offer in the Backtest tab's picker, most moved first. The owner on the
+/// server's keys gets the scan's universe (watchlist plus screeners); everyone else, and
+/// demo mode, the watchlist with their own quotes, because the screeners read the server's keys.
+async fn candidates(State(s): State<StrategiesState>, user: CurrentUser) -> ApiResult {
+    let rt = s.tenants.get(&user).map_err(AuthError::Internal)?;
+    let screeners = rt.data.owner && matches!(rt.data.market, crate::clients::MarketData::Env) && !market_feed::demo_mode_enabled();
+    let mut list: Vec<Value> = if screeners {
+        crate::scan::build_universe(&crate::scan::settings()).await.candidates().into_iter().map(|c| json!({"symbol": c.symbol, "sources": c.sources, "price": c.price, "change_pct": c.percent_change, "volume": c.volume})).collect()
+    } else {
+        let watchlist = crate::desk::default_watchlist();
+        let quotes = rt.data.market.quotes(&watchlist).await;
+        let field = |symbol: &str, key: &str| quotes.get(symbol).and_then(|q| q.get(key)).and_then(Value::as_f64);
+        watchlist.iter().map(|symbol| json!({"symbol": symbol, "sources": ["watchlist"], "price": field(symbol, "last"), "change_pct": field(symbol, "change_pct"), "volume": field(symbol, "volume")})).collect()
+    };
+    let moved = |c: &Value| c["change_pct"].as_f64().map_or(-1.0, f64::abs);
+    list.sort_by(|a, b| moved(b).total_cmp(&moved(a)));
+    Ok(Json(json!({"candidates": list, "source": if screeners { "scan" } else { "watchlist" }})))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -975,5 +1048,47 @@ mod tests {
         assert_eq!(third["config"]["trials"].as_u64(), Some(7));
         let (st, e) = call(&f, Some(&u), "POST", uri, json!({"mode": "set", "strategy_ids": [made["id"]], "symbols": ["AAPL"], "sweep": [{"param": "n", "values": [10, 20]}]})).await;
         assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("sweep")), "{e}");
+    }
+
+    #[tokio::test]
+    async fn the_live_score_and_the_symbol_picker_can_be_read() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        // Before anything is adopted: the three built-in voices at their priors.
+        let (st, v) = call(&f, Some(&u), "GET", "/api/desk/ensemble", json!({})).await;
+        assert_eq!((st, v["active"].as_bool(), v["samples"].as_u64(), v["voices"].as_array().map(Vec::len)), (StatusCode::OK, Some(false), Some(0), Some(3)), "{v}");
+        assert_eq!((v["rules_key"].as_str(), v["break_even"].as_f64(), v["base_rate"].as_f64(), v["calibration"]["calibrated"].as_bool()), (Some("15Min|atr|2|3"), Some(0.4), Some(0.4), Some(false)));
+        // An adopted strategy with a learned record: three BUYs, two of them winners.
+        let (_, made) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
+        call(&f, Some(&u), "POST", &format!("{BASE}/{}/adopt", made["id"]), json!({})).await;
+        let key = format!("s:{}", made["id"]);
+        let mut state = ensemble::State::default();
+        let votes = vec![ensemble::Vote { key: key.clone(), x: Some(0.8) }, ensemble::Vote { key: "technical".into(), x: None }];
+        for (bar, label) in [(1, 1u8), (2, 1), (3, 0)] {
+            state.learn(&votes, 0.1, label, 0.4);
+            let scored = crate::analysis::Scored { votes: votes.clone(), pooled: 0.1, stop_distance: 2.0, target_distance: 3.0 };
+            strategies::log_vote(&f.auth.db, u.id, "15Min|atr|2|3", "AAPL", bar, 100.0, &scored).unwrap();
+        }
+        let hash = strategy::compile(BREAKOUT).unwrap().hash;
+        strategies::save_state(&f.auth.db, u.id, "15Min|atr|2|3", &state, &HashMap::from([(key.clone(), hash)])).unwrap();
+        let open = strategies::open_votes(&f.auth.db, u.id, "15Min|atr|2|3", "AAPL").unwrap();
+        strategies::close_vote(&f.auth.db, u.id, open[0].id, Some(1)).unwrap();
+        let (_, v) = call(&f, Some(&u), "GET", "/api/desk/ensemble", json!({})).await;
+        let mine = &v["voices"][3];
+        assert_eq!((v["active"].as_bool(), v["samples"].as_u64(), mine["key"].as_str(), mine["name"].as_str(), mine["kind"].as_str()), (Some(true), Some(3), Some(key.as_str()), Some("Breakout"), Some("strategy")), "{v}");
+        assert!((mine["buy"]["win_rate"].as_f64().unwrap() - 2.0 / 3.0).abs() < 0.01 && mine["hit_rate"] == mine["buy"]["win_rate"] && mine["weight"].as_f64().unwrap() > 0.0, "{mine}");
+        // Only graded votes are listed, the newest first.
+        assert_eq!((v["recent"].as_array().map(Vec::len), v["recent"][0]["symbol"].as_str(), v["recent"][0]["label"].as_i64(), v["recent"][0]["votes"][&key].as_f64()), (Some(1), Some("AAPL"), Some(1), Some(0.8)));
+        // Another user sees none of it.
+        let bob = add_user(&f.auth, "bob", Role::Trader).user;
+        let (_, theirs) = call(&f, Some(&bob), "GET", "/api/desk/ensemble", json!({})).await;
+        assert_eq!((theirs["samples"].as_u64(), theirs["voices"].as_array().map(Vec::len), theirs["recent"].as_array().map(Vec::len)), (Some(0), Some(3), Some(0)));
+        // The picker: the watchlist with quotes, most moved first; a viewer may read it.
+        let viewer = add_user(&f.auth, "vera", Role::Viewer).user;
+        let (st, c) = call(&f, Some(&viewer), "GET", "/api/desk/candidates", json!({})).await;
+        let list = c["candidates"].as_array().unwrap();
+        assert_eq!((st, c["source"].as_str(), list.len()), (StatusCode::OK, Some("watchlist"), crate::desk::default_watchlist().len()), "{c}");
+        assert!(list[0]["price"].as_f64().is_some() && list.windows(2).all(|w| w[0]["change_pct"].as_f64().unwrap().abs() >= w[1]["change_pct"].as_f64().unwrap().abs()), "{c}");
+        assert_ne!(call(&f, None, "GET", "/api/desk/candidates", json!({})).await.0, StatusCode::OK);
     }
 }

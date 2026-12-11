@@ -278,6 +278,11 @@ impl State {
         self.samples += 1;
     }
 
+    /// What a full-strength BUY from this voice alone adds to the score right now, in log-odds.
+    pub fn weight(&self, key: &str, p_be: f64) -> f64 {
+        self.score(&[Vote { key: key.to_string(), x: Some(1.0) }], p_be).voices[0].contribution
+    }
+
     /// Start a newly adopted strategy from its backtest's walk-forward counts, scaled down
     /// so live results can overrule them.
     pub fn seed(&mut self, key: &str, from: &Voice) {

@@ -653,6 +653,13 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
 36. Monte Carlo runs on every run with two trades or more: 1,000 reshuffles with
     replacement, a fixed seed (the same run gives the same numbers), and the chance the
     account is ever down more than `mc_loss_pct` (default 10) of the starting capital.
+37. `GET /api/desk/ensemble` reads the live state under the user's current rules: each
+    voice's record (discounted counts, so they are not whole numbers), its weight, the
+    base rate, the calibration and the 50 newest graded votes. `GET /api/desk/candidates`
+    was added because no route served the scan's list: the owner on the server's keys
+    gets the watchlist plus the screeners (no news step, so it answers quickly);
+    everyone else, and demo mode, the watchlist with their own quotes, because the
+    screeners read the server's keys. Both sorted by how far the symbol has moved today.
 
 ## Sources
 

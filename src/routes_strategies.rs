@@ -231,6 +231,8 @@ fn seed_on_adopt(s: &StrategiesState, user: &CurrentUser, st: &strategies::Strat
             "Its backtest ran under other exit rules or another timeframe than autopilot uses: it starts from the prior."
         } else if seed["hashes"][&key].as_str() != hashes.get(&key).map(String::as_str) {
             "The script has changed since its backtest: it starts from the prior."
+        } else if run["config"]["mode"] == "single" && run["config"]["params"] != json!(st.params) {
+            "Its backtest ran with other inputs than the ones saved: it starts from the prior."
         } else if voice.buy_n + voice.sell_n <= 0.0 {
             "Its backtest graded no votes: it starts from the prior."
         } else {
@@ -371,8 +373,13 @@ fn row(s: &StrategiesState, user: UserId, id: i64) -> Result<Value, AuthError> {
 }
 
 async fn list_backtests(State(s): State<StrategiesState>, user: CurrentUser) -> ApiResult {
-    let live = s.jobs.lock().get(&user.id).map(|j| (j.id, j.ctl.progress()));
-    strategies::fail_orphans(&s.auth.db, user.id, live.map(|l| l.0))?;
+    // Under the lock, so a run starting right now is not taken for one a restart left behind.
+    let live = {
+        let jobs = s.jobs.lock();
+        let live = jobs.get(&user.id).map(|j| (j.id, j.ctl.progress()));
+        strategies::fail_orphans(&s.auth.db, user.id, live.map(|l| l.0))?;
+        live
+    };
     let mut runs = strategies::list_backtests(&s.auth.db, user.id)?;
     if let Some((id, progress)) = live {
         if let Some(run) = runs.iter_mut().find(|r| r["id"] == id) {
@@ -383,8 +390,10 @@ async fn list_backtests(State(s): State<StrategiesState>, user: CurrentUser) -> 
 }
 
 async fn read_backtest(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
-    let live = s.jobs.lock().get(&user.id).map(|j| j.id);
-    strategies::fail_orphans(&s.auth.db, user.id, live)?;
+    {
+        let jobs = s.jobs.lock();
+        strategies::fail_orphans(&s.auth.db, user.id, jobs.get(&user.id).map(|j| j.id))?;
+    }
     Ok(Json(row(&s, user.id, id)?))
 }
 
@@ -1195,5 +1204,10 @@ mod tests {
         call(&f, Some(&u), "PUT", &one(&c), json!({"name": "Other frame", "source": trend.replace("10", "12")})).await;
         let (_, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&c)), json!({})).await;
         assert!(v["seed"]["seeded"] == false && v["seed"]["note"].as_str().unwrap().contains("changed since"), "{v}");
+        // A run with inputs other than the saved ones says nothing about the saved strategy.
+        let (_, d) = call(&f, Some(&u), "POST", BASE, json!({"name": "Inputs", "source": "let n = param(\"n\", 10, 5, 50); fn signal() { if close() > sma(n) { return buy(0.8, \"up\"); } sell(0.6, \"down\") }"})).await;
+        call(&f, Some(&u), "POST", "/api/desk/backtests", json!({"strategy_id": d["id"], "symbols": ["AAPL"], "params": {"n": 30}, "wait": true})).await;
+        let (_, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&d)), json!({})).await;
+        assert!(v["seed"]["seeded"] == false && v["seed"]["note"].as_str().unwrap().contains("other inputs"), "{v}");
     }
 }

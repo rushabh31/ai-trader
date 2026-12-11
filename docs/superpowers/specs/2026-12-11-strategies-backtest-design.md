@@ -34,8 +34,8 @@ Non-goals (this version)
 
 - Running Pine Script natively.
 - Short selling, options, more than one position per symbol.
-- Scripts that place orders, set their own stops, targets or sizes. Scripts vote. The
-  desk's rules (guard, sizing, ATR exits, dynamic stops) carry out every trade.
+- Scripts that place orders or set their own sizes. Scripts vote and may set their own
+  stop and target (section 5.7). The desk's guard and sizing rules carry out every trade.
 - Scripts reading more than one timeframe or more than one symbol.
 - Replaying news or dividends on old prices.
 - Sharing strategies between users.
@@ -112,7 +112,8 @@ Host API (all read-only, all causal: bar `i` sees bars `0..=i` only):
 - Position: `in_position()`, `entry_price()`. Live, this is autopilot's own position in
   the symbol (`Owned`). In a backtest it is the run's simulated position, shared by every
   strategy in the run.
-- Votes: `buy(strength, reason)`, `sell(strength, reason)`, `hold()`. Strength is clamped
+- Votes: `buy(strength, reason)`, `sell(strength, reason)`, `hold()`, each with an
+  optional last argument carrying `stop` and `target` prices (section 5.7). Strength is clamped
   to 0..1. A script error, a timeout, or not enough bars is an abstention with a reason.
 - Inputs: `param(name, default, min, max)` declares a tunable number. Values are stored
   with the strategy and can be swept in a backtest.
@@ -156,8 +157,8 @@ cannot write code) gets the same "connect a model" message as a user with none. 
 a list of notes. The server compiles the result; on a compile error it retries once with
 the error attached. The response carries `{rhai, notes[], compiled: bool, error?}`.
 
-- Notes always list what was dropped: the script's own exits, sizing, shorts, alerts,
-  plots, multi-timeframe calls.
+- Notes always list what was dropped: sizing, shorts, alerts, plots, multi-timeframe
+  calls, and any exit it could not map.
 - No model connected, or the model rejects the key: a plain message that says to connect a
   model in Settings → Connections. Nothing else on the page breaks.
 - A translation is saved as a draft. It is never adopted automatically. The original Pine
@@ -169,6 +170,41 @@ Five ready strategies ship with the desk, as Rhai files embedded in the binary: 
 RSI mean reversion, Donchian breakout, MACD momentum, VWAP reversion. A user copies one
 into their library to edit, test or adopt. This gives every user a working ensemble
 without writing code.
+
+### 5.7 A strategy's own stop and target (decided by the user)
+
+A vote may carry price levels:
+
+```rust
+return buy(0.7, "breakout", #{ stop: lowest(20), target: close() + 3.0 * atr(14) });
+// while in a position, a strategy may also raise the stop:
+return hold(#{ stop: ema(21) });
+```
+
+- Either level may be left out; the user's exit rule fills the gap.
+- Checks, at the trust boundary: the stop must be below and the target above the entry
+  reference price, both at least one cent away, and the stop distance must sit inside the
+  bounds the trading rules already allow for stops (0.5 to 8 ATR, or the percent bounds).
+  A level that fails is dropped with a note in the vote's reason, and the user's rule is
+  used instead. A script can never widen risk past what the rules allow.
+- Position size still comes from the user's sizing rule. Risk-based sizing reads the
+  strategy's stop, so a wider stop means fewer shares, not more risk.
+- **Whose levels win in a set:** the primary voice's (the largest contribution on the
+  winning side). If it gave none, the user's exit rules apply. The decision records whose
+  levels were used.
+- **Raising a stop while holding:** only the strategy whose levels opened the trade may
+  move it, only upward, and through the same `manage_stop` and `replace_stop` path the
+  dynamic ATR stops use. If the user's trailing or breakeven rule is also on, the higher
+  stop wins. The entry's owner is stored with the decision so this survives a restart.
+- **Backtests** apply the same levels and rules: the entry's levels replace the rule's,
+  raised stops take effect from the next bar, and exits are reported as "strategy stop"
+  and "strategy target".
+- **The score's yardstick does not move.** Labels (section 6.2) always use the user's own
+  stop and target, so every voice is graded on the same test. For a trade that uses a
+  strategy's levels, the break-even point in section 6.4 is worked out from those actual
+  levels, so confidence reflects the trade that will really be placed.
+- Pine import maps `strategy.exit` stop and limit levels onto this, and lists anything it
+  could not map (for example trailing offsets in ticks).
 
 ### 5.6 Storage and limits
 
@@ -470,7 +506,9 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
 
 ## 13. Calls made by the author (not by the user)
 
-1. Scripts vote only; exits, sizing and orders stay with the desk's rules.
+1. A strategy may set its own stop and target (your decision). Sizing and orders stay
+   with the desk's rules, and a strategy's stop must stay inside the bounds your rules
+   allow. In a set, the strategy that contributed most to the decision sets the levels.
 2. Strategies live inside the Backtest tab rather than in a separate tab.
 3. Five starter templates ship with the desk.
 4. The built-in technical, news and dividend voices stay in the vote once strategies are

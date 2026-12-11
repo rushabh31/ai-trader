@@ -31,6 +31,9 @@ pub const TRADE_PARAMS_CHANGED: &str = "trade_params_changed";
 pub const ONBOARDING_COMPLETED: &str = "onboarding_completed";
 /// `POST /api/account/selection/test` (each run; detail lists `{provider, model, ok}` per entry).
 pub const SELECTION_TESTED: &str = "selection_tested";
+/// A strategy was adopted, paused, resumed, retired, deleted, or edited while adopted.
+/// Detail: `{"what", "id", "name"}`.
+pub const STRATEGY_CHANGED: &str = "strategy_changed";
 pub const MAX_LIMIT: i64 = 200;
 
 fn secret_key(k: &str) -> bool {

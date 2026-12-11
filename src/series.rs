@@ -5,7 +5,6 @@
 //! of a long history sees exactly what it would see live with `i` as the last bar. `NaN`
 //! means "not enough bars yet". Where `technicals.rs` has the indicator, the numbers match
 //! it (tested on every prefix), so a scripted value and the desk's own agree.
-#![allow(dead_code)] // wired into the backtest and the analysis in later phases of the plan
 
 use std::collections::HashMap;
 use std::sync::Arc;

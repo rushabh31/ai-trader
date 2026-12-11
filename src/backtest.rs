@@ -10,7 +10,6 @@
 //! A strategy's own stop and target (5.7) replace the rule's for that entry. They were
 //! checked against the vote bar's close inside `strategy::evaluate`; the next open can gap
 //! past them, so they are checked again at the fill and fall back to the rule's.
-#![allow(dead_code)] // the routes that run it come in a later phase of the plan
 
 use std::collections::HashMap;
 use std::sync::Arc;

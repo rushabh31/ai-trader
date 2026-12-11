@@ -1,0 +1,475 @@
+//! `/api/desk/strategies` and `/api/desk/backtests` (design spec, section 8): a user's
+//! strategy library, the script check, the starter templates, adopting for autopilot, and
+//! backtest runs.
+//!
+//! `router()` is wrapped in `require_session`; every write checks the role itself (a
+//! viewer gets 403). Every row is the signed-in user's own.
+//!
+//! - `GET /api/desk/strategies` -> `{"strategies", "limits"}`; `POST` `{"name", "source",
+//!   "description"?, "pine_source"?, "params"?}` -> the new draft. 422 with `field` on a bad
+//!   value; a script that does not compile names the line and column.
+//! - `GET/PUT/DELETE /api/desk/strategies/:id`
+//! - `POST /api/desk/strategies/check` `{"source", "params"?, "symbol"?}` -> `{"ok",
+//!   "error"?, "params", "vote", "votes", "bars"}`: compile, list the inputs, and a dry run
+//!   on the symbol's recent bars. Never stores anything.
+//! - `GET /api/desk/strategies/templates`
+//! - `POST /api/desk/strategies/:id/adopt | pause | resume | retire`. Adopting changes what
+//!   autopilot listens to, never its mode.
+//! - `GET/POST /api/desk/backtests`, `GET/DELETE /api/desk/backtests/:id`. `POST`
+//!   `{"strategy_id" | "source", "symbols", "timeframe"?, "capital"?, "position_pct"?,
+//!   "params"?}` runs one strategy alone on each symbol and stores the result.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Map, Value};
+
+use crate::auth::middleware::{client_ip, require_session};
+use crate::auth::{audit, AuditEntry, AuthError, AuthState, CurrentUser};
+use crate::backtest;
+use crate::journal::Event;
+use crate::market_feed;
+use crate::pnl::SimExits;
+use crate::routes_params::SETTINGS_EVENT;
+use crate::series::Series;
+use crate::strategies::{self, Draft, ADOPTED, DRAFT, PAUSED};
+use crate::strategy;
+use crate::tenants::Tenants;
+use crate::util::pyround;
+
+/// Bars for a dry run and for a backtest (paged history comes with the full engine).
+const CHECK_BARS: i64 = 600;
+const BACKTEST_BARS: i64 = 1000;
+const MAX_SYMBOLS: usize = 10;
+const DEFAULT_SYMBOL: &str = "SPY";
+
+#[derive(Clone)]
+pub struct StrategiesState {
+    pub auth: AuthState,
+    pub tenants: Arc<Tenants>,
+}
+
+/// The routes behind `require_session`. The desk merges this.
+pub fn router(auth: AuthState, tenants: Arc<Tenants>) -> Router {
+    api_router(StrategiesState { auth: auth.clone(), tenants }).layer(axum::middleware::from_fn_with_state(auth, require_session))
+}
+
+/// The routes without the session guard (tests insert `CurrentUser` themselves).
+pub fn api_router(state: StrategiesState) -> Router {
+    Router::new()
+        .route("/api/desk/strategies", get(list).post(create))
+        .route("/api/desk/strategies/check", post(check))
+        .route("/api/desk/strategies/templates", get(templates))
+        .route("/api/desk/strategies/:id", get(read).put(update).delete(remove))
+        .route("/api/desk/strategies/:id/:action", post(set_status))
+        .route("/api/desk/backtests", get(list_backtests).post(run_backtest))
+        .route("/api/desk/backtests/:id", get(read_backtest).delete(remove_backtest))
+        .with_state(state)
+}
+
+type ApiResult = Result<Json<Value>, AuthError>;
+type Body = Result<Json<Value>, JsonRejection>;
+
+fn invalid(field: &str, detail: impl Into<String>) -> AuthError {
+    AuthError::Invalid { field: Some(field.to_string()), detail: detail.into() }
+}
+
+fn body(b: Body) -> Result<Value, AuthError> {
+    // A fixed message: serde's text can echo the submitted body.
+    b.map(|Json(v)| v).map_err(|_| AuthError::BadRequest("invalid request body: expected a JSON object".into()))
+}
+
+fn text(v: &Value, key: &str) -> String {
+    v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+fn draft(v: &Value) -> Result<Draft, AuthError> {
+    let params = match v.get("params") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(m)) => m.clone(),
+        Some(_) => return Err(invalid("params", "params must be an object of name: number")),
+    };
+    Ok(Draft { name: text(v, "name"), description: text(v, "description"), source: text(v, "source"), pine_source: v.get("pine_source").and_then(Value::as_str).map(str::to_string), params })
+}
+
+fn numbers(m: &Map<String, Value>) -> HashMap<String, f64> {
+    m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).collect()
+}
+
+/// The audit entry and the user's own activity feed line for a change to what autopilot runs.
+fn record(s: &StrategiesState, user: &CurrentUser, headers: &HeaderMap, peer: Option<ConnectInfo<SocketAddr>>, what: &str, strategy: &strategies::Strategy, line: String) {
+    let detail = json!({"what": what, "id": strategy.id, "name": strategy.name});
+    s.auth.audit(AuditEntry {
+        user_id: Some(user.id),
+        actor_id: Some(user.id),
+        action: audit::STRATEGY_CHANGED,
+        outcome: "ok",
+        ip: client_ip(&s.auth.cfg, headers, peer.map(|c| c.0)).map(|ip| ip.to_string()),
+        session_id: Some(user.session_id),
+        detail: detail.clone(),
+    });
+    let logged = s.tenants.get(user).and_then(|rt| rt.journal.log_event(Event::new(SETTINGS_EVENT).tool("settings").detail(line).payload(json!({"what": "strategy", "detail": detail}))));
+    if let Err(e) = logged {
+        tracing::warn!("user {}: strategy change not written to the journal: {e:#}", user.id);
+    }
+}
+
+async fn list(State(s): State<StrategiesState>, user: CurrentUser) -> ApiResult {
+    Ok(Json(json!({
+        "strategies": strategies::list(&s.auth.db, user.id)?,
+        "limits": {"strategies": strategies::MAX_STRATEGIES, "adopted": strategies::MAX_ADOPTED, "source_bytes": strategy::MAX_SOURCE_BYTES, "backtests": strategies::MAX_BACKTESTS},
+    })))
+}
+
+async fn templates(_user: CurrentUser) -> ApiResult {
+    Ok(Json(json!({"templates": strategies::templates()})))
+}
+
+async fn create(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> ApiResult {
+    user.require_trader()?;
+    Ok(Json(json!(strategies::create(&s.auth.db, user.id, draft(&body(b)?)?)?)))
+}
+
+async fn read(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
+    Ok(Json(json!(strategies::get(&s.auth.db, user.id, id)?)))
+}
+
+async fn update(State(s): State<StrategiesState>, user: CurrentUser, headers: HeaderMap, peer: Option<ConnectInfo<SocketAddr>>, Path(id): Path<i64>, b: Body) -> ApiResult {
+    user.require_trader()?;
+    let saved = strategies::update(&s.auth.db, user.id, id, draft(&body(b)?)?)?;
+    if saved.status != DRAFT {
+        record(&s, &user, &headers, peer, "edited", &saved, format!("You edited the strategy \"{}\" while autopilot is using it", saved.name));
+    }
+    Ok(Json(json!(saved)))
+}
+
+async fn remove(State(s): State<StrategiesState>, user: CurrentUser, headers: HeaderMap, peer: Option<ConnectInfo<SocketAddr>>, Path(id): Path<i64>) -> ApiResult {
+    user.require_trader()?;
+    let gone = strategies::delete(&s.auth.db, user.id, id)?;
+    record(&s, &user, &headers, peer, "deleted", &gone, format!("You deleted the strategy \"{}\"", gone.name));
+    Ok(Json(json!({"deleted": true, "id": id})))
+}
+
+async fn set_status(State(s): State<StrategiesState>, user: CurrentUser, headers: HeaderMap, peer: Option<ConnectInfo<SocketAddr>>, Path((id, action)): Path<(i64, String)>) -> ApiResult {
+    user.require_trader()?;
+    let (status, did) = match action.as_str() {
+        "adopt" => (ADOPTED, "adopted"),
+        "resume" => (ADOPTED, "resumed"),
+        "pause" => (PAUSED, "paused"),
+        "retire" => (DRAFT, "retired"),
+        _ => return Err(AuthError::NotFound),
+    };
+    if action == "resume" && strategies::get(&s.auth.db, user.id, id)?.status != PAUSED {
+        return Err(AuthError::Conflict("Only a paused strategy can be resumed".into()));
+    }
+    let saved = strategies::set_status(&s.auth.db, user.id, id, status)?;
+    // The trading mode is the user's own setting and is not touched here.
+    let line = match action.as_str() {
+        "adopt" => format!("You adopted the strategy \"{}\": autopilot adds its vote from its next cycle", saved.name),
+        _ => format!("You {did} the strategy \"{}\"", saved.name),
+    };
+    record(&s, &user, &headers, peer, did, &saved, line);
+    Ok(Json(json!(saved)))
+}
+
+/// One clean symbol from the request, or the default.
+fn symbol_of(v: &Value) -> Result<String, AuthError> {
+    match v.get("symbol").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        None => Ok(DEFAULT_SYMBOL.into()),
+        Some(raw) => crate::desk::clean_symbols([raw]).into_iter().next().ok_or_else(|| invalid("symbol", "That is not a stock symbol")),
+    }
+}
+
+/// The user's analysis timeframe, or the one asked for.
+fn timeframe_of(v: &Value, default: &str) -> Result<String, AuthError> {
+    let tf = v.get("timeframe").and_then(Value::as_str).unwrap_or(default).to_string();
+    if market_feed::timeframe(&tf).is_none() {
+        return Err(invalid("timeframe", format!("timeframe must be one of: {}", market_feed::timeframe_names().join(", "))));
+    }
+    Ok(tf)
+}
+
+async fn check(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> ApiResult {
+    let v = body(b)?;
+    let compiled = match strategy::compile(&text(&v, "source")) {
+        Ok(c) => c,
+        Err(e) => return Ok(Json(json!({"ok": false, "error": e, "params": [], "vote": null, "votes": null, "bars": 0}))),
+    };
+    let params = Arc::new(numbers(v.get("params").and_then(Value::as_object).unwrap_or(&Map::new())));
+    let rt = s.tenants.get(&user).map_err(AuthError::Internal)?;
+    let rules = rt.data.analysis_params();
+    let (symbol, tf) = (symbol_of(&v)?, timeframe_of(&v, &rules.timeframe)?);
+    let atr_exits = rules.exit_method == crate::params::ExitMethod::Atr;
+    // No market data is not a script error: the check still compiles and lists the inputs.
+    let bars = rt.data.market.bars(&symbol, &tf, CHECK_BARS).await.map(|b| b.bars).unwrap_or_default();
+    let n = bars.len();
+    let out = tokio::task::spawn_blocking(move || {
+        let series = Series::new(bars);
+        let last = n.saturating_sub(1);
+        let (vote, declared) = strategy::inspect(&compiled, &params, &series, last, None, atr_exits);
+        let mut counts = json!({"buy": 0, "sell": 0, "hold": 0, "abstained": 0});
+        for i in 0..n {
+            let one = strategy::evaluate(&compiled, &params, &series, i, None, atr_exits);
+            let key = if one.extra.contains_key("abstained") { "abstained" } else { &one.signal.to_lowercase() };
+            counts[key] = json!(counts[key].as_i64().unwrap_or(0) + 1);
+        }
+        (vote, declared, counts)
+    })
+    .await
+    .map_err(|e| AuthError::Internal(e.into()))?;
+    Ok(Json(json!({"ok": true, "params": out.1, "vote": if n > 0 { json!(out.0) } else { Value::Null }, "votes": out.2, "bars": n, "symbol": symbol, "timeframe": tf})))
+}
+
+async fn list_backtests(State(s): State<StrategiesState>, user: CurrentUser) -> ApiResult {
+    Ok(Json(json!({"backtests": strategies::list_backtests(&s.auth.db, user.id)?})))
+}
+
+async fn read_backtest(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
+    Ok(Json(strategies::get_backtest(&s.auth.db, user.id, id)?))
+}
+
+async fn remove_backtest(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
+    user.require_trader()?;
+    strategies::delete_backtest(&s.auth.db, user.id, id)?;
+    Ok(Json(json!({"deleted": true, "id": id})))
+}
+
+async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> ApiResult {
+    user.require_trader()?;
+    let v = body(b)?;
+    // A stored strategy, or source straight from the editor.
+    let (name, source, mut params, strategy_id) = match v.get("strategy_id").and_then(Value::as_i64) {
+        Some(id) => {
+            let st = strategies::get(&s.auth.db, user.id, id)?;
+            (st.name, st.source, st.params, Some(id))
+        }
+        None => ("Unsaved strategy".to_string(), text(&v, "source"), Map::new(), None),
+    };
+    if let Some(over) = v.get("params").and_then(Value::as_object) {
+        params.extend(over.clone());
+    }
+    let compiled = strategy::compile(&source).map_err(|e| invalid("source", e.message))?;
+    let raw: Vec<&str> = v.get("symbols").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let symbols = crate::desk::clean_symbols(raw);
+    if symbols.is_empty() || symbols.len() > MAX_SYMBOLS {
+        return Err(invalid("symbols", format!("Pick 1 to {MAX_SYMBOLS} symbols")));
+    }
+    let rt = s.tenants.get(&user).map_err(AuthError::Internal)?;
+    let rules = rt.data.analysis_params();
+    let tf = timeframe_of(&v, &rules.timeframe)?;
+    let number = |key: &str, default: f64, lo: f64, hi: f64| match v.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(x) => x.as_f64().filter(|n| *n >= lo && *n <= hi).ok_or_else(|| invalid(key, format!("{key} must be between {lo} and {hi}"))),
+    };
+    let capital = number("capital", crate::analysis::default_capital(), 100.0, 100_000_000.0)?;
+    let position_pct = number("position_pct", rules.max_position_pct / 100.0, 0.001, 1.0)?;
+    let exits = SimExits::from_params(&rules);
+    // Capital is split equally across the symbols.
+    let cfg = backtest::Config { capital: capital / symbols.len() as f64, position_pct, exits };
+    let mut loaded = vec![];
+    for symbol in &symbols {
+        let bars = rt.data.market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| AuthError::BadRequest(format!("{symbol}: {e}")))?;
+        loaded.push((symbol.clone(), bars.bars));
+    }
+    let run_params = numbers(&params);
+    let per_symbol = tokio::task::spawn_blocking(move || loaded.into_iter().map(|(symbol, bars)| (symbol, backtest::run_single(&bars, &compiled, &run_params, &cfg))).collect::<Vec<_>>())
+        .await
+        .map_err(|e| AuthError::Internal(e.into()))?;
+    let total = |key: &str| per_symbol.iter().map(|(_, r)| r[key].as_f64().unwrap_or(0.0)).sum::<f64>();
+    let (trades, wins, booked) = (per_symbol.iter().map(|(_, r)| r["trades"].as_array().map_or(0, Vec::len)).sum::<usize>(), total("wins"), total("booked"));
+    let summary = json!({
+        "symbols": symbols, "trades": trades, "wins": wins, "booked": pyround(booked, 2),
+        "total_return_pct": pyround(booked / capital * 100.0, 3),
+        "win_rate": if trades > 0 { json!(pyround(wins / trades as f64, 4)) } else { Value::Null },
+        "bars": total("bars"),
+    });
+    let config = json!({"mode": "single", "strategy_id": strategy_id, "strategy": name, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params});
+    let result = json!({"symbols": per_symbol.into_iter().map(|(symbol, r)| json!({"symbol": symbol, "result": r})).collect::<Vec<_>>()});
+    let run_name = format!("{name} on {}", symbols.join(", "));
+    let id = strategies::save_backtest(&s.auth.db, user.id, &run_name, &config, &summary, &result)?;
+    Ok(Json(json!({"id": id, "name": run_name, "config": config, "summary": summary, "result": result, "status": "done"})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alpaca::Broker;
+    use crate::auth::testing::{add_user, auth_in};
+    use crate::auth::{Role, UserRecord};
+    use crate::tenants::TenantOptions;
+    use crate::testutil::FakeBroker;
+    use crate::vault::Vault;
+    use axum::http::{Method, Request, StatusCode};
+    use tower::ServiceExt;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        auth: AuthState,
+        tenants: Arc<Tenants>,
+        router: Router,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let vault = Vault::new(auth.db.clone(), None);
+        let factory: crate::tenants::BrokerFactory = Arc::new(|_u: &UserRecord| Arc::new(FakeBroker::open(100.0, chrono::Utc::now() + chrono::Duration::hours(6))) as Arc<dyn Broker>);
+        let tenants = Tenants::with_options(auth.clone(), vault, factory, TenantOptions::in_dir(dir.path()));
+        let router = api_router(StrategiesState { auth: auth.clone(), tenants: tenants.clone() });
+        Fixture { _dir: dir, auth, tenants, router }
+    }
+
+    async fn call(f: &Fixture, user: Option<&CurrentUser>, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method(Method::from_bytes(method.as_bytes()).unwrap())
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        if let Some(u) = user {
+            req.extensions_mut().insert(u.clone());
+        }
+        let res = f.router.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 8 << 20).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    const BREAKOUT: &str = r#"fn signal() {
+        if in_position() { return hold(#{ stop: lowest(5) }); }
+        if close() > highest(20, 1) { return buy(0.7, "new high", #{ stop: lowest(10), target: close() + 3.0 * atr(14) }); }
+        hold()
+    }"#;
+
+    const BASE: &str = "/api/desk/strategies";
+
+    #[tokio::test]
+    async fn a_viewer_reads_and_never_writes() {
+        let f = fixture();
+        let trader = add_user(&f.auth, "alice", Role::Trader).user;
+        let viewer = add_user(&f.auth, "vera", Role::Viewer).user;
+        let (st, made) = call(&f, Some(&trader), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
+        assert_eq!((st, made["status"].as_str()), (StatusCode::OK, Some("draft")), "{made}");
+        let id = made["id"].as_i64().unwrap();
+        // Without a session nothing answers.
+        assert_ne!(call(&f, None, "GET", BASE, json!({})).await.0, StatusCode::OK);
+        // A viewer can look, at their own (empty) library and at the templates.
+        let (st, v) = call(&f, Some(&viewer), "GET", BASE, json!({})).await;
+        assert_eq!((st, v["strategies"].as_array().unwrap().len(), v["limits"]["adopted"].as_i64()), (StatusCode::OK, 0, Some(10)));
+        assert_eq!(call(&f, Some(&viewer), "GET", &format!("{BASE}/templates"), json!({})).await.1["templates"].as_array().unwrap().len(), 5);
+        // Every write is refused.
+        for (method, uri) in [("POST", BASE.to_string()), ("PUT", format!("{BASE}/{id}")), ("DELETE", format!("{BASE}/{id}")), ("POST", format!("{BASE}/{id}/adopt")), ("POST", "/api/desk/backtests".to_string()), ("DELETE", "/api/desk/backtests/1".to_string())] {
+            let (st, _) = call(&f, Some(&viewer), method, &uri, json!({"name": "x", "source": BREAKOUT, "symbols": ["AAPL"]})).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{method} {uri}");
+        }
+        // And another trader cannot reach alice's strategy.
+        let bob = add_user(&f.auth, "bob", Role::Trader).user;
+        for (method, uri) in [("GET", format!("{BASE}/{id}")), ("PUT", format!("{BASE}/{id}")), ("DELETE", format!("{BASE}/{id}")), ("POST", format!("{BASE}/{id}/adopt"))] {
+            let (st, _) = call(&f, Some(&bob), method, &uri, json!({"name": "x", "source": BREAKOUT})).await;
+            assert_eq!(st, StatusCode::NOT_FOUND, "{method} {uri}");
+        }
+        let (st, _) = call(&f, Some(&bob), "POST", "/api/desk/backtests", json!({"strategy_id": id, "symbols": ["AAPL"]})).await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn the_library_round_trip_and_the_adopt_steps() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let (st, e) = call(&f, Some(&u), "POST", BASE, json!({"name": "Bad", "source": "fn signal() {\n  let x = ;\n}"})).await;
+        assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("source")), "{e}");
+        assert!(e["detail"].as_str().unwrap().starts_with("line 2, column"), "{e}");
+        let (_, made) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT, "params": {"n": 5}})).await;
+        let id = made["id"].as_i64().unwrap();
+        let one = format!("{BASE}/{id}");
+        assert_eq!(call(&f, Some(&u), "GET", &one, json!({})).await.1["params"]["n"], 5);
+        // A draft cannot be paused or resumed; adopt, pause, resume, retire in turn.
+        assert_eq!(call(&f, Some(&u), "POST", &format!("{one}/pause"), json!({})).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&f, Some(&u), "POST", &format!("{one}/resume"), json!({})).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&f, Some(&u), "POST", &format!("{one}/launch"), json!({})).await.0, StatusCode::NOT_FOUND);
+        for (action, status) in [("adopt", "adopted"), ("pause", "paused"), ("resume", "adopted"), ("retire", "draft")] {
+            let (st, v) = call(&f, Some(&u), "POST", &format!("{one}/{action}"), json!({})).await;
+            assert_eq!((st, v["status"].as_str()), (StatusCode::OK, Some(status)), "{action}");
+        }
+        // Each step is in the audit log and in the user's own activity feed; a draft's edit is not.
+        call(&f, Some(&u), "PUT", &one, json!({"name": "Breakout 2", "source": BREAKOUT})).await;
+        let audits: i64 = f.auth.db.connect().unwrap().query_row("SELECT COUNT(*) FROM audit_log WHERE action = 'strategy_changed' AND user_id = ?1", [u.id], |r| r.get(0)).unwrap();
+        assert_eq!(audits, 4);
+        let feed = f.tenants.get(&u).unwrap().journal.events(20).unwrap();
+        let lines: Vec<&str> = feed.iter().filter(|e| e.kind == SETTINGS_EVENT).filter_map(|e| e.detail.as_deref()).collect();
+        assert_eq!(lines.len(), 4);
+        assert!(lines.iter().any(|l| l.contains("adopted the strategy \"Breakout\"")), "{lines:?}");
+        // Editing while adopted, and deleting, are recorded.
+        call(&f, Some(&u), "POST", &format!("{one}/adopt"), json!({})).await;
+        call(&f, Some(&u), "PUT", &one, json!({"name": "Breakout 3", "source": BREAKOUT})).await;
+        assert_eq!(call(&f, Some(&u), "DELETE", &one, json!({})).await.0, StatusCode::OK);
+        let audits: i64 = f.auth.db.connect().unwrap().query_row("SELECT COUNT(*) FROM audit_log WHERE action = 'strategy_changed'", [], |r| r.get(0)).unwrap();
+        assert_eq!(audits, 7);
+        assert_eq!(call(&f, Some(&u), "GET", &one, json!({})).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn check_compiles_lists_inputs_and_dry_runs() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let uri = format!("{BASE}/check");
+        let (st, v) = call(&f, Some(&u), "POST", &uri, json!({"source": "fn signal() {\n  buy(;\n}"})).await;
+        assert_eq!((st, v["ok"].as_bool(), v["error"]["line"].as_i64()), (StatusCode::OK, Some(false), Some(2)), "{v}");
+        let source = r#"let n = param("n", 20, 5, 100); fn signal() { if close() > sma(n) { return buy(0.6, "above"); } sell(0.4, "below") }"#;
+        let (st, v) = call(&f, Some(&u), "POST", &uri, json!({"source": source, "symbol": "aapl", "params": {"n": 30}})).await;
+        assert_eq!((st, v["ok"].as_bool(), v["symbol"].as_str()), (StatusCode::OK, Some(true), Some("AAPL")), "{v}");
+        assert_eq!(v["params"], json!([{"name": "n", "default": 20.0, "min": 5.0, "max": 100.0, "integer": true}]));
+        let bars = v["bars"].as_i64().unwrap();
+        assert!(bars > 100, "the demo market has bars: {bars}");
+        let votes = &v["votes"];
+        // 29 bars are too few for the 30-bar average; every later bar votes one way or the other.
+        assert_eq!(votes["abstained"], 29);
+        assert_eq!(votes["buy"].as_i64().unwrap() + votes["sell"].as_i64().unwrap(), bars - 29);
+        assert!(["BUY", "SELL"].contains(&v["vote"]["signal"].as_str().unwrap()));
+        // A viewer may check a script too: it stores nothing.
+        let viewer = add_user(&f.auth, "vera", Role::Viewer).user;
+        assert_eq!(call(&f, Some(&viewer), "POST", &uri, json!({"source": source})).await.0, StatusCode::OK);
+        assert_eq!(call(&f, Some(&u), "POST", &uri, json!({"source": source, "symbol": "!!"})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(call(&f, Some(&u), "POST", &uri, json!({"source": source, "timeframe": "2Min"})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn a_backtest_runs_is_stored_and_reads_back() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let (_, made) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
+        let uri = "/api/desk/backtests";
+        let (st, run) = call(&f, Some(&u), "POST", uri, json!({"strategy_id": made["id"], "symbols": ["AAPL", "msft"], "timeframe": "15Min", "capital": 20000})).await;
+        assert_eq!(st, StatusCode::OK, "{run}");
+        assert_eq!((run["name"].as_str(), run["config"]["mode"].as_str()), (Some("Breakout on AAPL, MSFT"), Some("single")));
+        let per = run["result"]["symbols"].as_array().unwrap();
+        assert_eq!(per.len(), 2);
+        // Capital is split across the symbols, and the summary adds them up.
+        assert_eq!(per[0]["result"]["capital"].as_f64(), Some(10_000.0));
+        let trades: usize = per.iter().map(|p| p["result"]["trades"].as_array().unwrap().len()).sum();
+        assert_eq!(run["summary"]["trades"].as_u64(), Some(trades as u64));
+        assert!(trades > 0, "a breakout strategy trades on the demo market");
+        // The strategy's own levels were used, and every stop was inside the rules' bounds when set.
+        assert!(per.iter().flat_map(|p| p["result"]["trades"].as_array().unwrap()).any(|t| t["strategy_stop"] == true));
+        let id = run["id"].as_i64().unwrap();
+        let (_, listed) = call(&f, Some(&u), "GET", uri, json!({})).await;
+        assert_eq!((listed["backtests"][0]["id"].as_i64(), listed["backtests"][0].get("result")), (Some(id), None));
+        let (st, stored) = call(&f, Some(&u), "GET", &format!("{uri}/{id}"), json!({})).await;
+        assert_eq!((st, &stored["result"]), (StatusCode::OK, &run["result"]));
+        // Unsaved source runs too; bad input is refused with the field.
+        let (st, v) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"]})).await;
+        assert_eq!((st, v["name"].as_str()), (StatusCode::OK, Some("Unsaved strategy on AAPL")));
+        for (bad, field) in [(json!({"source": BREAKOUT, "symbols": []}), "symbols"), (json!({"source": "nope", "symbols": ["AAPL"]}), "source"), (json!({"source": BREAKOUT, "symbols": ["AAPL"], "position_pct": 5}), "position_pct"), (json!({"source": BREAKOUT, "symbols": ["AAPL"], "capital": -1}), "capital")] {
+            let (st, e) = call(&f, Some(&u), "POST", uri, bad).await;
+            assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(field)), "{e}");
+        }
+        assert_eq!(call(&f, Some(&u), "DELETE", &format!("{uri}/{id}"), json!({})).await.0, StatusCode::OK);
+        assert_eq!(call(&f, Some(&u), "GET", &format!("{uri}/{id}"), json!({})).await.0, StatusCode::NOT_FOUND);
+    }
+}

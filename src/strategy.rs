@@ -8,7 +8,6 @@
 //!
 //! The trust boundary is `evaluate`'s return value. Price levels a script hands back are
 //! checked there (`check_levels`), so an unchecked level never reaches sizing or an order.
-#![allow(dead_code)] // wired into the backtest and the analysis in later phases of the plan
 #![allow(clippy::neg_cmp_op_on_partial_ord)] // `!(x >= lo)` on purpose: NaN must fail the check
 
 use std::cell::Cell;

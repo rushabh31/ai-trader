@@ -20,7 +20,7 @@ both the backtest and the live autopilot exits honour them.
 | 3 | Live exits: levels on the order, sizing, raising the stop, owner in the journal | done |
 | 4 | Storage and routes: migration `0004_strategies`, library, check, adopt, templates | done |
 | 5a | Ensemble score maths (`src/ensemble.rs`), pure and tested | done |
-| 5b | The live analysis path: adopted strategies vote, levels reach the order, the score learns | pending |
+| 5b | The live analysis path: adopted strategies vote, levels reach the order, the score learns | done (see "Left over from phase 5") |
 | 6 | Backtest engine in full: set mode, metrics, jobs, sweep, Monte Carlo, paged history | pending |
 | 7 | Backtest tab UI, Agents and Trade "what moved the score" | pending |
 | 8 | Pine import | pending |
@@ -102,11 +102,36 @@ both the backtest and the live autopilot exits honour them.
   Autopilot passes its own position to the scripts. Votes logged, labels resolved, state
   updated. Golden test: no strategies adopted gives today's bytes.
 
+### Left over from phase 5
+
+Built: with at least one adopted, unpaused strategy the autopilot's analysis takes the
+ensemble path (`UserData::analyze_fn_with_strategies`, `analysis::combine_ensemble`);
+with none it is today's path. Votes are logged once per bar, resolved labels are learned
+from, the state is stored per user and rules. Not built yet, each small and separate:
+
+- The label resolver only looks at the symbol being analysed. A symbol that leaves the
+  autopilot list keeps its open labels until it comes back; they should be resolved by
+  fetching its bars, and dropped after three times the horizon.
+- The label's time limit is not cut at the end-of-day flatten on intraday timeframes.
+- Split-adjusted bars for the strategy path (it reads the same raw bars as today).
+- Seeding a newly adopted strategy from its backtest (`State::seed` exists and is tested;
+  the adopt route does not call it, because the set backtest of phase 6 produces the
+  walk-forward counts).
+- In `record` mode a script's `entry_price()` is the last price, not the portfolio's cost.
+- `GET /api/desk/ensemble` (current voices, weights, calibration, recent resolved votes).
+- The analysis treats the newest bar as completed, as the built-in technical voice does.
+- The desk's ANALYZE button (`/api/desk/analyze`) still shows the analysis without
+  strategies; only the autopilot's analysis includes them.
+
 ## Phase 6: backtest engine in full
 
 Set mode through the walk-forward score, costs, the user's sizing rule, entry cutoff and
 flatten, paged history to 20,000 bars, background jobs with progress and cancel, sweep,
 Monte Carlo, all metrics, deflated Sharpe, overfitting estimate, CSV export.
+
+Also: `POST /api/desk/backtests` runs in the request today (up to 10 symbols, 1,000
+bars each). It becomes a job with progress and cancel here, and gains `trades.csv` and
+`GET /api/desk/candidates`.
 
 ## Phase 7: screens
 

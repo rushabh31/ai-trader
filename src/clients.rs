@@ -25,9 +25,13 @@ use futures::stream::{self, StreamExt};
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use crate::alpaca::{AlpacaEnv, AlpacaKeys};
-use crate::analysis;
-use crate::auth::{UserId, UserRecord};
+use crate::alpaca::{AlpacaEnv, AlpacaKeys, Broker};
+use crate::analysis::{self, StrategyVoice};
+use crate::auth::{AuthDb, UserId, UserRecord};
+use crate::ensemble;
+use crate::series::Series;
+use crate::strategies::{self, Strategy};
+use crate::strategy;
 use crate::autotrader::{Analyze, Prices, UniverseFn};
 use crate::config;
 use crate::jev;
@@ -341,6 +345,32 @@ impl MarketData {
 
 // --- everything one user's runtime needs for data -----------------------------------------
 
+/// Bars the analysis reads when strategies are adopted (300 without).
+const ENSEMBLE_BARS: i64 = 600;
+
+/// Learn from the logged votes on `symbol` whose outcome the bars now show, oldest first,
+/// and save the state. A vote the bars no longer reach back to is dropped.
+fn learn_resolved(db: &AuthDb, user: UserId, rules_key: &str, symbol: &str, bars: &[technicals::Bar], state: &mut ensemble::State, hashes: &HashMap<String, String>) -> Result<()> {
+    let mut learned = false;
+    for open in strategies::open_votes(db, user, rules_key, symbol)? {
+        let Some(i) = bars.iter().position(|b| b.time == open.bar_time) else {
+            if bars.first().is_none_or(|b| b.time > open.bar_time) {
+                strategies::close_vote(db, user, open.id, None)?;
+            }
+            continue;
+        };
+        if let Some(label) = ensemble::label(bars, i, open.stop_distance, open.target_distance, ensemble::LABEL_HORIZON) {
+            state.learn(&open.votes, open.pooled, label, ensemble::break_even(open.stop_distance, open.target_distance));
+            strategies::close_vote(db, user, open.id, Some(label))?;
+            learned = true;
+        }
+    }
+    if learned {
+        strategies::save_state(db, user, rules_key, state, hashes)?;
+    }
+    Ok(())
+}
+
 /// A user's data clients. Built once per runtime; rebuilt when the runtime is.
 #[derive(Clone, Debug)]
 pub struct UserData {
@@ -505,6 +535,91 @@ impl UserData {
         Ok(analysis::combine_with(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &params))
     }
 
+    /// The analysis for a user with adopted strategies (spec 6.7): the built-in voices as in
+    /// `analyze`, one vote per strategy on the last bar, pooled by the ensemble score. The
+    /// primary voice's own stop and target go on a BUY. Votes are logged, labels that have
+    /// since resolved are learned from, and the learned state is saved. `entry` is the
+    /// entry price of the autopilot's own position in the symbol, None when flat.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn analyze_ensemble(&self, symbol: &str, capital: f64, held: f64, capital_source: &str, adopted: Vec<Strategy>, db: &AuthDb, user: UserId, entry: Option<f64>) -> Result<Value> {
+        let params = self.analysis_params();
+        let symbol = symbol.to_uppercase();
+        let tf = if market_feed::timeframe(&params.timeframe).is_some() { params.timeframe.clone() } else { analysis::timeframe() };
+        // Twice the usual history, so long indicators are warm.
+        let bars = if self.env_path() { market_feed::get_bars(&symbol, &tf, ENSEMBLE_BARS).await?.bars } else { self.market.bars(&symbol, &tf, ENSEMBLE_BARS).await?.bars };
+        let (technical, ind) = technicals::technical_signal(&bars);
+        let mut price = ind.current_price;
+        if price.is_none() {
+            price = self.market.quotes(std::slice::from_ref(&symbol)).await.get(&symbol).and_then(|q| q.get("last")).and_then(f);
+        }
+        let sentiment = self.sentiment(&symbol).await;
+        let dividend = if self.env_path() { crate::dividends::dividend_signal(&symbol, price).await } else { StrategySignal::hold("Dividend: not available on per-user market data") };
+        let atr_exits = params.exit_method == crate::params::ExitMethod::Atr;
+        // Scripts run off the async threads: each call is bounded, ten of them add up.
+        let (series, last) = (Series::new(bars), ind.current_price.is_some());
+        let run = series.clone();
+        let voices: Vec<StrategyVoice> = tokio::task::spawn_blocking(move || {
+            adopted
+                .into_iter()
+                .map(|s| {
+                    let signal = match strategy::compile(&s.source) {
+                        Ok(c) if last => strategy::evaluate(&c, &Arc::new(s.params.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).collect()), &run, run.bars.len() - 1, entry, atr_exits),
+                        Ok(_) => StrategySignal::hold("No bars yet").with("abstained", json!(true)),
+                        Err(e) => StrategySignal::hold(format!("Script error: {}", e.message)).with("abstained", json!(true)),
+                    };
+                    StrategyVoice { key: format!("s:{}", s.id), name: s.name, signal }
+                })
+                .collect()
+        })
+        .await?;
+        let hashes: HashMap<String, String> = voices.iter().filter_map(|v| Some((v.key.clone(), v.signal.extra.get("hash")?.as_str()?.to_string()))).collect();
+        let rules_key = ensemble::rules_key(&params);
+        // Learning is best effort: a database hiccup must not stop the analysis.
+        let mut state = strategies::load_state(db, user, &rules_key, &hashes).unwrap_or_else(|e| {
+            tracing::warn!("user {user}: the score's state could not be read, starting from the priors: {e:#}");
+            Default::default()
+        });
+        if let Err(e) = learn_resolved(db, user, &rules_key, &symbol, &series.bars, &mut state, &hashes) {
+            tracing::warn!("user {user}: {symbol}: resolved votes not learned: {e:#}");
+        }
+        let (result, scored) = analysis::combine_ensemble(&symbol, &tf, technical, ind, sentiment, dividend, &voices, &state, price, capital, held, capital_source, &params);
+        if let (Some(bar), true) = (series.bars.last(), scored.votes.iter().any(|v| v.x.is_some()) && scored.stop_distance > 0.0) {
+            if let Err(e) = strategies::log_vote(db, user, &rules_key, &symbol, bar.time, bar.close, &scored) {
+                tracing::warn!("user {user}: {symbol}: vote not logged: {e:#}");
+            }
+        }
+        Ok(result)
+    }
+
+    /// The autopilot's analysis hook with the user's adopted strategies: `analyze_fn`
+    /// itself while none is adopted (so nothing changes for that user), the ensemble path
+    /// otherwise. The strategies are read on every call, so adopting, pausing and editing
+    /// take effect on the next cycle.
+    pub fn analyze_fn_with_strategies(self: &Arc<Self>, db: AuthDb, user: UserId, broker: Arc<dyn Broker>) -> Analyze {
+        let (me, plain) = (self.clone(), self.analyze_fn());
+        Arc::new(move |symbol, capital, held, source| {
+            let adopted = strategies::in_play(&db, user).unwrap_or_else(|e| {
+                tracing::warn!("user {user}: adopted strategies could not be read, analysing without them: {e}");
+                vec![]
+            });
+            if adopted.is_empty() {
+                return plain(symbol, capital, held, source);
+            }
+            let (me, db, broker) = (me.clone(), db.clone(), broker.clone());
+            Box::pin(async move {
+                // What a script sees as its position: the autopilot's own, with its entry price.
+                // shortcut: a practice (record) position has no broker entry, so the last price stands in; read the portfolio's cost when scripts need it.
+                let entry = if held > 0.0 {
+                    let owned = broker.owned_positions(crate::autotrader::ORDER_PREFIX).await.ok().and_then(|o| o.get(&symbol.to_uppercase()).and_then(|p| p.entry_price));
+                    owned.or(me.market.last_prices(std::slice::from_ref(&symbol)).await.get(&symbol.to_uppercase()).copied())
+                } else {
+                    None
+                };
+                me.analyze_ensemble(&symbol, capital, held, &source, adopted, &db, user, entry).await
+            })
+        })
+    }
+
     /// The autopilot's analysis hook for this user. Always `analyze` (v5): headlines on the
     /// env path are judged by the user's chain too.
     pub fn analyze_fn(self: &Arc<Self>) -> Analyze {
@@ -652,5 +767,88 @@ mod tests {
         let data = UserData::for_user(&vault, &owner, true, false);
         assert_eq!(data.news_sources, vec![NewsSource::Newsapi]);
         assert!(data.source_on(NewsSource::Newsapi) && !data.source_on(NewsSource::AlpacaNews));
+    }
+
+    // --- adopted strategies in the live analysis (spec 6.7) -------------------------------
+
+    use crate::auth::testing::{add_user, auth_in};
+    use crate::strategies::Draft;
+    use crate::technicals::Bar;
+    use crate::testutil::FakeBroker;
+
+    const ALWAYS_BUY: &str = r#"fn signal() { buy(0.9, "always", #{ stop: close() - 2.5 * atr(14), target: close() + 4.0 * atr(14) }) }"#;
+
+    #[tokio::test]
+    async fn an_adopted_strategy_joins_the_analysis_and_a_paused_one_leaves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let user = add_user(&auth, "alice", Role::Trader).user;
+        let vault = Vault::new(auth.db.clone(), None);
+        let rec = UserRecord { id: user.id, username: "alice".into(), role: Role::Trader, status: "active".into(), must_change_password: false, data_dir: None };
+        let data = Arc::new(UserData::for_user(&vault, &rec, true, false));
+        let broker: Arc<dyn Broker> = Arc::new(FakeBroker::open(100.0, Utc::now() + chrono::Duration::hours(6)));
+        let analyze = data.analyze_fn_with_strategies(auth.db.clone(), user.id, broker);
+        let votes_logged = || -> i64 { auth.db.connect().unwrap().query_row("SELECT COUNT(*) FROM ensemble_votes", [], |r| r.get(0)).unwrap() };
+
+        // Nothing adopted (a draft does not count): today's analysis, key for key.
+        let s = strategies::create(&auth.db, user.id, Draft { name: "Always".into(), source: ALWAYS_BUY.into(), ..Default::default() }).unwrap();
+        let before = analyze("AAPL".into(), 10_000.0, 0.0, "test".into()).await.unwrap();
+        let plain = data.analyze("AAPL", 10_000.0, 0.0, "test").await.unwrap();
+        assert!(before.get("ensemble").is_none());
+        assert_eq!(before.as_object().unwrap().keys().collect::<Vec<_>>(), plain.as_object().unwrap().keys().collect::<Vec<_>>());
+        // (The demo market ticks between two calls, so the numbers are compared by shape.)
+        let shape = |v: &Value, k: &str| v[k].as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+        assert_eq!((shape(&before, "all_signals"), shape(&before, "risk_parameters")), (shape(&plain, "all_signals"), shape(&plain, "risk_parameters")));
+        assert_eq!(shape(&before, "all_signals"), ["technical", "sentiment", "dividend"]);
+        assert_eq!(votes_logged(), 0);
+
+        // Adopted: its vote is in the analysis under its key and name, and in the score.
+        strategies::set_status(&auth.db, user.id, s.id, strategies::ADOPTED).unwrap();
+        let key = format!("s:{}", s.id);
+        let out = analyze("AAPL".into(), 10_000.0, 0.0, "test".into()).await.unwrap();
+        let mine = &out["all_signals"][key.as_str()];
+        assert_eq!((mine["signal"].as_str(), mine["name"].as_str(), mine["strength"].as_f64()), (Some("BUY"), Some("Always"), Some(0.9)), "{mine}");
+        assert!(mine["stop"].as_f64().is_some() && mine["target"].as_f64().is_some(), "its checked levels travel with the vote: {mine}");
+        let voices = out["ensemble"]["voices"].as_array().unwrap();
+        assert_eq!(voices.iter().map(|v| v["key"].as_str().unwrap()).collect::<Vec<_>>(), ["technical", "sentiment", "dividend", key.as_str()]);
+        assert!(voices[3]["contribution"].as_f64().unwrap() > 0.0);
+        // When it is the primary voice of a BUY, the order's levels are its own.
+        if out["recommendation"] == "BUY" && out["primary_strategy"] == "Always" {
+            assert_eq!(out["risk_parameters"]["levels_from"]["key"], json!(key));
+            assert_eq!(out["risk_parameters"]["stop_loss"], mine["stop"]);
+        }
+        // One learning sample per bar, however many cycles see it.
+        analyze("AAPL".into(), 10_000.0, 0.0, "test".into()).await.unwrap();
+        assert!((1..=2).contains(&votes_logged()), "{}", votes_logged());
+
+        // Paused: out of the analysis from the next call.
+        strategies::set_status(&auth.db, user.id, s.id, strategies::PAUSED).unwrap();
+        assert!(analyze("AAPL".into(), 10_000.0, 0.0, "test".into()).await.unwrap().get("ensemble").is_none());
+    }
+
+    #[test]
+    fn resolved_votes_are_learned_once_and_old_ones_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let user = add_user(&auth, "alice", Role::Trader).user.id;
+        let mut bars: Vec<Bar> = (0..60).map(|i| Bar { time: 1_700_000_000 + i * 900, open: 100.0, high: 100.5, low: 99.5, close: 100.0, volume: 1.0 }).collect();
+        bars[14].high = 103.5; // the vote on bar 10 reaches its target
+        let votes = vec![ensemble::Vote { key: "s:1".into(), x: Some(0.9) }, ensemble::Vote { key: "technical".into(), x: None }];
+        let scored = analysis::Scored { votes, pooled: -0.2, stop_distance: 2.0, target_distance: 3.0 };
+        // One vote before the window, one resolved, one still open (too few later bars).
+        for time in [bars[0].time - 900, bars[10].time, bars[55].time] {
+            strategies::log_vote(&auth.db, user, "k", "AAPL", time, 100.0, &scored).unwrap();
+        }
+        let hashes = HashMap::new();
+        let mut state = ensemble::State::default();
+        learn_resolved(&auth.db, user, "k", "AAPL", &bars, &mut state, &hashes).unwrap();
+        assert_eq!((state.samples, state.voices["s:1"].buy_n, state.voices["s:1"].buy_w), (1, 1.0, 1.0));
+        assert!(!state.voices.contains_key("technical"), "an abstention teaches nothing about that voice");
+        let open = strategies::open_votes(&auth.db, user, "k", "AAPL").unwrap();
+        assert_eq!(open.iter().map(|o| o.bar_time).collect::<Vec<_>>(), [bars[55].time]);
+        assert_eq!(strategies::load_state(&auth.db, user, "k", &hashes).unwrap(), state, "saved");
+        // Run again: nothing is learned twice.
+        learn_resolved(&auth.db, user, "k", "AAPL", &bars, &mut state, &hashes).unwrap();
+        assert_eq!(state.samples, 1);
     }
 }

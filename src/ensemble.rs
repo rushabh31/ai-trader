@@ -7,7 +7,7 @@
 //! is how far its win rate after BUY votes sits above the base rate, and for a SELL how far
 //! its win rate after SELL votes sits below; a voice that has been worse than the base rate
 //! is silenced, never inverted. The vote's strength scales the evidence once, in the pool.
-#![allow(dead_code)] // wired into the live analysis and the set backtest in later phases of the plan
+#![allow(dead_code)] // `seed` and a few constants wait for the set backtest (a later phase of the plan)
 
 use std::collections::BTreeMap;
 
@@ -39,6 +39,15 @@ pub const CALIBRATION_SLOPE_MIN: f64 = 0.5;
 pub const CALIBRATION_SLOPE_MAX: f64 = 2.0;
 /// A backtest seeds a newly adopted strategy with at most this many pseudo-trades.
 pub const SEED_CAP: f64 = 30.0;
+
+/// What learned numbers are tied to: the timeframe and the exit rules they were learned
+/// under (5.6). Change those and the score starts learning again; the old state is kept.
+pub fn rules_key(p: &crate::params::AnalysisParams) -> String {
+    match p.exit_method {
+        crate::params::ExitMethod::Atr => format!("{}|atr|{}|{}", p.timeframe, p.atr_stop_mult, p.atr_target_mult),
+        crate::params::ExitMethod::Percent => format!("{}|percent|{}|{}", p.timeframe, p.stop_loss_pct, p.take_profit_pct),
+    }
+}
 
 pub fn logit(p: f64) -> f64 {
     let p = p.clamp(1e-6, 1.0 - 1e-6);
@@ -94,7 +103,7 @@ pub struct State {
 }
 
 /// One voice in a decision: its signed vote in [-1, 1], or None when it abstained.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Vote {
     pub key: String,
     pub x: Option<f64>,

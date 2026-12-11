@@ -239,7 +239,7 @@ impl Tenants {
             journal.clone(),
             portfolios.clone(),
             publish,
-            data.analyze_fn(),
+            data.analyze_fn_with_strategies(self.auth.db.clone(), rec.id, broker.clone()),
             broker.clone(),
             data.prices_fn(),
             data.universe_fn(self.opts.watchlist.clone()),

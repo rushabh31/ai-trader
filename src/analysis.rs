@@ -15,7 +15,7 @@ use crate::config::{env_f64, secret};
 use crate::params::{AnalysisParams, ExitMethod, SizingMethod};
 use crate::technicals::{self, Bar, StrategySignal};
 use crate::util::{f, opt_num, pyround, trunc};
-use crate::{dividends, jev, market_feed, news_sources, sizing, timeutil};
+use crate::{dividends, ensemble, jev, market_feed, news_sources, sizing, timeutil};
 
 pub const SENTIMENT_ARTICLES: usize = 10;
 
@@ -254,7 +254,6 @@ fn risk_parameters_scaled(signal: &str, qty: i64, price: f64, atr: Option<f64>, 
 /// risk-based sizing reads the new stop; every other method shrinks for a wider stop.
 /// `risk_parameters.levels_from` records whose levels were used (the autopilot journals it
 /// with the order, which is how the stop's owner survives a restart).
-#[allow(dead_code)] // called by the ensemble path in a later phase of the plan
 pub fn apply_levels(result: &mut Value, key: &str, name: &str, voice: &StrategySignal, params: &AnalysisParams) {
     let (Some(price), Some(rule_stop), Some(rule_target)) =
         (result.get("current_price").and_then(f), result.pointer("/risk_parameters/stop_loss").and_then(f), result.pointer("/risk_parameters/take_profit").and_then(f))
@@ -310,6 +309,25 @@ pub fn combine_with(
     params: &AnalysisParams,
 ) -> Value {
     let fused = fuse(&[("technical", &technical), ("sentiment", &sentiment), ("dividend", &dividend)]);
+    let all_signals = json!({"technical": technical, "sentiment": sentiment, "dividend": dividend});
+    combine_decided(symbol, bars_tf, fused, all_signals, ind, price, capital, held, capital_source, params)
+}
+
+/// The analysis result for a decision already made (`fuse`, or the ensemble score): the
+/// user's sizing and exit rules applied to it.
+#[allow(clippy::too_many_arguments)]
+fn combine_decided(
+    symbol: &str,
+    bars_tf: &str,
+    fused: Fused,
+    all_signals: Value,
+    ind: technicals::Indicators,
+    price: Option<f64>,
+    capital: f64,
+    held: f64,
+    capital_source: &str,
+    params: &AnalysisParams,
+) -> Value {
     let bar_seconds = market_feed::timeframe(bars_tf).map(|t| t.1).unwrap_or(900);
     let factor = stop_factor(&ind, params);
     // The stop does not depend on the quantity; risk-based sizing needs it first.
@@ -350,7 +368,7 @@ pub fn combine_with(
         "reason": reason,
         "confirming_strategies": fused.confirming,
         "conflicting_strategies": fused.conflicting,
-        "all_signals": {"technical": technical, "sentiment": sentiment, "dividend": dividend},
+        "all_signals": all_signals,
         "technical_indicators": ind.to_json(),
         "current_price": opt_num(price),
         "risk_parameters": risk,
@@ -359,6 +377,114 @@ pub fn combine_with(
         "held": held,
         "timeframe": bars_tf,
     })
+}
+
+/// One adopted strategy's vote in an analysis: its voice key (`s:<id>`), its name, and
+/// what `strategy::evaluate` returned.
+#[derive(Debug, Clone)]
+pub struct StrategyVoice {
+    pub key: String,
+    pub name: String,
+    pub signal: StrategySignal,
+}
+
+/// What the ensemble path hands back for the learning log, next to the result.
+#[derive(Debug, Clone)]
+pub struct Scored {
+    pub votes: Vec<ensemble::Vote>,
+    /// Pooled log-odds before calibration.
+    pub pooled: f64,
+    /// The user's own stop and target distances (the label's barriers).
+    pub stop_distance: f64,
+    pub target_distance: f64,
+}
+
+/// A voice's signed vote: BUY positive, SELL negative, strength as size. HOLD and
+/// abstentions are left out.
+fn signed(s: &StrategySignal) -> Option<f64> {
+    match s.signal.as_str() {
+        "BUY" => Some(s.strength),
+        "SELL" => Some(-s.strength),
+        _ => None,
+    }
+}
+
+/// The analysis for a user with adopted strategies (spec 6.7): the built-in voices and
+/// the strategies are pooled by the ensemble score instead of `fuse`, and the primary
+/// voice's own stop and target go on a BUY (5.7). Pure. The result has today's shape plus
+/// `ensemble`, and one `all_signals` entry per strategy.
+#[allow(clippy::too_many_arguments)]
+pub fn combine_ensemble(
+    symbol: &str,
+    bars_tf: &str,
+    technical: StrategySignal,
+    ind: technicals::Indicators,
+    sentiment: StrategySignal,
+    dividend: StrategySignal,
+    strategies: &[StrategyVoice],
+    state: &ensemble::State,
+    price: Option<f64>,
+    capital: f64,
+    held: f64,
+    capital_source: &str,
+    params: &AnalysisParams,
+) -> (Value, Scored) {
+    // The user's own barriers: what every voice is graded against, and the break-even.
+    let (stop_distance, target_distance) = match (price, params.exit_method, ind.atr) {
+        (_, ExitMethod::Atr, Some(a)) if a > 0.0 => (params.atr_stop_mult * a, params.atr_target_mult * a),
+        (Some(p), _, _) => (p * params.stop_loss_pct / 100.0, p * params.take_profit_pct / 100.0),
+        _ => (0.0, 0.0),
+    };
+    let p_be = ensemble::break_even(stop_distance, target_distance);
+    let built_in = [("technical", &technical), ("sentiment", &sentiment), ("dividend", &dividend)];
+    let votes: Vec<ensemble::Vote> = built_in
+        .iter()
+        .map(|(k, s)| ensemble::Vote { key: k.to_string(), x: signed(s) })
+        .chain(strategies.iter().map(|v| ensemble::Vote { key: v.key.clone(), x: signed(&v.signal) }))
+        .collect();
+    let score = state.score(&votes, p_be);
+    let voice = |key: &str| -> Option<(&str, &StrategySignal, bool)> {
+        built_in.iter().find(|(k, _)| *k == key).map(|(k, s)| (*k, *s, false)).or_else(|| strategies.iter().find(|v| v.key == key).map(|v| (v.name.as_str(), &v.signal, true)))
+    };
+    let primary = score.primary.and_then(|i| voice(&score.voices[i].key).map(|(name, s, own)| (score.voices[i].key.clone(), name.to_string(), s.clone(), own)));
+    // A strategy's levels count only when it is the primary voice of a BUY. Confidence is
+    // measured from the levels really used, and never above what the user's own give.
+    let own_levels = match (&primary, price) {
+        (Some((_, _, s, true)), Some(p)) if score.direction == "BUY" => {
+            let level = |k: &str| s.extra.get(k).and_then(f);
+            let (stop, target, _) = crate::strategy::check_levels(level("stop"), level("target"), p, ind.atr, params.exit_method == ExitMethod::Atr);
+            (stop.is_some() || target.is_some()).then(|| (stop.map_or(stop_distance, |s| p - s), target.map_or(target_distance, |t| t - p)))
+        }
+        _ => None,
+    };
+    let confidence = match own_levels {
+        Some((s, t)) => ensemble::confidence_with_levels(score.direction, score.win_chance, p_be, ensemble::break_even(s, t)),
+        None => ensemble::confidence(score.direction, score.win_chance, p_be),
+    };
+    let side = |x: f64| if score.direction == "SELL" { -x } else { x };
+    let with = score.voices.iter().filter(|v| !v.abstained && side(v.vote) > 0.0).count();
+    let fused = Fused {
+        signal: score.direction.to_string(),
+        primary_strategy: primary.as_ref().map_or("ensemble".to_string(), |p| p.1.clone()),
+        primary_reason: primary.as_ref().map_or("No voice has a view".to_string(), |p| p.2.reason.clone()),
+        confidence: pyround(confidence, 3),
+        confirming: with.saturating_sub(1),
+        conflicting: score.voices.iter().filter(|v| !v.abstained && side(v.vote) < 0.0).count(),
+    };
+    let mut all_signals = json!({"technical": technical, "sentiment": sentiment, "dividend": dividend});
+    for v in strategies {
+        all_signals[v.key.as_str()] = json!(v.signal.clone().with("name", json!(v.name)));
+    }
+    let mut result = combine_decided(symbol, bars_tf, fused, all_signals, ind, price, capital, held, capital_source, params);
+    if let (Some((key, name, s, true)), Some(_)) = (&primary, own_levels) {
+        apply_levels(&mut result, key, name, s, params);
+    }
+    let reward_to_risk = own_levels.map_or(if stop_distance > 0.0 { target_distance / stop_distance } else { 0.0 }, |(s, t)| t / s);
+    result["ensemble"] = score.to_json(state.samples, p_be, confidence, reward_to_risk, |c| {
+        let (name, s, own) = voice(&c.key).unwrap_or((c.key.as_str(), &technical, false));
+        json!({"name": name, "kind": if own { "strategy" } else { "built-in" }, "signal": s.signal, "reason": s.reason})
+    });
+    (result, Scored { votes, pooled: score.pooled, stop_distance, target_distance })
 }
 
 /// `analyze` with a user's analysis rules and, optionally, a sentiment signal the caller
@@ -436,6 +562,106 @@ mod tests {
         assert_eq!(r["risk_percentage"], 0.12);
         let r = risk_parameters("SELL", 0, 100.0, None, 10000.0);
         assert_eq!((r["stop_loss"].as_f64(), r["take_profit"].as_f64(), r["method"].as_str()), (Some(103.0), Some(95.5), Some("STOP_LOSS_PCT")));
+    }
+
+    // --- spec 6.7: the ensemble path ---------------------------------------------------
+
+    /// Price 100 and ATR 1 (the rule: stop 98, target 103; break-even 40%).
+    fn at_100() -> technicals::Indicators {
+        technicals::Indicators { current_price: Some(100.0), atr: Some(1.0), ..Default::default() }
+    }
+
+    fn strategy_voice(id: i64, signal: &str, strength: f64, levels: Option<(f64, f64)>) -> StrategyVoice {
+        let mut s = sig(signal, strength).with("hash", json!(format!("h{id}")));
+        if let Some((stop, target)) = levels {
+            s = s.with("stop", json!(stop)).with("target", json!(target));
+        }
+        StrategyVoice { key: format!("s:{id}"), name: format!("Strategy {id}"), signal: s }
+    }
+
+    fn ensemble_of(voices: &[StrategyVoice], technical: StrategySignal) -> (Value, Scored) {
+        combine_ensemble("X", "15Min", technical, at_100(), sig("HOLD", 0.0), sig("HOLD", 0.0), voices, &ensemble::State::default(), Some(100.0), 10_000.0, 0.0, "test", &params())
+    }
+
+    #[test]
+    fn without_strategies_the_result_keeps_todays_shape() {
+        let out = combine_with("X", "15Min", sig("BUY", 0.8), at_100(), sig("HOLD", 0.0), sig("HOLD", 0.0), Some(100.0), 10_000.0, 0.0, "test", &params());
+        let keys: Vec<&str> = out.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            ["symbol", "timestamp", "recommendation", "signal", "quantity", "confidence", "primary_strategy", "primary_reason", "reason", "confirming_strategies",
+             "conflicting_strategies", "all_signals", "technical_indicators", "current_price", "risk_parameters", "capital", "capital_source", "held", "timeframe"]
+        );
+        assert_eq!(out["all_signals"].as_object().unwrap().keys().collect::<Vec<_>>(), ["technical", "sentiment", "dividend"]);
+        assert_eq!((out["confidence"].as_f64(), out["primary_strategy"].as_str()), (Some(0.8), Some("technical")));
+        assert!(out["risk_parameters"].get("levels_from").is_none());
+    }
+
+    #[test]
+    fn the_primary_strategys_levels_go_on_the_order_and_only_its() {
+        // Two strategies say BUY; the stronger one (the primary voice) brings its own levels.
+        let voices = [strategy_voice(1, "BUY", 0.9, Some((96.0, 108.0))), strategy_voice(2, "BUY", 0.4, Some((99.0, 101.0)))];
+        let (out, scored) = ensemble_of(&voices, sig("HOLD", 0.0));
+        assert_eq!((out["recommendation"].as_str(), out["primary_strategy"].as_str()), (Some("BUY"), Some("Strategy 1")));
+        let risk = &out["risk_parameters"];
+        assert_eq!((risk["stop_loss"].as_f64(), risk["take_profit"].as_f64()), (Some(96.0), Some(108.0)));
+        assert_eq!(risk["levels_from"], json!({"key": "s:1", "name": "Strategy 1", "hash": "h1", "stop": true, "target": true}));
+        // Every strategy is listed with its name; the built-in voices keep their places.
+        assert_eq!(out["all_signals"].as_object().unwrap().keys().collect::<Vec<_>>(), ["technical", "sentiment", "dividend", "s:1", "s:2"]);
+        assert_eq!(out["all_signals"]["s:2"]["name"], "Strategy 2");
+        // The label's barriers stay the user's own, whatever levels the trade uses.
+        assert_eq!((scored.stop_distance, scored.target_distance), (2.0, 3.0));
+        assert_eq!(scored.votes.iter().map(|v| v.x).collect::<Vec<_>>(), [None, None, None, Some(0.9), Some(0.4)]);
+        let e = &out["ensemble"];
+        assert_eq!((e["direction"].as_str(), e["break_even"].as_f64(), e["voices"].as_array().unwrap().len()), (Some("BUY"), Some(0.4), 5));
+        assert_eq!((e["voices"][3]["name"].as_str(), e["voices"][3]["kind"].as_str(), e["voices"][0]["abstained"].as_bool()), (Some("Strategy 1"), Some("strategy"), Some(true)));
+        assert_eq!(out["confidence"], e["confidence"]);
+        // The other strategy as the stronger voice: its levels, not the first one's.
+        let voices = [strategy_voice(1, "BUY", 0.3, Some((96.0, 108.0))), strategy_voice(2, "BUY", 0.9, None)];
+        let (out, _) = ensemble_of(&voices, sig("HOLD", 0.0));
+        assert_eq!((out["primary_strategy"].as_str(), out["risk_parameters"]["stop_loss"].as_f64()), (Some("Strategy 2"), Some(98.0)));
+        assert!(out["risk_parameters"].get("levels_from").is_none(), "the primary voice gave none: the user's rules apply");
+        // A built-in voice as the primary: the user's rules, even though a strategy offered levels.
+        let (out, _) = ensemble_of(&[strategy_voice(1, "BUY", 0.2, Some((96.0, 108.0)))], sig("BUY", 0.9));
+        assert_eq!((out["primary_strategy"].as_str(), out["risk_parameters"]["stop_loss"].as_f64()), (Some("technical"), Some(98.0)));
+    }
+
+    #[test]
+    fn a_strategys_levels_never_raise_the_confidence_or_the_risk() {
+        let plain = ensemble_of(&[strategy_voice(1, "BUY", 0.9, None)], sig("HOLD", 0.0)).0;
+        // A tight stop with a far target would flatter the odds: confidence stays where the
+        // user's own levels put it.
+        let flattering = ensemble_of(&[strategy_voice(1, "BUY", 0.9, Some((99.5, 112.0)))], sig("HOLD", 0.0)).0;
+        assert_eq!(flattering["risk_parameters"]["stop_loss"].as_f64(), Some(99.5));
+        assert_eq!(flattering["confidence"], plain["confidence"]);
+        assert_eq!(flattering["quantity"], plain["quantity"]);
+        // A wide stop with a near target needs more wins to break even: lower confidence,
+        // and no more dollars at risk than the rule's stop would put there.
+        let harsh = ensemble_of(&[strategy_voice(1, "BUY", 0.9, Some((95.0, 101.0)))], sig("HOLD", 0.0)).0;
+        assert!(harsh["confidence"].as_f64().unwrap() < plain["confidence"].as_f64().unwrap());
+        let risk = |v: &Value| v["quantity"].as_f64().unwrap() * (100.0 - v["risk_parameters"]["stop_loss"].as_f64().unwrap());
+        assert!(risk(&harsh) <= risk(&plain) + 1e-9, "{} vs {}", risk(&harsh), risk(&plain));
+        // Levels outside the bounds are not used at all.
+        let wild = ensemble_of(&[strategy_voice(1, "BUY", 0.9, Some((50.0, 1.0e9)))], sig("HOLD", 0.0)).0;
+        assert_eq!(wild["risk_parameters"], plain["risk_parameters"]);
+        assert_eq!(wild["confidence"], plain["confidence"]);
+    }
+
+    #[test]
+    fn the_ensemble_decides_hold_and_sell_too() {
+        // Opposite votes of the same weight cancel; nobody voting is a HOLD.
+        let (out, _) = ensemble_of(&[strategy_voice(1, "BUY", 0.5, None)], sig("SELL", 0.5));
+        assert_eq!((out["recommendation"].as_str(), out["quantity"].as_i64(), out["primary_strategy"].as_str()), (Some("HOLD"), Some(0), Some("ensemble")));
+        let abstaining = StrategyVoice { signal: StrategySignal::hold("Not enough bars yet").with("abstained", json!(true)), ..strategy_voice(1, "HOLD", 0.0, None) };
+        let (out, scored) = ensemble_of(&[abstaining], sig("HOLD", 0.0));
+        assert_eq!(out["recommendation"], "HOLD");
+        assert!(scored.votes.iter().all(|v| v.x.is_none()));
+        // A SELL closes what is held, as today, and never carries a strategy's levels.
+        let voices = [strategy_voice(1, "SELL", 0.9, Some((96.0, 108.0)))];
+        let (out, _) = combine_ensemble("X", "15Min", sig("HOLD", 0.0), at_100(), sig("HOLD", 0.0), sig("HOLD", 0.0), &voices, &ensemble::State::default(), Some(100.0), 10_000.0, 7.0, "test", &params());
+        assert_eq!((out["recommendation"].as_str(), out["quantity"].as_i64()), (Some("SELL"), Some(7)));
+        assert!(out["risk_parameters"].get("levels_from").is_none());
+        assert_eq!(out["confirming_strategies"], 0);
     }
 
     #[test]

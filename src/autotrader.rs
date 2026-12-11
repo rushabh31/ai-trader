@@ -522,6 +522,8 @@ impl AutoTrader {
             };
             if let Some(all) = result.get("all_signals").and_then(Value::as_object) {
                 for (name, sig) in all {
+                    // A strategy's entry is keyed `s:<id>` and carries its own name.
+                    let name = sig.get("name").and_then(Value::as_str).unwrap_or(name);
                     let mut cap = name.chars();
                     let title = cap.next().map(|c| c.to_uppercase().collect::<String>() + cap.as_str()).unwrap_or_default();
                     self.event(
@@ -690,6 +692,11 @@ impl AutoTrader {
             )));
         }
         let conf = r["confidence"].as_f64().unwrap_or(0.0);
+        // The ensemble's confidence is measured from break-even (spec 6.4): under 0.5 a
+        // buy loses money on average, whatever minimum the user set.
+        if rec == "BUY" && r.get("ensemble").is_some() && conf < 0.5 {
+            return Ok(Some(Block::new(SkipRule::MinConfidence, format!("confidence {} is below break-even: the expected value is negative", pct0(conf)))));
+        }
         if conf < lim.min_confidence {
             return Ok(Some(Block::new(SkipRule::MinConfidence, format!("confidence {} < {}", pct0(conf), pct0(lim.min_confidence)))));
         }
@@ -1534,6 +1541,33 @@ mod tests {
         // The user's 2 ATR trail says 98. The strategy's 96 loses to it; its 99 beats it.
         assert_eq!(run(96.0, 95.0, Some(2.0)).await, vec![("sl".to_string(), 98.0)]);
         assert_eq!(run(99.0, 95.0, Some(2.0)).await, vec![("sl".to_string(), 99.0)]);
+    }
+
+    #[tokio::test]
+    async fn an_ensemble_buy_below_break_even_is_never_placed() {
+        // The user set a 20% minimum. An ensemble BUY at 45% is under break-even: skipped
+        // all the same. Without the ensemble, 45% clears the user's own minimum, as today.
+        let scored = |ensemble: bool| -> Result_ {
+            Arc::new(move |s, held| {
+                let mut v = analysis_result(s, "BUY", 5, 0.45);
+                v["capital"] = json!(10_000.0);
+                v["held"] = json!(held);
+                if ensemble {
+                    v["ensemble"] = json!({"win_chance": 0.34, "confidence": 0.45});
+                }
+                v
+            })
+        };
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), scored(true));
+        p.set_params(&rules(|r| r.min_confidence = 0.2));
+        let out = p.act((scored(true))("AAPL", 0.0), &cfg("paper", &["AAPL"])).await;
+        assert_eq!((out["action"].as_str(), out["skip_rule"].as_str()), (Some("none"), Some("min_confidence")), "{out:?}");
+        assert!(out["reason"].as_str().unwrap().contains("below break-even"), "{out:?}");
+        assert!(broker.orders.lock().is_empty());
+        let (_d, p) = pilot_with(broker.clone(), scored(false));
+        p.set_params(&rules(|r| r.min_confidence = 0.2));
+        assert_eq!(p.act((scored(false))("AAPL", 0.0), &cfg("paper", &["AAPL"])).await["action"], "buy");
     }
 
     #[tokio::test]

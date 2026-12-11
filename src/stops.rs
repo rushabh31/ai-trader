@@ -55,6 +55,15 @@ pub fn next_stop(rules: &StopRules, entry: f64, price: f64, atr: f64, current_st
     (stop >= current_stop + step).then_some((stop, why))
 }
 
+/// A stop a strategy asked for while holding, as the desk would place it: whole cents,
+/// rounded down, at least `MIN_GAP` under the price. None when it is not a usable price.
+/// It has no ATR bound: a higher stop only ever lowers the risk. `next_stop_with` checks
+/// it against the stop in force.
+pub fn raise_request(want: f64, price: f64) -> Option<f64> {
+    let stop = (want * 100.0).floor() / 100.0;
+    (want.is_finite() && price.is_finite() && stop > 0.0 && stop <= price - MIN_GAP + 1e-9).then_some(stop)
+}
+
 /// How much wider (above 1) or tighter (below 1) the entry's stop and target sit: the
 /// recent ATR over the longer one, clamped. 1.0 when either is missing.
 pub fn volatility_factor(atr: Option<f64>, atr_slow: Option<f64>) -> f64 {

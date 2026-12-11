@@ -44,6 +44,8 @@ zeroize = "1"
 cookie = "0.18"
 rpassword = "7"
 rusqlite_migration = "1.3"
+# User strategies (src/strategy.rs). Never the "unchecked" feature: the limits are the sandbox.
+rhai = { version = "1", features = ["sync", "no_module", "no_time"] }
 
 [dev-dependencies]
 http-body-util = "0.1"

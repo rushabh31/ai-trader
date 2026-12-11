@@ -182,27 +182,51 @@ return hold(#{ stop: ema(21) });
 ```
 
 - Either level may be left out; the user's exit rule fills the gap.
-- Checks, at the trust boundary: the stop must be below and the target above the entry
-  reference price, both at least one cent away, and the stop distance must sit inside the
-  bounds the trading rules already allow for stops (0.5 to 8 ATR, or the percent bounds).
-  A level that fails is dropped with a note in the vote's reason, and the user's rule is
-  used instead. A script can never widen risk past what the rules allow.
-- Position size still comes from the user's sizing rule. Risk-based sizing reads the
-  strategy's stop, so a wider stop means fewer shares, not more risk.
+- Checks, at the trust boundary (`strategy::check_levels`, run inside `strategy::evaluate`
+  so an unchecked level never leaves the sandbox): each level must be a finite number, the
+  stop below and the target above the entry reference price (the vote bar's close, which
+  is the analysis price live), both at least one cent away. The stop distance must sit
+  inside the bounds the trading rules allow for the first stop: with ATR exits and an ATR
+  to measure with, the bounds of `atr_stop_mult` (0.5 to 6 ATR); otherwise the bounds of
+  `stop_loss_pct` (0.1% to 20% of the price). The target distance is held to the bounds
+  of `atr_target_mult` (0.5 to 12 ATR) or `take_profit_pct` (0.1% to 50%) the same way.
+  The numbers are read from `params::bound`, not repeated. A level that fails is dropped
+  with a note in the vote's reason, and the user's rule is used instead. A strategy's
+  levels are used as given: the volatility adjustment does not scale them.
+- A backtest fills at the next bar's open, which can gap past a level that was checked
+  against the close. The levels are checked again at the fill price; one that fails there
+  falls back to the user's rule.
+- Position size still comes from the user's sizing rule, and a script can never put more
+  dollars at risk than that rule would. Risk-based sizing reads the strategy's stop. Under
+  every other sizing method, a strategy stop wider than the user's own stop shrinks the
+  quantity by the same ratio (the rule the volatility adjustment already follows); a
+  tighter stop leaves the quantity alone.
 - **Whose levels win in a set:** the primary voice's (the largest contribution on the
   winning side). If it gave none, the user's exit rules apply. The decision records whose
-  levels were used.
+  levels were used (`risk_parameters.levels_from`: the voice key, its name and its source
+  hash, and which of the two levels came from it).
 - **Raising a stop while holding:** only the strategy whose levels opened the trade may
   move it, only upward, and through the same `manage_stop` and `replace_stop` path the
-  dynamic ATR stops use. If the user's trailing or breakeven rule is also on, the higher
-  stop wins. The entry's owner is stored with the decision so this survives a restart.
+  dynamic ATR stops use. A raise must be a finite number above the stop in force and at
+  least two cents under the price; it is rounded down to cents and has no ATR bound,
+  because a higher stop only ever lowers risk. If the user's trailing or breakeven rule
+  is also on, the higher stop wins. The owner travels in the order's journal event
+  (`autopilot_order`, under `risk.levels_from`), so it survives a restart with no new
+  table. A strategy that has since been paused, retired or edited (a different source
+  hash) no longer moves the stop; the stop in force stays. The stop check runs for a user
+  with strategy votes even when their trailing and breakeven rules are off. `record` mode
+  has no broker stop to move, so raises apply to `paper` and `live` only. A target is
+  never moved after entry.
 - **Backtests** apply the same levels and rules: the entry's levels replace the rule's,
   raised stops take effect from the next bar, and exits are reported as "strategy stop"
   and "strategy target".
 - **The score's yardstick does not move.** Labels (section 6.2) always use the user's own
   stop and target, so every voice is graded on the same test. For a trade that uses a
   strategy's levels, the break-even point in section 6.4 is worked out from those actual
-  levels, so confidence reflects the trade that will really be placed.
+  levels, so confidence reflects the trade that will really be placed. Confidence is then
+  capped at what the user's own levels would give: the win chance was learned against the
+  user's barriers, so a tight stop with a far target must not buy a script a higher
+  confidence, a pass through the minimum-confidence gate or a larger size.
 - Pine import maps `strategy.exit` stop and limit levels onto this, and lists anything it
   could not map (for example trailing offsets in ticks).
 
@@ -528,6 +552,25 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
     translate.
 13. Scripts can ask "am I in a position" and "at what price", not "for how long".
 14. Testing one strategy alone trades its raw signals; testing a set uses the score.
+15. Found while planning the build of 5.7, and fixed in its text:
+    - The stop bound was written as "0.5 to 8 ATR". Your rules allow 0.5 to 6 ATR for a
+      first stop; 8 is the trailing stop's limit. A strategy's stop now follows the 6.
+    - Only risk-based sizing kept the dollars at risk flat. Under the other three sizing
+      methods a wider strategy stop would have risked more than your rule. The quantity
+      now shrinks by the same ratio.
+    - The target had no bound. Since confidence is measured from the actual levels, a
+      script could have set a far target to look like a better bet. The target now has
+      the same kind of bound as the stop, and a strategy's levels can lower confidence
+      but never raise it above what your own levels give.
+    - A level is checked again at the backtest fill price, because the next open can gap
+      past it.
+    - A raised stop has its own check (finite, upward, two cents under the price), and
+      the stop check now runs for users whose trailing and breakeven rules are off.
+    - The stop's owner is kept in the order's journal event, not a new table. A paused,
+      retired or edited owner stops moving the stop.
+16. Top-level values in a script (`let fast = param(...)`) are visible inside `signal()`
+    but not inside helper functions, which is how Rhai works. A helper takes them as
+    arguments or calls `param` again.
 
 ## Sources
 

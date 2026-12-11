@@ -127,8 +127,6 @@ strategy by how right it has been, discounts the ones that overlap, and combines
 built-in voices into one win chance. Each decision shows what moved the score. Adopting a strategy
 never changes a trading mode, and with none adopted the autopilot works as before.
 
-<!-- TODO(phase 7): add screenshots of the Backtest tab and "What moved the score" from scripts/shots.mjs. -->
-
 | Page | Contents |
 |---|---|
 | [Writing a strategy](https://rushabh.info/ennead.ai/docs/strategies/writing/) | The script contract, the functions a script can call, `param`, votes |

@@ -3,43 +3,40 @@ title: "Backtesting"
 description: "The Backtest tab: test one strategy or a set on past prices, read the result, and adopt from it."
 ---
 
-{/* TODO: verify against phase 7 build: the tab's layout, labels, result tabs, compare and the phone view. */}
-{/* TODO: verify against phase 6 build: set mode, the date range, the top-candidates picker, exits editable for one run, sizing by the user's rule, compare, costs, jobs with progress and cancel, sweep, Monte Carlo, the full metric list, CSV export and 20,000 bars of history. Until phase 6 lands, a run is one strategy alone, up to 10 symbols, 1,000 bars each, and it finishes inside the request. */}
-
 The **Backtest** tab (`/backtest`, between Agents and Portfolio in the top bar) is where you keep
 your strategies and test them on past prices.
-
-{/* TODO(phase 7): add a screenshot of the Backtest tab with a finished run (light and dark, desktop and phone) from scripts/shots.mjs. */}
 
 ## The page
 
 | Area | What it holds |
 |---|---|
-| **Strategies** rail | Your library with each strategy's status, New, upload a `.rhai` file, Import Pine, and the [starter templates](/docs/strategies/templates) |
-| **Editor** | The script with line numbers and error markers, its inputs as a form, a Check button, and the Pine original beside it when there is one |
-| **Run** | What to test, on which symbols, the timeframe, the date range, the starting capital and the exits |
-| **Result** | Headline numbers, the equity curve against buy and hold, the result tabs, and **Adopt for autopilot** |
+| **Strategies** rail | Your library with each strategy's status, **New**, **Upload .rhai**, **Import Pine**, and the [starter templates](/docs/strategies/templates) |
+| **Editor** | The script with line numbers and a marker on the line of an error, its inputs as a form, **Check** and **Save**, the adopt, pause, resume, retire and delete buttons, and the Pine original when the strategy was imported |
+| **Run** | What to test, on which symbols, the timeframe and the starting capital |
+| **Result** | Headline numbers, the result tabs, a picker for your earlier runs, **Delete run** and **Adopt for autopilot** |
 
-On a phone the rail becomes a picker at the top and the result tabs scroll sideways.
+On a phone the library sits above the editor and the result tabs scroll sideways.
 
 ## Setting up a run
 
-- **Test:** one strategy, a chosen set, or your adopted set.
-- **On:** the autopilot's top candidates, or any symbols you pick.
-- **Timeframe, date range and starting capital.** Capital is split equally across the symbols.
-- **Exits:** your own exit rules by default. You can change them for one run without changing your
-  trading rules.
-- **Costs:** a commission per trade and slippage in basis points.
+- **Test:** one saved strategy, or **Your adopted set** once you have two or more adopted.
+- **Symbols:** 1 to 10, typed and separated by commas. Capital is split equally across them.
+- **Timeframe:** your trading rule's timeframe unless you pick another.
+- **Starting capital.**
 
-A run works in the background. The page shows its progress and you can cancel it. One run at a
-time per user. The 20 most recent runs are kept.
+A run reads the newest 1,000 bars of each symbol and uses your own exit rules. It works in the
+background: the page shows its progress and you can cancel it. One run at a time per user. The 20
+most recent runs are kept.
+
+The page has no controls yet for a date range, costs, exits for one run, a sweep or a chosen set.
+Those are options of the API ([below](#from-the-api)).
 
 ## Two ways to test
 
 | You test | What happens |
 |---|---|
 | **One strategy alone** | Its BUY enters and its SELL exits directly. There is no score and no minimum-confidence gate, so you see the strategy itself |
-| **A set** | Every bar goes through [the score](/docs/strategies/score), learned only from earlier bars, and the same gate the autopilot uses |
+| **A set** | Every bar goes through [the score](/docs/strategies/score), learned only from earlier bars. A buy needs the same minimum confidence the autopilot asks for |
 
 ## The rules of a run
 
@@ -53,63 +50,82 @@ time per user. The 20 most recent runs are kept.
   ([Stops and targets](/docs/strategies/levels)). Those exits are reported as "strategy stop" and
   "strategy target".
 - A strategy sees only the bars up to the one it votes on.
-- A run that goes past its time budget stops and marks the result as partial.
+- A run that goes past its time budget (20 seconds a symbol) stops and marks the result as partial.
+- If one symbol has no market data, the whole run fails and names the symbol. No other symbol's
+  result is stored.
 
-The entry cutoff and end-of-day flatten follow your rules on intraday timeframes.
+### Market hours
 
-{/* TODO: verify against phase 6 build: the entry cutoff and end-of-day flatten in a run. The single-strategy engine does not apply them yet. */}
+On an intraday timeframe with real market data, a run keeps market hours:
+
+- Entries happen only in the regular session, 09:30 to 16:00 New York time, Monday to Friday.
+- The entry cutoff and the end-of-day flatten follow your trading rules. A position closed by the
+  flatten has the exit reason "flatten".
+- There is no holiday calendar. A market holiday is treated as a normal weekday, and on a half day
+  the flatten comes late.
+
+Daily bars have no market hours. The demo market never closes, so a demo run does not keep them
+unless the request asks for it.
 
 ## Reading the result
 
 | Tab | Shows |
 |---|---|
-| **Overview** | Headline numbers, equity and drawdown, a monthly grid, a per-symbol table |
+| **Overview** | Headline numbers, account value against buy and hold, drawdown, how trades ended, returns by month, a per-symbol table |
 | **Trades** | Every trade with its entry, exit, reason and profit, and a CSV export |
 | **Chart** | Candles with entry and exit markers, and the stop and target lines of the selected trade |
-| **Score** | For a set: how honest the score was, what moved it on the selected trade, weights over time, how much the voices overlap |
-| **Sweep** | A grid of results across one or two inputs, with an overfitting estimate |
-| **Risk** | A Monte Carlo fan of equity paths, the spread of drawdowns, and how far trades went against you |
+| **Score** | For a set: whether the win chances came true, the Brier score beside its baselines, each voice's hit rate and weight, and what moved the score on the selected trade |
 
-**Compare** puts two stored runs side by side.
+A stored run keeps its newest 2,000 trades and its newest 2,000 candles per symbol. The headline
+numbers count every trade.
 
 ### The numbers, in plain words
 
 | Number | Meaning |
 |---|---|
-| Total return | Profit over the run as a share of the starting capital |
-| Return vs buy and hold | The same, next to simply holding the symbols for the whole period |
+| Return | Profit over the run as a share of the starting capital |
+| Against buy and hold | The same, next to simply holding the symbols for the whole period |
 | Max drawdown | The largest fall from a peak in equity to the low that followed |
 | Win rate | The share of trades that made money |
 | Profit factor | Dollars won divided by dollars lost. Above 1 means the wins outweigh the losses |
-| Expectancy | The average profit of one trade |
-| Payoff ratio | The average win divided by the average loss |
-| Exposure | The share of the time money was in a trade |
+| Average per trade | The average profit of one trade |
+| Average win, average loss | What a winning trade made and a losing trade lost, on average |
+| Time in the market | The share of the time money was in a trade |
 | Sharpe | Return for each unit of up-and-down movement. Higher is steadier |
 | Sortino | Like Sharpe, counting only the downward movement |
 | Calmar | Yearly return divided by the max drawdown |
 | Deflated Sharpe | The Sharpe ratio marked down for how many versions you tried. Near zero means the result could be luck |
-| Overfitting estimate | For a sweep: the chance that the best-looking inputs do worse than average on data they were not chosen on |
+| Overfitting estimate | For a sweep (API only): the chance that the best-looking inputs do worse than average on data they were not chosen on |
 | Brier score | For a set: how far the win chances were from what happened. Lower is better |
 
 ### Sweep and Monte Carlo
 
-A **sweep** runs the strategy across a grid of one or two of its `param` inputs, up to 400
-combinations. A result that only works for one exact value is a warning sign.
+These two are worked out by the server and stored with the run. The page does not draw them yet;
+read them from `GET /api/desk/backtests/:id`.
 
-**Monte Carlo** reshuffles the run's trades 1,000 times to show the range of outcomes the same
-trades could have produced in a different order, and the chance of losing more than an amount you
-choose.
+A **sweep** (`sweep` in the request) runs one strategy across a grid of one or two of its `param`
+inputs, up to 400 combinations, and adds an overfitting estimate. A result that only works for one
+exact value is a warning sign. The result is in `result.sweep`.
+
+**Monte Carlo** redraws the run's trades 1,000 times to show the range of outcomes the same trades
+could have produced in a different order, and the chance of losing more than a share of the
+capital (`mc_loss_pct`, 10% unless you set it). Every run has it, in `result.monte_carlo`.
 
 ## Honest limits
 
 - **Fills are at bar opens.** There are no tick or intrabar fills.
-- **News and dividends are not replayed.** The `sentiment` and `dividend` voices abstain in a
+- **A set run replays only the confidence gate.** Your other trading rules, such as the number of
+  entries a day and the wait between trades in one stock, are not applied. Expect a set run to
+  trade more often than the autopilot would.
+- **Market hours have no holiday calendar** ([above](#market-hours)).
+- **One symbol with no data fails the run.**
+- **News and dividends are not replayed.** The `sentiment` and `dividend` voices are left out of a
   backtest.
-- **History has an end.** A run reads up to 20,000 bars per symbol, and the page shows how far
-  back the data really goes.
+- **History has an end.** A run reads the newest 1,000 bars per symbol, or up to 20,000 with a date
+  range through the API. The stored run records the first and last bar it really read.
 - **Trying many versions finds luck.** The more inputs and variations you test, the more likely
-  the best one is a fluke. The deflated Sharpe ratio and the overfitting estimate are there to
-  show it.
+  the best one is a fluke. The deflated Sharpe ratio counts every earlier run of the same strategy
+  as one more try.
 
 <Callout type="warn">
 A backtest is not a promise. It shows what a set of rules would have done on prices that are
@@ -121,10 +137,27 @@ already known. Nothing here is financial advice.
 | Method and path | Effect |
 |---|---|
 | `GET /api/desk/backtests` | Your stored runs, newest first, without the full results |
-| `POST /api/desk/backtests` | Run a backtest and store it |
-| `GET /api/desk/backtests/:id` | One run with its full result |
+| `POST /api/desk/backtests` | Start a run. The answer is the `running` row; `"wait": true` holds the request until the run ends |
+| `GET /api/desk/backtests/:id` | One run with its `status`, `progress` and, when it has ended, its full result |
+| `POST /api/desk/backtests/:id/cancel` | Stop a running run |
+| `GET /api/desk/backtests/:id/trades.csv` | The run's trades as CSV |
 | `DELETE /api/desk/backtests/:id` | Delete a stored run |
 
+A run ends `done`, `partial`, `cancelled` or `failed` (with an `error`).
+
 The `POST` body names a stored strategy (`strategy_id`) or carries a script (`source`), with
-`symbols` (1 to 10) and optionally `timeframe`, `capital`, `position_pct` and `params`. See the
-[API reference](/docs/reference/api).
+`symbols` (1 to 10). For a set, send `"mode": "set"` with `strategy_ids` (1 to 10), or
+`"adopted": true`; `"technical": false` leaves the built-in technical voice out.
+
+| Optional field | Meaning |
+|---|---|
+| `timeframe`, `capital`, `position_pct`, `params` | The timeframe, the starting capital, the share of capital per trade, and values for the script's inputs |
+| `start`, `end` | A date range such as `2026-01-31`. With `start`, up to 20,000 bars per symbol are read |
+| `bars` | How many of the newest bars to read, 100 to 20,000 |
+| `exits` | `atr_stop_mult`, `atr_target_mult`, `stop_loss_pct`, `take_profit_pct` for this run only, within the bounds of your trading rules |
+| `commission`, `slippage_bps` | A cost per trade and slippage in basis points. Both are 0 unless set |
+| `sizing` | `fixed` (a fixed share of capital, the default) or `rules` (your own sizing rule) |
+| `session` | `true` or `false` to keep or skip [market hours](#market-hours) |
+| `sweep`, `mc_loss_pct` | See [Sweep and Monte Carlo](#sweep-and-monte-carlo) |
+
+See the [API reference](/docs/reference/api).

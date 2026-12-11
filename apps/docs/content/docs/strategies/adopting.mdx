@@ -3,8 +3,6 @@ title: "Adopting a strategy"
 description: "What adopting changes, what it never changes, and how to pause or retire a strategy."
 ---
 
-{/* TODO: verify against phase 7 build: the confirm step, its wording and the "Strategies in play" panel. */}
-
 Adopting a strategy tells the [autopilot](/docs/agents/autopilot) to add its vote from the next
 cycle. Nothing else changes.
 
@@ -28,7 +26,9 @@ one first.
   enough bars.
 - A buy can use the stop and target of the strategy that led the decision
   ([Stops and targets](/docs/strategies/levels)).
-- A new strategy starts from a small, cautious weight and earns more as its votes prove right.
+- A new strategy starts from a small, cautious weight and earns more as its votes prove right. If
+  it has a stored backtest under your current rules, its record starts from that backtest, scaled
+  down so live results soon outweigh it.
 
 ## What adopting never changes
 
@@ -42,16 +42,19 @@ With every strategy paused or retired, the autopilot's analysis goes back to exa
 
 ## Adopting from a backtest
 
-On the Backtest tab, **Adopt for autopilot** opens a confirm step. It states what will change,
-names your current trading mode and says it stays the same. It warns when the result is weak: few
-trades, a deflated Sharpe ratio near zero, or a high overfitting estimate.
+On the Backtest tab, **Adopt for autopilot** opens a confirm step. It says "Autopilot will add
+this strategy's vote from its next cycle. Your trading mode stays" and names your current mode.
+Under **Before you adopt** it lists what the result on the page says against adopting:
 
-{/* TODO(phase 7): add a screenshot of the adopt confirm step from scripts/shots.mjs. */}
+- the strategy has no backtest on the page
+- fewer than 30 trades in the test
+- it did not make money in the test
+- a deflated Sharpe ratio near zero
+- a high overfitting estimate, when the run had a sweep
 
-On the Agents page, the autopilot panel lists **Strategies in play**: each adopted strategy with
-its current weight and hit rate, a pause switch, and a link to the Backtest tab.
-
-{/* TODO(phase 7): add a screenshot of "Strategies in play" on the Agents page from scripts/shots.mjs. */}
+On the Agents page, the autopilot panel lists **Strategies in play**: each adopted or paused
+strategy with its status, its current weight in the score and how often its graded votes were
+right, a **Pause** or **Resume** button, and a link to the strategy on the Backtest tab.
 
 ## Editing an adopted strategy
 

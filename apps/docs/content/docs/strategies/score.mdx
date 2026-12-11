@@ -142,14 +142,22 @@ Each voice lists its `key` (`s:` and the strategy's id, or the built-in voice's 
 `contribution` and `points`. `points` is the voice's share of the move from the base rate to the
 win chance, in percentage points.
 
-{/* TODO: verify against phase 7 build: where the Agents and Trade pages show "What moved the score". */}
-{/* TODO(phase 7): add a screenshot of "What moved the score" on a decision from scripts/shots.mjs. */}
+The desk draws this as **What moved the score**: one row from the base rate, one per voice with
+its vote and reason (or "Abstained"), one for the calibration, and the win chance they add up to.
+It appears in three places:
+
+- **Agents:** in the journal, on a decision the autopilot made with the score.
+- **Backtest:** on the Score tab of a set run, for the trade you picked in the Trades tab.
+- **Trade:** under an analysis, when that analysis carries the score.
+
+A decision made without the score shows what it always did.
 
 ## Limits
 
 - **It needs history.** With few resolved outcomes the score stays close to a plain cautious vote.
   That is deliberate: weights estimated from a small sample often do worse than an average.
-- **A new strategy starts from the cautious prior**, whatever its backtest showed.
+- **A new strategy starts cautious.** Its record starts from the prior, or from its newest stored
+  backtest under your current rules, scaled down to at most 30 votes' worth.
 - **Outcomes are resolved when the autopilot next analyzes that symbol.** A symbol you remove from
   the autopilot's list keeps its open outcomes until it comes back.
 - **News and dividends cannot be replayed on old prices.** In a backtest the `sentiment` and

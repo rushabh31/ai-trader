@@ -3,20 +3,17 @@ title: "Importing Pine Script"
 description: "Paste a TradingView Pine Script and get a Rhai translation to check, test and adopt."
 ---
 
-{/* TODO: verify against phase 8 build: the translate route's request and response, the messages, and where Import Pine sits on the Backtest tab. */}
-
-The desk does not run Pine Script. **Import Pine** on the Backtest tab sends your Pine source to
-the AI model you connected in Settings, and gets back a Rhai translation and a list of notes. You
-see the two side by side.
-
-{/* TODO(phase 8): add a screenshot of the Pine import view, Pine and Rhai side by side with the notes, from scripts/shots.mjs. */}
+The desk does not run Pine Script. **Import Pine** in the Strategies rail of the Backtest tab opens
+a box to paste your Pine source into. **Translate** sends it to the AI model you connected in
+Settings and gets back a Rhai translation and a list of notes. You see the Pine and the Rhai side
+by side, with the notes under them.
 
 ## What you need
 
 A model connected in **Settings → Connections**: Anthropic, or an OpenAI-compatible provider
 ([Connections](/docs/accounts/connections)). Jev alone cannot translate, because it judges news
 and does not write code. With no such model connected, or if the model rejects your key, the page
-says to connect one and nothing else on it breaks.
+says to connect one in Settings → Connections and nothing else on it breaks.
 
 Your Pine source is sent to that model's provider, with a reference of the functions a script can
 call.
@@ -29,23 +26,25 @@ call.
 ### A translation
 
 The model writes a Rhai script using the functions in
-[Writing a strategy](/docs/strategies/writing). The desk compiles it. If it does not compile, the
-desk asks the model once more with the error attached.
+[Writing a strategy](/docs/strategies/writing). The desk compiles it and runs it once on sample
+bars. If it fails either check, the desk asks the model once more with the error attached.
 
 </Step>
 <Step>
 
 ### Notes on what was dropped
 
-A translation is never the whole of the original. The notes always list what was left out.
+A translation is never the whole of the original. The notes always list what was left out: the
+desk scans the Pine itself and adds a note for anything the model did not mention.
 
 </Step>
 <Step>
 
 ### A draft
 
-The translation is saved as a draft with the original Pine kept beside it. It is never adopted
-for you.
+A translation that runs is saved as a draft, named after the Pine script's title unless you give
+a name, and opens in the editor with the original Pine kept beside it. It is never adopted for
+you. A translation that still does not run is shown with its error and is not saved.
 
 </Step>
 </Steps>
@@ -59,7 +58,8 @@ for you.
 | Alerts and plots | Dropped |
 | Other timeframes and other symbols (`request.security`) | Dropped. A strategy reads one symbol on your analysis timeframe |
 | `strategy.exit` stop and limit prices | Mapped to the vote's `stop` and `target` ([Stops and targets](/docs/strategies/levels)) |
-| Exits it could not map, such as trailing offsets in ticks | Listed in the notes |
+| Trailing exits (`trail_points`, `trail_offset`, `trail_price`) | Not mapped. Listed in the notes; your own exit rules apply |
+| `strategy.exit` distances in ticks (`profit`, `loss`) | Read with one tick as one cent. Check the stop and target in the translation |
 
 ## Check it before you trust it
 
@@ -73,7 +73,29 @@ A translation is a model's best reading of your script, not a proof that the two
 Differences are normal: the desk fills at the next bar's open, uses your exit rules where the
 script gives none, and may have different price history.
 
+## Limits
+
+- 6 translations a minute per user. A translation spends your model's tokens.
+- A Pine script of at most 64 KB, and a name of at most 60 characters.
+- A translation can take a few minutes. After 4 minutes the desk gives up and saves nothing.
+- With 50 strategies in your library the import is refused before the model is called.
+- A viewer cannot import.
+
 ## From the API
 
-`POST /api/desk/strategies/translate` with the Pine source in `pine` returns the Rhai source
-(`rhai`), the `notes`, whether it compiled (`compiled`) and the error when it did not (`error`).
+`POST /api/desk/strategies/translate` with the Pine source in `pine` and optionally a `name`.
+
+| Field of the answer | Meaning |
+|---|---|
+| `rhai` | The translation. Empty when the model gave none |
+| `notes` | What changed or was dropped |
+| `compiled` | Whether the translation compiles and runs |
+| `error` | Why it does not run, or why there is no translation |
+| `connect` | `true` when you need to connect a model in Settings → Connections |
+| `strategy` | The saved draft, or `null` when nothing was saved |
+| `model` | The provider and model that wrote it |
+| `save_error` | Why a translation that runs could not be saved |
+
+The answer is 200 whenever the request itself is valid. A bad request is refused before any model
+call: 422 for a missing or oversized `pine` or `name`, 409 for a full library, 429 over the rate
+limit, 403 for a viewer.

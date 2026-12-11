@@ -12,6 +12,7 @@
 //! past them, so they are checked again at the fill and fall back to the rule's.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,29 @@ use crate::technicals::Bar;
 use crate::util::{f, pyround};
 use crate::{sizing, stops};
 
-#[derive(Clone, Copy, Debug)]
+/// What a running job shares with whoever watches it: a cancel switch and the bars
+/// replayed so far out of `total`.
+#[derive(Debug, Default)]
+pub struct Ctl {
+    pub cancel: AtomicBool,
+    pub done: AtomicU64,
+    pub total: AtomicU64,
+}
+
+impl Ctl {
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn progress(&self) -> f64 {
+        match self.total.load(Ordering::Relaxed) {
+            0 => 0.0,
+            total => (self.done.load(Ordering::Relaxed) as f64 / total as f64).min(1.0),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Config {
     pub capital: f64,
     /// The share of capital put into each trade (0.1 = 10%).
@@ -33,6 +56,7 @@ pub struct Config {
     pub exits: SimExits,
     /// Wall-clock limit for the run. Past it the replay stops and the result is marked partial.
     pub budget: Option<Duration>,
+    pub ctl: Option<Arc<Ctl>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -109,9 +133,14 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
     let started = Instant::now();
     let mut partial = false;
     for (i, bar) in bars.iter().enumerate() {
-        if i % 64 == 0 && cfg.budget.is_some_and(|b| started.elapsed() > b) {
-            partial = true;
-            break;
+        if i % 64 == 0 {
+            if cfg.budget.is_some_and(|b| started.elapsed() > b) || cfg.ctl.as_ref().is_some_and(|c| c.cancelled()) {
+                partial = true;
+                break;
+            }
+            if let Some(c) = &cfg.ctl {
+                c.done.fetch_add(64.min(bars.len() - i) as u64, Ordering::Relaxed);
+            }
         }
         // 1. The vote on the bar before fills at this bar's open.
         match order.take() {
@@ -223,7 +252,7 @@ mod tests {
     }
 
     fn cfg() -> Config {
-        Config { capital: 10_000.0, position_pct: 0.1, exits: SimExits::default(), budget: None }
+        Config { capital: 10_000.0, position_pct: 0.1, exits: SimExits::default(), budget: None, ctl: None }
     }
 
     /// Buys on bar 20 (so the fill is bar 21's open) with `levels`, then does `holding`.
@@ -400,5 +429,18 @@ mod tests {
         let before = |v: &Value| v["trades"].as_array().unwrap().iter().filter(|t| t["exit_time"].as_i64().unwrap() < bars[249].time).cloned().collect::<Vec<_>>();
         assert_eq!(before(&full), before(&part));
         assert!(!before(&part).is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_run_stops_and_a_full_run_counts_every_bar() {
+        let bars = flat(200, 100.0);
+        let ctl = Arc::new(Ctl::default());
+        ctl.total.store(200, Ordering::Relaxed);
+        let watched = Config { ctl: Some(ctl.clone()), ..cfg() };
+        let out = run_single(&bars, &script("", ""), &HashMap::new(), &watched);
+        assert_eq!((out["partial"].as_bool(), ctl.progress()), (Some(false), 1.0));
+        ctl.cancel.store(true, Ordering::Relaxed);
+        let out = run_single(&bars, &script("", ""), &HashMap::new(), &watched);
+        assert_eq!((out["partial"].as_bool(), out["trades"].as_array().unwrap().len()), (Some(true), 0));
     }
 }

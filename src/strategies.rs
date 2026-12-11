@@ -238,17 +238,47 @@ fn backtest_row(r: &rusqlite::Row<'_>, with_result: bool) -> rusqlite::Result<Va
 
 const BACKTEST_COLUMNS: &str = "id, name, config, status, progress, summary, created_at, finished_at";
 
-/// Store a finished run and drop the user's oldest beyond `MAX_BACKTESTS`.
-pub fn save_backtest(db: &AuthDb, user: UserId, name: &str, config: &Value, summary: &Value, result: &Value) -> Result<i64, AuthError> {
+/// Start a run: a `running` row, and the user's oldest runs beyond `MAX_BACKTESTS` dropped.
+pub fn start_backtest(db: &AuthDb, user: UserId, name: &str, config: &Value) -> Result<i64, AuthError> {
     let conn = db.connect().map_err(internal)?;
-    let now = timeutil::iso(timeutil::now());
     conn.execute(
-        "INSERT INTO backtests (user_id, name, config, status, progress, summary, result, created_at, finished_at) VALUES (?1, ?2, ?3, 'done', 1, ?4, ?5, ?6, ?6)",
-        params![user, name, config.to_string(), summary.to_string(), result.to_string(), now],
+        "INSERT INTO backtests (user_id, name, config, status, progress, created_at) VALUES (?1, ?2, ?3, 'running', 0, ?4)",
+        params![user, name, config.to_string(), timeutil::iso(timeutil::now())],
     )
     .map_err(internal)?;
     let id = conn.last_insert_rowid();
     conn.execute("DELETE FROM backtests WHERE user_id = ?1 AND id NOT IN (SELECT id FROM backtests WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)", params![user, MAX_BACKTESTS]).map_err(internal)?;
+    Ok(id)
+}
+
+/// Settle a run as `done`, `partial`, `cancelled` or `failed`. A row deleted meanwhile stays deleted.
+pub fn finish_backtest(db: &AuthDb, user: UserId, id: i64, status: &str, summary: &Value, result: &Value) -> Result<(), AuthError> {
+    let conn = db.connect().map_err(internal)?;
+    conn.execute(
+        "UPDATE backtests SET status = ?3, progress = 1, summary = ?4, result = ?5, finished_at = ?6 WHERE user_id = ?1 AND id = ?2",
+        params![user, id, status, summary.to_string(), result.to_string(), timeutil::iso(timeutil::now())],
+    )
+    .map_err(internal)?;
+    Ok(())
+}
+
+/// A `running` row whose job is gone (the server restarted) reads as failed. `live` is
+/// the id of the user's job that really is running.
+pub fn fail_orphans(db: &AuthDb, user: UserId, live: Option<i64>) -> Result<(), AuthError> {
+    let conn = db.connect().map_err(internal)?;
+    conn.execute(
+        "UPDATE backtests SET status = 'failed', progress = 1, summary = ?3, finished_at = ?4 WHERE user_id = ?1 AND status = 'running' AND id != ?2",
+        params![user, live.unwrap_or(-1), json!({"error": "The server restarted while this run was going"}).to_string(), timeutil::iso(timeutil::now())],
+    )
+    .map_err(internal)?;
+    Ok(())
+}
+
+/// Store a finished run in one step.
+#[cfg(test)]
+pub fn save_backtest(db: &AuthDb, user: UserId, name: &str, config: &Value, summary: &Value, result: &Value) -> Result<i64, AuthError> {
+    let id = start_backtest(db, user, name, config)?;
+    finish_backtest(db, user, id, "done", summary, result)?;
     Ok(id)
 }
 

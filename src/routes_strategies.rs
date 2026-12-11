@@ -17,21 +17,27 @@
 //!   autopilot listens to, never its mode.
 //! - `GET/POST /api/desk/backtests`, `GET/DELETE /api/desk/backtests/:id`. `POST`
 //!   `{"strategy_id" | "source", "symbols", "timeframe"?, "capital"?, "position_pct"?,
-//!   "params"?}` runs one strategy alone on each symbol and stores the result.
+//!   "params"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
+//!   per user) and stores the result. It answers at once with the `running` row, and `GET`
+//!   on the id then shows `progress`; with `"wait": true` it answers with the finished run.
+//!   A run ends `done`, `partial` (out of time), `cancelled` or `failed` (with `error`).
+//! - `POST /api/desk/backtests/:id/cancel`, `GET /api/desk/backtests/:id/trades.csv`.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, Path, State};
-use axum::http::HeaderMap;
+use axum::http::{header, HeaderMap};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
 use crate::auth::middleware::{client_ip, require_session};
-use crate::auth::{audit, AuditEntry, AuthError, AuthState, CurrentUser};
+use crate::auth::{audit, AuditEntry, AuthError, AuthState, CurrentUser, UserId};
 use crate::backtest;
 use crate::journal::Event;
 use crate::market_feed;
@@ -52,15 +58,23 @@ const DEFAULT_SYMBOL: &str = "SPY";
 const CHECK_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 const SYMBOL_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
 
+/// One user's running backtest.
+pub struct Job {
+    id: i64,
+    ctl: Arc<backtest::Ctl>,
+}
+
 #[derive(Clone)]
 pub struct StrategiesState {
     pub auth: AuthState,
     pub tenants: Arc<Tenants>,
+    /// At most one running backtest per user.
+    pub jobs: Arc<parking_lot::Mutex<HashMap<UserId, Job>>>,
 }
 
 /// The routes behind `require_session`. The desk merges this.
 pub fn router(auth: AuthState, tenants: Arc<Tenants>) -> Router {
-    api_router(StrategiesState { auth: auth.clone(), tenants }).layer(axum::middleware::from_fn_with_state(auth, require_session))
+    api_router(StrategiesState { auth: auth.clone(), tenants, jobs: Default::default() }).layer(axum::middleware::from_fn_with_state(auth, require_session))
 }
 
 /// The routes without the session guard (tests insert `CurrentUser` themselves).
@@ -73,6 +87,8 @@ pub fn api_router(state: StrategiesState) -> Router {
         .route("/api/desk/strategies/:id/:action", post(set_status))
         .route("/api/desk/backtests", get(list_backtests).post(run_backtest))
         .route("/api/desk/backtests/:id", get(read_backtest).delete(remove_backtest))
+        .route("/api/desk/backtests/:id/cancel", post(cancel_backtest))
+        .route("/api/desk/backtests/:id/trades.csv", get(trades_csv))
         .with_state(state)
 }
 
@@ -234,18 +250,110 @@ async fn check(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> 
     Ok(Json(json!({"ok": true, "params": out.1, "vote": if n > 0 { json!(out.0) } else { Value::Null }, "votes": out.2, "bars": n, "symbol": symbol, "timeframe": tf})))
 }
 
+/// A stored run, with the live progress of the user's running job laid over it.
+fn row(s: &StrategiesState, user: UserId, id: i64) -> Result<Value, AuthError> {
+    let mut run = strategies::get_backtest(&s.auth.db, user, id)?;
+    if let Some(job) = s.jobs.lock().get(&user).filter(|j| j.id == id) {
+        run["progress"] = json!(pyround(job.ctl.progress(), 3));
+    }
+    if let Some(error) = run["summary"].get("error").cloned() {
+        run["error"] = error;
+    }
+    Ok(run)
+}
+
 async fn list_backtests(State(s): State<StrategiesState>, user: CurrentUser) -> ApiResult {
-    Ok(Json(json!({"backtests": strategies::list_backtests(&s.auth.db, user.id)?})))
+    let live = s.jobs.lock().get(&user.id).map(|j| (j.id, j.ctl.progress()));
+    strategies::fail_orphans(&s.auth.db, user.id, live.map(|l| l.0))?;
+    let mut runs = strategies::list_backtests(&s.auth.db, user.id)?;
+    if let Some((id, progress)) = live {
+        if let Some(run) = runs.iter_mut().find(|r| r["id"] == id) {
+            run["progress"] = json!(pyround(progress, 3));
+        }
+    }
+    Ok(Json(json!({"backtests": runs})))
 }
 
 async fn read_backtest(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
-    Ok(Json(strategies::get_backtest(&s.auth.db, user.id, id)?))
+    let live = s.jobs.lock().get(&user.id).map(|j| j.id);
+    strategies::fail_orphans(&s.auth.db, user.id, live)?;
+    Ok(Json(row(&s, user.id, id)?))
 }
 
 async fn remove_backtest(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
     user.require_trader()?;
+    // A running job is told to stop; its result then has no row to land in.
+    if let Some(job) = s.jobs.lock().get(&user.id).filter(|j| j.id == id) {
+        job.ctl.cancel.store(true, Ordering::Relaxed);
+    }
     strategies::delete_backtest(&s.auth.db, user.id, id)?;
     Ok(Json(json!({"deleted": true, "id": id})))
+}
+
+async fn cancel_backtest(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> ApiResult {
+    user.require_trader()?;
+    if let Some(job) = s.jobs.lock().get(&user.id).filter(|j| j.id == id) {
+        job.ctl.cancel.store(true, Ordering::Relaxed);
+        return Ok(Json(json!({"id": id, "cancelling": true})));
+    }
+    strategies::get_backtest(&s.auth.db, user.id, id)?;
+    Err(AuthError::Conflict("That backtest is not running".into()))
+}
+
+/// One CSV cell: quoted when it must be, and never something a spreadsheet would run as a formula.
+fn csv_cell(v: &Value) -> String {
+    let text = match v {
+        Value::String(s) if s.starts_with(['=', '+', '-', '@']) => format!("'{s}"),
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    if text.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text
+    }
+}
+
+const CSV_COLUMNS: [&str; 12] = ["entry_time", "entry_price", "exit_time", "exit_price", "qty", "pnl", "return_pct", "bars_held", "exit_reason", "stop", "target", "reason"];
+
+async fn trades_csv(State(s): State<StrategiesState>, user: CurrentUser, Path(id): Path<i64>) -> Result<Response, AuthError> {
+    let run = strategies::get_backtest(&s.auth.db, user.id, id)?;
+    let mut out = format!("symbol,{}\n", CSV_COLUMNS.join(","));
+    for per in run["result"]["symbols"].as_array().into_iter().flatten() {
+        for t in per["result"]["trades"].as_array().into_iter().flatten() {
+            let cells = CSV_COLUMNS.iter().map(|k| match (k.ends_with("_time"), t[*k].as_i64().and_then(|x| chrono::DateTime::from_timestamp(x, 0))) {
+                (true, Some(at)) => crate::timeutil::iso_market(at),
+                _ => csv_cell(&t[*k]),
+            });
+            out.push_str(&std::iter::once(csv_cell(&per["symbol"])).chain(cells).collect::<Vec<_>>().join(","));
+            out.push('\n');
+        }
+    }
+    let headers = [(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"backtest-{id}-trades.csv\""))];
+    Ok((headers, out).into_response())
+}
+
+/// The stored status, summary and payload of a run from what each symbol's replay returned.
+fn outcome(symbols: &[String], per_symbol: Vec<(String, Value)>, capital: f64, cancelled: bool) -> (&'static str, Value, Value) {
+    let total = |key: &str| per_symbol.iter().map(|(_, r)| r[key].as_f64().unwrap_or(0.0)).sum::<f64>();
+    let (trades, wins, booked) = (per_symbol.iter().map(|(_, r)| r["trades"].as_array().map_or(0, Vec::len)).sum::<usize>(), total("wins"), total("booked"));
+    // Partial: the time budget ran out, the run was cancelled, or a symbol was never reached.
+    let partial = cancelled || per_symbol.len() < symbols.len() || per_symbol.iter().any(|(_, r)| r["partial"] == true);
+    let summary = json!({
+        "symbols": symbols, "trades": trades, "wins": wins, "booked": pyround(booked, 2),
+        "total_return_pct": pyround(booked / capital * 100.0, 3),
+        "win_rate": if trades > 0 { json!(pyround(wins / trades as f64, 4)) } else { Value::Null },
+        "bars": total("bars"),
+        "partial": partial,
+    });
+    let result = json!({"symbols": per_symbol.into_iter().map(|(symbol, r)| json!({"symbol": symbol, "result": r})).collect::<Vec<_>>()});
+    let status = match (cancelled, partial) {
+        (true, _) => "cancelled",
+        (_, true) => "partial",
+        _ => "done",
+    };
+    (status, summary, result)
 }
 
 async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> ApiResult {
@@ -278,30 +386,64 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     let capital = number("capital", crate::analysis::default_capital(), 100.0, 100_000_000.0)?;
     let position_pct = number("position_pct", rules.max_position_pct / 100.0, 0.001, 1.0)?;
     let exits = SimExits::from_params(&rules);
+    let ctl = Arc::new(backtest::Ctl::default());
     // Capital is split equally across the symbols.
-    let cfg = backtest::Config { capital: capital / symbols.len() as f64, position_pct, exits, budget: Some(SYMBOL_BUDGET) };
-    let mut loaded = vec![];
-    for symbol in &symbols {
-        let bars = rt.data.market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| AuthError::BadRequest(format!("{symbol}: {e}")))?;
-        loaded.push((symbol.clone(), bars.bars));
-    }
-    let run_params = numbers(&params);
-    let per_symbol = tokio::task::spawn_blocking(move || loaded.into_iter().map(|(symbol, bars)| (symbol, backtest::run_single(&bars, &compiled, &run_params, &cfg))).collect::<Vec<_>>())
-        .await
-        .map_err(|e| AuthError::Internal(e.into()))?;
-    let total = |key: &str| per_symbol.iter().map(|(_, r)| r[key].as_f64().unwrap_or(0.0)).sum::<f64>();
-    let (trades, wins, booked) = (per_symbol.iter().map(|(_, r)| r["trades"].as_array().map_or(0, Vec::len)).sum::<usize>(), total("wins"), total("booked"));
-    let summary = json!({
-        "symbols": symbols, "trades": trades, "wins": wins, "booked": pyround(booked, 2),
-        "total_return_pct": pyround(booked / capital * 100.0, 3),
-        "win_rate": if trades > 0 { json!(pyround(wins / trades as f64, 4)) } else { Value::Null },
-        "bars": total("bars"),
-    });
+    let cfg = backtest::Config { capital: capital / symbols.len() as f64, position_pct, exits, budget: Some(SYMBOL_BUDGET), ctl: Some(ctl.clone()) };
     let config = json!({"mode": "single", "strategy_id": strategy_id, "strategy": name, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params});
-    let result = json!({"symbols": per_symbol.into_iter().map(|(symbol, r)| json!({"symbol": symbol, "result": r})).collect::<Vec<_>>()});
     let run_name = format!("{name} on {}", symbols.join(", "));
-    let id = strategies::save_backtest(&s.auth.db, user.id, &run_name, &config, &summary, &result)?;
-    Ok(Json(json!({"id": id, "name": run_name, "config": config, "summary": summary, "result": result, "status": "done"})))
+    // One running job per user. The slot is taken with the row, so two requests cannot both start.
+    let id = {
+        let mut jobs = s.jobs.lock();
+        if jobs.contains_key(&user.id) {
+            return Err(AuthError::Conflict("A backtest is already running. Wait for it or cancel it.".into()));
+        }
+        strategies::fail_orphans(&s.auth.db, user.id, None)?;
+        let id = strategies::start_backtest(&s.auth.db, user.id, &run_name, &config)?;
+        jobs.insert(user.id, Job { id, ctl: ctl.clone() });
+        id
+    };
+    let (market, run_params) = (rt.data.market.clone(), numbers(&params));
+    let work = async move {
+        let mut loaded = vec![];
+        for symbol in &symbols {
+            let bars = market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| anyhow::anyhow!("{symbol}: {e}"))?;
+            loaded.push((symbol.clone(), bars.bars));
+        }
+        ctl.total.store(loaded.iter().map(|l| l.1.len() as u64).sum(), Ordering::Relaxed);
+        let watch = ctl.clone();
+        let per_symbol = tokio::task::spawn_blocking(move || {
+            let mut out = vec![];
+            for (symbol, bars) in loaded {
+                if watch.cancelled() {
+                    break;
+                }
+                out.push((symbol, backtest::run_single(&bars, &compiled, &run_params, &cfg)));
+            }
+            out
+        })
+        .await?;
+        anyhow::Ok(outcome(&symbols, per_symbol, capital, ctl.cancelled()))
+    };
+    let (db, jobs, uid) = (s.auth.db.clone(), s.jobs.clone(), user.id);
+    let job = tokio::spawn(async move {
+        // The run is its own task, so a panic in it lands here: the row is always settled
+        // and the user's slot always released.
+        let (status, summary, result) = match tokio::spawn(work).await {
+            Ok(Ok(out)) => out,
+            Ok(Err(e)) => ("failed", json!({"error": e.to_string()}), json!({})),
+            Err(_) => ("failed", json!({"error": "The run stopped on an internal error"}), json!({})),
+        };
+        if let Err(e) = strategies::finish_backtest(&db, uid, id, status, &summary, &result) {
+            tracing::warn!("user {uid}: backtest {id} could not be stored: {e}");
+        }
+        jobs.lock().remove(&uid);
+    });
+    // The answer is the `running` row, which the page polls. `"wait": true` holds the
+    // request until the run has ended instead.
+    if v.get("wait").and_then(Value::as_bool) == Some(true) {
+        let _ = job.await;
+    }
+    Ok(Json(row(&s, user.id, id)?))
 }
 
 #[cfg(test)]
@@ -320,6 +462,7 @@ mod tests {
         _dir: tempfile::TempDir,
         auth: AuthState,
         tenants: Arc<Tenants>,
+        jobs: Arc<parking_lot::Mutex<HashMap<UserId, Job>>>,
         router: Router,
     }
 
@@ -329,8 +472,9 @@ mod tests {
         let vault = Vault::new(auth.db.clone(), None);
         let factory: crate::tenants::BrokerFactory = Arc::new(|_u: &UserRecord| Arc::new(FakeBroker::open(100.0, chrono::Utc::now() + chrono::Duration::hours(6))) as Arc<dyn Broker>);
         let tenants = Tenants::with_options(auth.clone(), vault, factory, TenantOptions::in_dir(dir.path()));
-        let router = api_router(StrategiesState { auth: auth.clone(), tenants: tenants.clone() });
-        Fixture { _dir: dir, auth, tenants, router }
+        let jobs: Arc<parking_lot::Mutex<HashMap<UserId, Job>>> = Default::default();
+        let router = api_router(StrategiesState { auth: auth.clone(), tenants: tenants.clone(), jobs: jobs.clone() });
+        Fixture { _dir: dir, auth, tenants, jobs, router }
     }
 
     async fn call(f: &Fixture, user: Option<&CurrentUser>, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
@@ -372,7 +516,7 @@ mod tests {
         assert_eq!((st, v["strategies"].as_array().unwrap().len(), v["limits"]["adopted"].as_i64()), (StatusCode::OK, 0, Some(10)));
         assert_eq!(call(&f, Some(&viewer), "GET", &format!("{BASE}/templates"), json!({})).await.1["templates"].as_array().unwrap().len(), 5);
         // Every write is refused.
-        for (method, uri) in [("POST", BASE.to_string()), ("PUT", format!("{BASE}/{id}")), ("DELETE", format!("{BASE}/{id}")), ("POST", format!("{BASE}/{id}/adopt")), ("POST", "/api/desk/backtests".to_string()), ("DELETE", "/api/desk/backtests/1".to_string())] {
+        for (method, uri) in [("POST", BASE.to_string()), ("PUT", format!("{BASE}/{id}")), ("DELETE", format!("{BASE}/{id}")), ("POST", format!("{BASE}/{id}/adopt")), ("POST", "/api/desk/backtests".to_string()), ("DELETE", "/api/desk/backtests/1".to_string()), ("POST", "/api/desk/backtests/1/cancel".to_string())] {
             let (st, _) = call(&f, Some(&viewer), method, &uri, json!({"name": "x", "source": BREAKOUT, "symbols": ["AAPL"]})).await;
             assert_eq!(st, StatusCode::FORBIDDEN, "{method} {uri}");
         }
@@ -453,7 +597,7 @@ mod tests {
         let u = add_user(&f.auth, "alice", Role::Trader).user;
         let (_, made) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
         let uri = "/api/desk/backtests";
-        let (st, run) = call(&f, Some(&u), "POST", uri, json!({"strategy_id": made["id"], "symbols": ["AAPL", "msft"], "timeframe": "15Min", "capital": 20000})).await;
+        let (st, run) = call(&f, Some(&u), "POST", uri, json!({"strategy_id": made["id"], "symbols": ["AAPL", "msft"], "timeframe": "15Min", "capital": 20000, "wait": true})).await;
         assert_eq!(st, StatusCode::OK, "{run}");
         assert_eq!((run["name"].as_str(), run["config"]["mode"].as_str()), (Some("Breakout on AAPL, MSFT"), Some("single")));
         let per = run["result"]["symbols"].as_array().unwrap();
@@ -471,7 +615,7 @@ mod tests {
         let (st, stored) = call(&f, Some(&u), "GET", &format!("{uri}/{id}"), json!({})).await;
         assert_eq!((st, &stored["result"]), (StatusCode::OK, &run["result"]));
         // Unsaved source runs too; bad input is refused with the field.
-        let (st, v) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"]})).await;
+        let (st, v) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"], "wait": true})).await;
         assert_eq!((st, v["name"].as_str()), (StatusCode::OK, Some("Unsaved strategy on AAPL")));
         for (bad, field) in [(json!({"source": BREAKOUT, "symbols": []}), "symbols"), (json!({"source": "nope", "symbols": ["AAPL"]}), "source"), (json!({"source": BREAKOUT, "symbols": ["AAPL"], "position_pct": 5}), "position_pct"), (json!({"source": BREAKOUT, "symbols": ["AAPL"], "capital": -1}), "capital")] {
             let (st, e) = call(&f, Some(&u), "POST", uri, bad).await;
@@ -479,5 +623,123 @@ mod tests {
         }
         assert_eq!(call(&f, Some(&u), "DELETE", &format!("{uri}/{id}"), json!({})).await.0, StatusCode::OK);
         assert_eq!(call(&f, Some(&u), "GET", &format!("{uri}/{id}"), json!({})).await.0, StatusCode::NOT_FOUND);
+    }
+
+    fn keys(v: &Value) -> Vec<&str> {
+        v.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default()
+    }
+
+    /// The Backtest page was built against these keys (the plan's phase 6 note). A shape
+    /// may gain keys; it must never lose one.
+    #[tokio::test]
+    async fn the_backtest_shapes_only_ever_gain_keys() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let (_, made) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
+        let uri = "/api/desk/backtests";
+        let (_, run) = call(&f, Some(&u), "POST", uri, json!({"strategy_id": made["id"], "symbols": ["AAPL"], "wait": true})).await;
+        let (_, listed) = call(&f, Some(&u), "GET", uri, json!({})).await;
+        let (_, stored) = call(&f, Some(&u), "GET", &format!("{uri}/{}", run["id"]), json!({})).await;
+        let symbol = &run["result"]["symbols"][0];
+        let row = ["id", "name", "config", "status", "progress", "summary", "created_at", "finished_at"];
+        let pinned: [(&str, &Value, &[&str]); 9] = [
+            ("POST", &run, &["id", "name", "status", "config", "summary", "result"]),
+            ("list row", &listed["backtests"][0], &row),
+            ("GET one", &stored, &row),
+            ("GET one", &stored, &["result"]),
+            ("config", &run["config"], &["mode", "strategy_id", "strategy", "symbols", "timeframe", "capital", "position_pct", "params"]),
+            ("summary", &run["summary"], &["symbols", "trades", "wins", "booked", "total_return_pct", "win_rate", "bars"]),
+            ("result.symbols[]", symbol, &["symbol", "result"]),
+            (
+                "one symbol's result",
+                &symbol["result"],
+                &["simulated", "mode", "partial", "strategy_hash", "capital", "position_pct", "bars", "votes", "abstained", "skipped_entries", "stops_raised", "booked", "total_return_pct", "trades", "wins", "losses", "win_rate", "markers", "equity"],
+            ),
+            (
+                "a trade",
+                &symbol["result"]["trades"][0],
+                &["entry_time", "entry_price", "exit_time", "exit_price", "qty", "pnl", "return_pct", "bars_held", "exit_reason", "stop", "target", "strategy_stop", "strategy_target", "reason"],
+            ),
+        ];
+        for (what, value, want) in pinned {
+            let has = keys(value);
+            for key in want {
+                assert!(has.contains(key), "{what} lost the key {key}: {value}");
+            }
+        }
+        assert_eq!((run["status"].as_str(), run["config"]["mode"].as_str(), symbol["result"]["mode"].as_str()), (Some("done"), Some("single"), Some("single")));
+    }
+
+    #[tokio::test]
+    async fn a_run_is_a_job_with_progress_cancel_and_a_csv() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let uri = "/api/desk/backtests";
+        // The answer comes at once; the run ends on its own and frees the user's slot.
+        let (st, started) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"]})).await;
+        assert_eq!(st, StatusCode::OK, "{started}");
+        let one = format!("{uri}/{}", started["id"]);
+        let mut run = started;
+        for _ in 0..500 {
+            if run["status"] != "running" {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            run = call(&f, Some(&u), "GET", &one, json!({})).await.1;
+        }
+        assert_eq!((run["status"].as_str(), run["progress"].as_f64(), run["summary"]["partial"].as_bool()), (Some("done"), Some(1.0), Some(false)), "{run}");
+        for _ in 0..500 {
+            if f.jobs.lock().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        // The trades as a file: one line each under the header.
+        let res = f.router.clone().oneshot({
+            let mut req = Request::builder().uri(format!("{one}/trades.csv")).body(axum::body::Body::empty()).unwrap();
+            req.extensions_mut().insert(u.clone());
+            req
+        });
+        let res = res.await.unwrap();
+        assert_eq!(res.headers()["content-type"], "text/csv; charset=utf-8");
+        let csv = String::from_utf8(axum::body::to_bytes(res.into_body(), 8 << 20).await.unwrap().to_vec()).unwrap();
+        let trades = run["result"]["symbols"][0]["result"]["trades"].as_array().unwrap().len();
+        assert!(csv.starts_with("symbol,entry_time,entry_price,"), "{csv}");
+        assert_eq!(csv.lines().count(), trades + 1);
+        assert!(csv.lines().nth(1).unwrap().starts_with("AAPL,20"), "{csv}");
+        // A job that is still going: it holds the slot, shows its progress and can be cancelled.
+        let id = strategies::start_backtest(&f.auth.db, u.id, "slow", &json!({})).unwrap();
+        let ctl = Arc::new(backtest::Ctl::default());
+        ctl.total.store(200, Ordering::Relaxed);
+        ctl.done.store(50, Ordering::Relaxed);
+        f.jobs.lock().insert(u.id, Job { id, ctl: ctl.clone() });
+        let (st, e) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL"]})).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{e}");
+        let slow = format!("{uri}/{id}");
+        let (_, v) = call(&f, Some(&u), "GET", &slow, json!({})).await;
+        assert_eq!((v["status"].as_str(), v["progress"].as_f64()), (Some("running"), Some(0.25)));
+        assert_eq!(call(&f, Some(&u), "GET", uri, json!({})).await.1["backtests"][0]["progress"].as_f64(), Some(0.25));
+        // Only the running job can be cancelled, and only by its owner.
+        assert_eq!(call(&f, Some(&u), "POST", &format!("{one}/cancel"), json!({})).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(&f, Some(&u), "POST", &format!("{uri}/99999/cancel"), json!({})).await.0, StatusCode::NOT_FOUND);
+        let bob = add_user(&f.auth, "bob", Role::Trader).user;
+        assert_eq!(call(&f, Some(&bob), "POST", &format!("{slow}/cancel"), json!({})).await.0, StatusCode::NOT_FOUND);
+        assert!(!ctl.cancelled());
+        assert_eq!(call(&f, Some(&u), "POST", &format!("{slow}/cancel"), json!({})).await.0, StatusCode::OK);
+        assert!(ctl.cancelled());
+        // A `running` row whose job is gone (a restart) reads as failed, with the reason.
+        f.jobs.lock().clear();
+        let (_, v) = call(&f, Some(&u), "GET", &slow, json!({})).await;
+        assert_eq!(v["status"].as_str(), Some("failed"));
+        assert!(v["error"].as_str().unwrap().contains("restarted"), "{v}");
+    }
+
+    #[test]
+    fn a_csv_cell_is_quoted_and_never_a_formula() {
+        assert_eq!(csv_cell(&json!("new high")), "new high");
+        assert_eq!(csv_cell(&json!("a, \"b\"")), "\"a, \"\"b\"\"\"");
+        assert_eq!(csv_cell(&json!("=HYPERLINK(1)")), "'=HYPERLINK(1)");
+        assert_eq!(csv_cell(&json!("-2+3,4")), "\"'-2+3,4\"");
+        assert_eq!((csv_cell(&json!(-12.5)), csv_cell(&Value::Null)), ("-12.5".to_string(), String::new()));
     }
 }

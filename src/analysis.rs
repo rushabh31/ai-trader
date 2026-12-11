@@ -245,6 +245,50 @@ fn risk_parameters_scaled(signal: &str, qty: i64, price: f64, atr: Option<f64>, 
     out
 }
 
+/// Put a strategy's own stop and target (spec 5.7) on a BUY: `voice` is the primary
+/// voice's vote and `key` and `name` say whose it is. Either level may be missing; the
+/// rule's stays. The levels were checked when the script ran and are checked again here
+/// against the price the order will use, so nothing unchecked reaches the order.
+///
+/// The quantity is sized again so the dollars at risk never pass the user's rule:
+/// risk-based sizing reads the new stop; every other method shrinks for a wider stop.
+/// `risk_parameters.levels_from` records whose levels were used (the autopilot journals it
+/// with the order, which is how the stop's owner survives a restart).
+#[allow(dead_code)] // called by the ensemble path in a later phase of the plan
+pub fn apply_levels(result: &mut Value, key: &str, name: &str, voice: &StrategySignal, params: &AnalysisParams) {
+    let (Some(price), Some(rule_stop), Some(rule_target)) =
+        (result.get("current_price").and_then(f), result.pointer("/risk_parameters/stop_loss").and_then(f), result.pointer("/risk_parameters/take_profit").and_then(f))
+    else {
+        return;
+    };
+    if result["recommendation"] != "BUY" {
+        return;
+    }
+    let atr = result.pointer("/technical_indicators/atr").and_then(f);
+    let level = |k: &str| voice.extra.get(k).and_then(f);
+    let (own_stop, own_target, _) = crate::strategy::check_levels(level("stop"), level("target"), price, atr, params.exit_method == ExitMethod::Atr);
+    if own_stop.is_none() && own_target.is_none() {
+        return;
+    }
+    let (stop, target) = (own_stop.unwrap_or(rule_stop), own_target.unwrap_or(rule_target));
+    let capital = result.get("capital").and_then(f).unwrap_or(0.0);
+    let was = result["quantity"].as_i64().unwrap_or(0);
+    let qty = match params.sizing_method {
+        SizingMethod::RiskBased => sizing::qty_risk_based(capital, params.risk_per_trade_pct, price, Some(stop)).min(sizing::qty_pct_equity(capital, params.max_position_pct, price)),
+        _ => sizing::shrink_for_wider_stop(was, price, rule_stop, stop),
+    };
+    let total_risk = (price - stop) * qty as f64;
+    result["quantity"] = json!(qty);
+    let risk = &mut result["risk_parameters"];
+    risk["stop_loss"] = json!(stop);
+    risk["take_profit"] = json!(target);
+    risk["risk_reward_ratio"] = json!(pyround((target - price) / (price - stop), 2));
+    risk["position_value"] = json!(pyround(qty as f64 * price, 2));
+    risk["total_risk"] = json!(pyround(total_risk, 2));
+    risk["risk_percentage"] = opt_num((capital != 0.0).then(|| pyround(total_risk / capital * 100.0, 2)));
+    risk["levels_from"] = json!({"key": key, "name": name, "hash": voice.extra.get("hash"), "stop": own_stop.is_some(), "target": own_target.is_some()});
+}
+
 pub fn default_capital() -> f64 {
     env_f64("TRADING_CAPITAL", 5000.0)
 }
@@ -406,6 +450,83 @@ mod tests {
 
     fn params() -> AnalysisParams {
         crate::params::TradeParams::code_defaults().analysis()
+    }
+
+    /// A BUY of 10 at 100 with the rule's 2 ATR stop (98) and 3 ATR target (103), ATR 1.
+    fn buy_result() -> Value {
+        json!({"recommendation": "BUY", "quantity": 10, "current_price": 100.0, "capital": 10_000.0,
+               "technical_indicators": {"atr": 1.0},
+               "risk_parameters": {"stop_loss": 98.0, "take_profit": 103.0, "risk_reward_ratio": 1.5, "position_value": 1000.0, "total_risk": 20.0, "risk_percentage": 0.2, "method": "ATR"}})
+    }
+
+    fn voice(stop: Option<f64>, target: Option<f64>) -> StrategySignal {
+        let mut v = sig("BUY", 0.7).with("hash", json!("abc"));
+        if let Some(s) = stop {
+            v = v.with("stop", json!(s));
+        }
+        if let Some(t) = target {
+            v = v.with("target", json!(t));
+        }
+        v
+    }
+
+    #[test]
+    fn a_strategys_levels_go_on_the_buy_and_never_add_risk() {
+        let p = params();
+        // A wider stop (4 away, the rule's is 2): half the shares, the same $20 at risk.
+        let mut r = buy_result();
+        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(96.0), Some(108.0)), &p);
+        assert_eq!(r["quantity"], 5);
+        let risk = &r["risk_parameters"];
+        assert_eq!((risk["stop_loss"].as_f64(), risk["take_profit"].as_f64(), risk["total_risk"].as_f64()), (Some(96.0), Some(108.0), Some(20.0)));
+        assert_eq!((risk["risk_reward_ratio"].as_f64(), risk["position_value"].as_f64(), risk["risk_percentage"].as_f64()), (Some(2.0), Some(500.0), Some(0.2)));
+        assert_eq!(risk["levels_from"], json!({"key": "s:7", "name": "Breakout", "hash": "abc", "stop": true, "target": true}));
+        // A tighter stop keeps the quantity: less at risk, never more shares.
+        let mut r = buy_result();
+        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(99.0), None), &p);
+        assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64(), r["risk_parameters"]["take_profit"].as_f64()), (Some(10), Some(10.0), Some(103.0)));
+        assert_eq!(r["risk_parameters"]["levels_from"]["target"], false);
+        // Risk-based sizing (1% of $10,000 = $100) reads the strategy's stop: 4 away is 25
+        // shares, 1 away is 100 but the 10% position cap allows 10.
+        let risk_based = AnalysisParams { sizing_method: SizingMethod::RiskBased, risk_per_trade_pct: 1.0, ..params() };
+        let mut r = buy_result();
+        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(96.0), None), &risk_based);
+        assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64()), (Some(10), Some(40.0)));
+        let wide = AnalysisParams { max_position_pct: 50.0, ..risk_based.clone() };
+        let mut r = buy_result();
+        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(96.0), None), &wide);
+        assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64()), (Some(25), Some(100.0)));
+    }
+
+    #[test]
+    fn levels_that_do_not_pass_the_check_change_nothing() {
+        let p = params();
+        let unchanged = |v: StrategySignal, mut r: Value| {
+            let before = r.clone();
+            apply_levels(&mut r, "s:7", "Breakout", &v, &p);
+            assert_eq!(r, before);
+        };
+        // No levels at all; a stop over the price; a stop 7 ATR away; a NaN (JSON null).
+        unchanged(voice(None, None), buy_result());
+        unchanged(voice(Some(101.0), None), buy_result());
+        unchanged(voice(Some(93.0), None), buy_result());
+        unchanged(voice(None, None).with("stop", json!(f64::NAN)), buy_result());
+        // A raise request is not an entry level.
+        unchanged(voice(None, None).with("raise_stop", json!(99.0)), buy_result());
+        // Never on a SELL or a HOLD, and never without a price.
+        for rec in ["SELL", "HOLD"] {
+            let mut r = buy_result();
+            r["recommendation"] = json!(rec);
+            unchanged(voice(Some(96.0), Some(108.0)), r);
+        }
+        let mut r = buy_result();
+        r["current_price"] = Value::Null;
+        unchanged(voice(Some(96.0), Some(108.0)), r);
+        // One bad level does not take the good one with it.
+        let mut r = buy_result();
+        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(101.0), Some(108.0)), &p);
+        assert_eq!((r["risk_parameters"]["stop_loss"].as_f64(), r["risk_parameters"]["take_profit"].as_f64()), (Some(98.0), Some(108.0)));
+        assert_eq!(r["risk_parameters"]["levels_from"]["stop"], false);
     }
 
     #[test]

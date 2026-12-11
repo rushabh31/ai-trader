@@ -17,7 +17,7 @@ both the backtest and the live autopilot exits honour them.
 |---|---|---|
 | 1 | Strategy engine: sandbox, host API, votes with levels, level checks | done |
 | 2 | Backtest exits for one strategy, using its levels | done |
-| 3 | Live exits: levels on the order, sizing, raising the stop, owner in the journal | pending |
+| 3 | Live exits: levels on the order, sizing, raising the stop, owner in the journal | done |
 | 4 | Storage and routes: migration `0004_strategies`, library, check, adopt, templates | pending |
 | 5 | Ensemble score (`src/ensemble.rs`) and the live analysis path | pending |
 | 6 | Backtest engine in full: set mode, metrics, jobs, sweep, Monte Carlo, paged history | pending |

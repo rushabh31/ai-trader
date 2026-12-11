@@ -504,14 +504,8 @@ impl AutoTrader {
         let mut results = vec![];
         // Dynamic stops: what the autopilot holds at the broker, read once per cycle.
         let rules = self.params.lock().as_ref().map(|p| p.stop_rules()).unwrap_or_default();
-        let owned = if rules.active() && BROKER_MODES.contains(&config.mode.as_str()) {
-            self.broker.owned_positions(ORDER_PREFIX).await.unwrap_or_else(|e| {
-                tracing::warn!("Could not list autopilot positions for the stop check: {e}");
-                Default::default()
-            })
-        } else {
-            Default::default()
-        };
+        let broker_mode = BROKER_MODES.contains(&config.mode.as_str());
+        let mut owned = if rules.active() && broker_mode { Some(self.owned_for_stops().await) } else { None };
         for symbol in self.cycle_symbols(config).await {
             self.state.lock().current_symbol = Some(symbol.clone());
             self.event("analysis_started", Some(&symbol), "info", &format!("Analysis started for {symbol}"), None);
@@ -546,7 +540,12 @@ impl AutoTrader {
             }
             let rec = result["recommendation"].as_str().unwrap_or("HOLD").to_string();
             let conf = result["confidence"].as_f64().unwrap_or(0.0);
-            if let Some(o) = owned.get(&symbol).filter(|o| o.qty > 0.0 && rec != "SELL") {
+            // A strategy may ask to raise its own trade's stop even with the user's trailing
+            // and breakeven rules off: the positions are then read on the first such ask.
+            if owned.is_none() && broker_mode && rec != "SELL" && Self::has_raise(&result) {
+                owned = Some(self.owned_for_stops().await);
+            }
+            if let Some(o) = owned.as_ref().and_then(|all| all.get(&symbol)).filter(|o| o.qty > 0.0 && rec != "SELL") {
                 self.manage_stop(&symbol, o, &result, &rules).await;
             }
             // Announced by `act` once the signal id is known (placed or skipped).
@@ -581,15 +580,53 @@ impl AutoTrader {
         Ok(results)
     }
 
+    /// What the autopilot holds at the broker, for the stop check (empty when it cannot be read).
+    async fn owned_for_stops(&self) -> std::collections::BTreeMap<String, alpaca::Owned> {
+        self.broker.owned_positions(ORDER_PREFIX).await.unwrap_or_else(|e| {
+            tracing::warn!("Could not list autopilot positions for the stop check: {e}");
+            Default::default()
+        })
+    }
+
+    /// True when a strategy in this analysis asked to raise a stop (`strategy::evaluate`
+    /// sets `raise_stop` only while its script sees a position).
+    fn has_raise(r: &Value) -> bool {
+        r.get("all_signals").and_then(Value::as_object).is_some_and(|all| all.values().any(|s| s.get("raise_stop").is_some()))
+    }
+
+    /// The stop the position's own strategy asks for, with the strategy's name (spec 5.7).
+    /// Only the strategy whose levels opened the trade may move its stop: the owner is read
+    /// from the last buy's journal event (`risk.levels_from`), so it survives a restart. A
+    /// strategy that was paused or retired (no vote) or edited (another source hash) since
+    /// then moves nothing.
+    fn strategy_raise(&self, symbol: &str, r: &Value) -> Option<(f64, String)> {
+        let last = self.journal.last_event_for_symbol(ORDER_EVENT, symbol).ok()??;
+        if last.side.as_deref() != Some("buy") {
+            return None;
+        }
+        let owner = last.payload_json().pointer("/risk/levels_from").cloned()?;
+        let vote = r.get("all_signals")?.get(owner.get("key")?.as_str()?)?;
+        let hash = owner.get("hash").and_then(Value::as_str)?;
+        if vote.get("hash").and_then(Value::as_str) != Some(hash) {
+            return None;
+        }
+        Some((vote.get("raise_stop").and_then(f)?, owner.get("name").and_then(Value::as_str).unwrap_or("strategy").to_string()))
+    }
+
     /// Raise the stop on a position the autopilot holds, by the user's dynamic-stop rules
-    /// (`stops::next_stop`). The stop is replaced in place, never cancelled first: if the
-    /// broker refuses, the stop in force keeps working. Never lowers a stop.
+    /// and the position's own strategy (`stops::next_stop_with`: the higher wins). The stop
+    /// is replaced in place, never cancelled first: if the broker refuses, the stop in
+    /// force keeps working. Never lowers a stop.
     async fn manage_stop(&self, symbol: &str, owned: &alpaca::Owned, r: &Value, rules: &stops::StopRules) {
         let (Some(entry), Some(price), Some(atr)) =
             (owned.entry_price, r.get("current_price").and_then(f), r.pointer("/technical_indicators/atr").and_then(f))
         else {
             return;
         };
+        let asked = self.strategy_raise(symbol, r);
+        if !rules.active() && asked.is_none() {
+            return;
+        }
         let _g = self.trade_lock.lock().await;
         let open = match self.broker.open_orders_for(symbol).await {
             Ok(v) => v,
@@ -610,10 +647,15 @@ impl AutoTrader {
             .filter(|(id, _)| seen.insert(id.clone()))
             .collect();
         for (id, current) in stops {
-            let Some((to, why)) = stops::next_stop(rules, entry, price, atr, current) else {
+            let Some((to, why)) = stops::next_stop_with(rules, entry, price, atr, current, asked.as_ref().map(|a| a.0)) else {
                 continue;
             };
-            let data = json!({"from": current, "to": to, "reason": why, "entry": pyround(entry, 2), "price": price, "atr": pyround(atr, 4)});
+            let mut data = json!({"from": current, "to": to, "reason": why, "entry": pyround(entry, 2), "price": price, "atr": pyround(atr, 4)});
+            let named = asked.as_ref().filter(|_| why == "strategy").map(|a| a.1.clone());
+            if let Some(name) = &named {
+                data["strategy"] = json!(name);
+            }
+            let why = named.as_deref().unwrap_or(why);
             match self.broker.replace_stop(&id, to, &format!("{ORDER_PREFIX}{}", Uuid::new_v4())).await {
                 Ok(_) => {
                     let detail = format!("{symbol}: stop raised ${current:.2} to ${to:.2} ({why}, price ${price:.2})");
@@ -1018,9 +1060,18 @@ mod tests {
     /// A pilot whose analysis is `make(symbol, held)`.
     fn pilot_with(broker: Arc<FakeBroker>, make: Result_) -> (tempfile::TempDir, Arc<AutoTrader>) {
         let d = tempfile::tempdir().unwrap();
-        let journal = Journal::open(&d.path().join("j.db")).unwrap();
+        let p = pilot_at(d.path(), broker, make);
+        (d, p)
+    }
+
+    /// `pilot_with` on the journal in `dir` (a second one on the same folder is a restart).
+    fn pilot_at(dir: &std::path::Path, broker: Arc<FakeBroker>, make: Result_) -> Arc<AutoTrader> {
+        let d = dir;
+        let journal = Journal::open(&d.join("j.db")).unwrap();
         let portfolios = Portfolios::open(&journal.path).unwrap();
-        portfolios.create("default", 10_000.0).unwrap();
+        if portfolios.names().unwrap_or_default().is_empty() {
+            portfolios.create("default", 10_000.0).unwrap();
+        }
         let publish: Publish = Arc::new(|_| {});
         let analyze: Analyze = Arc::new(move |s, _, held, _| {
             let v = make(&s, held);
@@ -1028,7 +1079,7 @@ mod tests {
         });
         let prices: Prices = Arc::new(|_| Box::pin(async { HashMap::new() }));
         let universe: UniverseFn = Arc::new(|| Box::pin(async { Ok(vec![]) }));
-        (d, AutoTrader::new(journal, portfolios, publish, analyze, broker, prices, universe, Limits::from_env_defaults(), Arc::new(now)))
+        AutoTrader::new(journal, portfolios, publish, analyze, broker, prices, universe, Limits::from_env_defaults(), Arc::new(now))
     }
 
     fn buy(qty: i64) -> Result_ {
@@ -1357,5 +1408,148 @@ mod tests {
         assert_eq!(failed.len(), 1);
         assert!(failed[0]["message"].as_str().unwrap().contains("the stop stays at $95.00"), "{failed:?}");
         assert_eq!(p.journal.count_events_today(STOP_EVENT, now()).unwrap(), 0);
+    }
+
+    // --- spec 5.7: a strategy's own stop and target ------------------------------------
+
+    /// A BUY of 5 at 100 (rule: stop 97, target 104.5, ATR 1) carrying the levels of the
+    /// strategy "s:1" (source hash `h1`): stop 96, target 106.
+    fn buy_with_levels() -> Result_ {
+        Arc::new(|s, held| {
+            let mut v = analysis_result(s, "BUY", 5, 0.7);
+            v["capital"] = json!(10_000.0);
+            v["held"] = json!(held);
+            let voice = crate::technicals::StrategySignal { signal: "BUY".into(), strength: 0.7, reason: "breakout".into(), extra: Default::default() }
+                .with("stop", json!(96.0))
+                .with("target", json!(106.0))
+                .with("hash", json!("h1"));
+            analysis::apply_levels(&mut v, "s:1", "Breakout", &voice, &TradeParams::code_defaults().analysis());
+            v["all_signals"]["s:1"] = json!(voice);
+            v
+        })
+    }
+
+    /// A HOLD at 100 (ATR 1) in which strategy `key` (source hash `hash`) asks for `raise`.
+    fn hold_asking(key: &'static str, hash: &'static str, raise: f64) -> Result_ {
+        Arc::new(move |s, _| {
+            let mut v = analysis_result(s, "HOLD", 0, 0.3);
+            v["all_signals"][key] = json!({"signal": "HOLD", "strength": 0.0, "reason": "", "hash": hash, "raise_stop": raise});
+            v
+        })
+    }
+
+    /// A broker holding 5 AAPL the autopilot bought at `entry`, its stop leg `sl` at `stop`.
+    fn broker_holding(entry: f64, stop: f64) -> Arc<FakeBroker> {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        broker.held.lock().insert("AAPL".into(), 5.0);
+        broker.owned_detail.lock().insert("AAPL".into(), (entry, vec!["tp".into(), "sl".into()]));
+        broker.open.lock().push(json!({"id": "tp", "symbol": "AAPL", "side": "sell", "type": "limit", "limit_price": "110", "status": "new",
+            "legs": [{"id": "sl", "symbol": "AAPL", "side": "sell", "type": "stop", "stop_price": stop.to_string(), "status": "held"}]}));
+        broker
+    }
+
+    /// The journal row of a buy that used the levels of strategy "s:1" with hash `h1`.
+    fn journal_owner(p: &AutoTrader, side: &str, levels_from: Value) {
+        p.journal
+            .log_event(Event::new(ORDER_EVENT).tool("autopilot").symbol(Some("AAPL")).side(Some(side)).payload(json!({"risk": {"stop_loss": 96.0, "levels_from": levels_from}})).at(now()))
+            .unwrap();
+    }
+
+    fn owner() -> Value {
+        json!({"key": "s:1", "name": "Breakout", "hash": "h1", "stop": true, "target": true})
+    }
+
+    #[tokio::test]
+    async fn a_buy_is_bracketed_at_the_strategys_levels_and_the_journal_keeps_the_owner() {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        let (_d, p) = pilot_with(broker.clone(), buy_with_levels());
+        let out = p.act((buy_with_levels())("AAPL", 0.0), &cfg("paper", &["AAPL"])).await;
+        assert_eq!(out["action"], "buy", "{out:?}");
+        let o = broker.orders.lock()[0].clone();
+        // The stop is 4 away where the rule's is 3: 3 shares, not 5, so no more is at risk.
+        assert_eq!((o["qty"].as_str(), o["order_class"].as_str()), (Some("3"), Some("bracket")));
+        assert_eq!((o["stop_loss"]["stop_price"].as_str(), o["take_profit"]["limit_price"].as_str()), (Some("96.0"), Some("106.0")));
+        let order = p.journal.last_event_for_symbol(ORDER_EVENT, "AAPL").unwrap().unwrap();
+        assert_eq!(order.payload_json()["risk"]["levels_from"], owner());
+        // The signal row the chart and the Agents page read says whose levels were used too.
+        assert_eq!(signal_rows(&p)[0]["risk_parameters"]["levels_from"]["name"], "Breakout");
+    }
+
+    #[tokio::test]
+    async fn only_the_strategy_that_opened_the_trade_raises_its_stop() {
+        let paper = cfg("paper", &["AAPL"]);
+        // The owner asks for 98.5 with the stop at 95: raised, with the trailing rule off.
+        let broker = broker_holding(97.0, 95.0);
+        let (_d, p) = pilot_with(broker.clone(), hold_asking("s:1", "h1", 98.5));
+        journal_owner(&p, "buy", owner());
+        p.run_cycle(&paper).await.unwrap();
+        assert_eq!(*broker.replaced.lock(), vec![("sl".to_string(), 98.5)]);
+        assert!(broker.cancelled.lock().is_empty() && broker.orders.lock().is_empty());
+        let moved = p.journal.last_event_for_symbol(STOP_EVENT, "AAPL").unwrap().unwrap();
+        assert!(moved.detail.as_deref().unwrap().contains("(Breakout, price $100.00)"), "{:?}", moved.detail);
+        assert_eq!(moved.payload_json()["reason"], "strategy");
+        // Asked again at the same level: already there.
+        p.run_cycle(&paper).await.unwrap();
+        assert_eq!(broker.replaced.lock().len(), 1);
+
+        // Everyone else is refused: another strategy, an edited one (new hash), a trade
+        // opened on the user's own levels, and a position whose last order was a sell.
+        let refused = |key: &'static str, hash: &'static str, side: &'static str, from: Value| async move {
+            let broker = broker_holding(97.0, 95.0);
+            let (_d, p) = pilot_with(broker.clone(), hold_asking(key, hash, 98.5));
+            journal_owner(&p, side, from);
+            p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+            assert!(broker.replaced.lock().is_empty(), "{key} {hash} {side}");
+        };
+        refused("s:2", "h1", "buy", owner()).await;
+        refused("s:1", "h2", "buy", owner()).await;
+        refused("s:1", "h1", "buy", Value::Null).await;
+        refused("s:1", "h1", "sell", owner()).await;
+        // No journal row at all (a position from before strategies): nothing moves.
+        let broker = broker_holding(97.0, 95.0);
+        let (_d, p) = pilot_with(broker.clone(), hold_asking("s:1", "h1", 98.5));
+        p.run_cycle(&paper).await.unwrap();
+        assert!(broker.replaced.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_strategy_never_lowers_a_stop_and_the_higher_of_it_and_the_rule_wins() {
+        let paper = cfg("paper", &["AAPL"]);
+        let run = |raise: f64, stop: f64, trail: Option<f64>| {
+            let paper = paper.clone();
+            async move {
+                let broker = broker_holding(97.0, stop);
+                let (_d, p) = pilot_with(broker.clone(), hold_asking("s:1", "h1", raise));
+                p.set_params(&rules(|r| r.trail_atr_mult = trail));
+                journal_owner(&p, "buy", owner());
+                p.run_cycle(&paper).await.unwrap();
+                let moved = broker.replaced.lock().clone();
+                moved
+            }
+        };
+        // Under the stop in force, on it, a hair over it, at the price, over it: refused.
+        for raise in [94.0, 95.0, 95.05, 99.99, 100.0, 120.0] {
+            assert!(run(raise, 95.0, None).await.is_empty(), "{raise}");
+        }
+        // The user's 2 ATR trail says 98. The strategy's 96 loses to it; its 99 beats it.
+        assert_eq!(run(96.0, 95.0, Some(2.0)).await, vec![("sl".to_string(), 98.0)]);
+        assert_eq!(run(99.0, 95.0, Some(2.0)).await, vec![("sl".to_string(), 99.0)]);
+    }
+
+    #[tokio::test]
+    async fn the_owner_survives_a_restart_and_practice_runs_move_no_stop() {
+        // Day one: the autopilot buys on the strategy's levels. The journal is all that is kept.
+        let d = tempfile::tempdir().unwrap();
+        let first = pilot_at(d.path(), Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3))), buy_with_levels());
+        assert_eq!(first.act((buy_with_levels())("AAPL", 0.0), &cfg("paper", &["AAPL"])).await["action"], "buy");
+        drop(first);
+        // A new process on the same journal, now holding the shares: the owner still raises.
+        let broker = broker_holding(100.0, 96.0);
+        let second = pilot_at(d.path(), broker.clone(), hold_asking("s:1", "h1", 98.0));
+        second.run_cycle(&cfg("signals", &["AAPL"])).await.unwrap();
+        second.run_cycle(&cfg("record", &["AAPL"])).await.unwrap();
+        assert!(broker.replaced.lock().is_empty(), "signals and practice runs have no broker stop");
+        second.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(*broker.replaced.lock(), vec![("sl".to_string(), 98.0)]);
     }
 }

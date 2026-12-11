@@ -19,6 +19,7 @@ WORKDIR /src
 
 COPY Cargo.toml Cargo.lock ./
 COPY migrations ./migrations
+COPY strategies ./strategies
 COPY src ./src
 
 # The binary is copied out of the cached target/ inside the same RUN, because a cache

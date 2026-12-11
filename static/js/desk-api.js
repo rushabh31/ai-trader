@@ -317,6 +317,8 @@ const API = (() => {
     translatePine(pine, name) { return request('POST', '/desk/strategies/translate', name ? { pine, name } : { pine }); },
     /** action: 'adopt' | 'pause' | 'resume' | 'retire'. */
     setStrategyStatus(id, action) { return request('POST', `/desk/strategies/${enc(id)}/${enc(action)}`); },
+    /** What the live score has learned: every voice with its weight and hit rate. */
+    ensemble()           { return request('GET', '/desk/ensemble'); },
     backtests()          { return request('GET', '/desk/backtests'); },
     backtest(id)         { return request('GET', `/desk/backtests/${enc(id)}`); },
     deleteBacktest(id)   { return request('DELETE', `/desk/backtests/${enc(id)}`); },

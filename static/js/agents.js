@@ -39,6 +39,7 @@
     user: null, config: null, pnl: null, autopilot: null, newsbot: null, positions: null,
     cx: null,               // GET /account/connections (paper keys checked? live switch on?)
     params: null,           // GET /account/trade-params (for the rules summary)
+    strategies: null, ensemble: null,   // GET /strategies and /ensemble, for "Strategies in play"
     portfolios: [], failures: 0, okAt: 0, pilotBusy: false, nbBusy: false,
     loading: '', nbLoading: '',   // the control whose request is running (autopilot / news bot), shown as is-loading
     mode: 'signals',        // the mode picked in the form: signals | paper | live
@@ -739,7 +740,29 @@
     const left = Math.max(0, (toMs(a.next_cycle_at) || 0) - API.now());
     fill.style.setProperty('--ag-fill', `${Math.round(Math.min(1, Math.max(0, 1 - left / total)) * 100)}%`);
   }
+  /** Strategies in play: adopted and paused strategies, with the weight and hit rate the live score gives each. */
+  function renderPlay() {
+    const list = S.strategies && Array.isArray(S.strategies.strategies) ? S.strategies.strategies.filter((s) => s.status === 'adopted' || s.status === 'paused') : null;
+    $('ap-play').hidden = !list;
+    if (!list) return;
+    const voices = (S.ensemble && S.ensemble.voices) || [];
+    const off = isViewer() ? ' disabled' : '';
+    const html = list.map((s) => {
+      const on = s.status === 'adopted';
+      const v = voices.find((x) => x.strategy_id === s.id);
+      const nums = !on ? 'Paused: autopilot does not hear its vote'
+        : !v ? 'Votes from the next check'
+        : `Weight <b class="ag-mono">${Number(v.weight).toFixed(2)}</b> · ${v.hit_rate === null ? 'no graded votes yet' : `right <b class="ag-mono">${Math.round(v.hit_rate * 100)}%</b> of the time`}`;
+      return `<li class="ag-play-row"><span class="ag-play-name"><a href="/backtest?strategy=${s.id}">${esc(s.name)}</a><span class="pill ${on ? 'pill-ok' : 'pill-warn'}">${on ? 'Adopted' : 'Paused'}</span></span>`
+        + `<button type="button" class="btn btn-sm" data-play="${s.id}" data-act="${on ? 'pause' : 'resume'}" aria-label="${on ? 'Pause' : 'Resume'} ${esc(s.name)}"${off}>${on ? 'Pause' : 'Resume'}</button>`
+        + `<span class="ag-play-nums">${nums}</span></li>`;
+    }).join('');
+    if ($('ap-play-list').innerHTML !== html) $('ap-play-list').innerHTML = html;
+    $('ap-play-note').innerHTML = list.length ? 'Each vote moves the score by its weight. <a href="/backtest">Backtest</a>'
+      : 'No strategy is adopted, so autopilot uses its built-in analysis alone. <a href="/backtest">Adopt one in Backtest</a>';
+  }
   function renderPilot() {
+    renderPlay();
     const a = S.autopilot;
     const run = running();
     const viewer = isViewer();
@@ -1062,14 +1085,21 @@
     }
   });
 
+  $('ap-play-list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-play]'); if (!b) return;
+    b.disabled = true;
+    try { await API.setStrategyStatus(b.dataset.play, b.dataset.act); await fetchAll(false); } catch (err) { b.disabled = false; UI.toast((err && err.message) || String(err), { kind: 'bad' }); }
+  });
+
   /* ── loading ── */
-  const OPTIONAL = new Set(['positions', 'portfolios', 'cx', 'params', 'sched']);
+  const OPTIONAL = new Set(['positions', 'portfolios', 'cx', 'params', 'sched', 'strategies', 'ensemble']);
   async function fetchAll(first) {
     const jobs = {
       pnl: API.getPnl(S.days),
       autopilot: API.getAutopilot(),
       sched: API.getSchedule(),
       positions: API.getPositions(),
+      strategies: API.strategies(), ensemble: API.ensemble(),
       ...(newsbotOn() ? { newsbot: API.getNewsbot() } : {}),
       ...(first ? { events: API.getEvents(500), portfolios: API.getPortfolios() } : {}),
       ...(first || S.refreshRules ? { cx: API.getConnections(), params: API.tradeParams() } : {}),

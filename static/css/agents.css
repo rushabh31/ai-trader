@@ -222,6 +222,17 @@
 /* The schedule pointer under the form (the schedule itself is in Settings). */
 .ag-sched-line{margin:12px 14px 0;padding-top:12px;border-top:1px solid var(--line)}
 .ag-sched-line[hidden]{display:none}
+/* Strategies in play: the user's adopted strategies, what each weighs in the score, and a pause */
+.ag-play{margin:12px 14px 0;padding-top:12px;border-top:1px solid var(--line)}
+.ag-play[hidden]{display:none}
+.ag-play .field-label{display:block;margin:0 0 6px}
+.ag-play-list{list-style:none;margin:0 0 6px;padding:0}
+.ag-play-list:empty{display:none}
+.ag-play-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--s2);align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.ag-play-name{display:flex;align-items:center;gap:var(--s2);min-width:0;font-size:var(--t-sm);font-weight:500}
+.ag-play-name a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-play-row .btn{grid-row:span 2}
+.ag-play-nums{font-size:var(--t-xs);color:var(--text-3)}
 .ag-confirm p{margin:0 0 var(--s3);font-size:var(--t-sm);line-height:1.5}
 
 .ag-nb[hidden]{display:none}

@@ -616,6 +616,22 @@ def t_backtest(browser):
     page.get_by_role("tab", name="Score").click()
     soft(lambda: expect(score.locator(".sm-row")).to_have_count(6), "the trade's score waterfall has the base rate, each voice, calibration and the total")
     soft(lambda: expect(score.locator(".sm-total")).to_contain_text("61.0%"), "the waterfall adds up to the win chance")
+
+    # Strategies in play, on Agents: the adopted strategy with its weight, a pause and a way back.
+    sid = page.evaluate("API.strategies().then((r) => r.strategies.find((s) => s.name === 'E2E breakout').id)")
+    page.evaluate("(id) => API.setStrategyStatus(id, 'adopt')", sid)
+    page.goto(ORIGIN + "/agents")
+    play = page.locator("#ap-play-list .ag-play-row")
+    soft(lambda: expect(play).to_have_count(1), "Agents: Strategies in play lists the adopted strategy and no draft")
+    soft(lambda: expect(play).to_contain_text(rx(r"E2E breakout.*Adopted.*Weight \d\.\d\d")), "Agents: an adopted strategy shows its status and weight")
+    soft(lambda: expect(play.get_by_role("link", name="E2E breakout")).to_have_attribute("href", f"/backtest?strategy={sid}"), "Agents: the strategy links to the Backtest tab")
+    play.get_by_role("button", name=rx("^Pause")).click()
+    soft(lambda: expect(play).to_contain_text(rx("Paused.*does not hear its vote")), "Agents: Pause pauses the strategy")
+    play.get_by_role("button", name=rx("^Resume")).click()
+    soft(lambda: expect(play).to_contain_text("Adopted"), "Agents: Resume brings it back")
+    page.evaluate("(id) => API.setStrategyStatus(id, 'retire')", sid)
+    page.reload()
+    soft(lambda: expect(page.locator("#ap-play-note")).to_contain_text("No strategy is adopted"), "Agents: with nothing adopted the panel says so")
     ctx.close()
 
     # What moved the score, on Trade: the autopilot's decision event carries the ensemble object.

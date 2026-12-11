@@ -554,11 +554,16 @@ pub struct SimExits {
     pub target_mult: f64,
     pub rules: crate::stops::StopRules,
     pub volatility_adjust: bool,
+    /// Percent exits (`ExitMethod::Percent`). `simulate_with` keeps to ATRs and does not
+    /// read these three; the strategy backtest (`backtest.rs`) does.
+    pub percent: bool,
+    pub stop_pct: f64,
+    pub target_pct: f64,
 }
 
 impl Default for SimExits {
     fn default() -> Self {
-        SimExits { stop_mult: 2.0, target_mult: 3.0, rules: Default::default(), volatility_adjust: false }
+        SimExits { stop_mult: 2.0, target_mult: 3.0, rules: Default::default(), volatility_adjust: false, percent: false, stop_pct: 3.0, target_pct: 4.5 }
     }
 }
 
@@ -571,7 +576,21 @@ impl SimExits {
             target_mult: if atr { p.atr_target_mult } else { 3.0 },
             rules: crate::stops::StopRules { trail_atr_mult: p.trail_atr_mult, breakeven_atr_mult: p.breakeven_atr_mult },
             volatility_adjust: atr && p.atr_volatility_adjust,
+            percent: !atr,
+            stop_pct: p.stop_loss_pct,
+            target_pct: p.take_profit_pct,
         }
+    }
+
+    /// The rule's stop and target for an entry at `price`, as `analysis::risk_parameters`
+    /// places them: ATR multiples (scaled by the volatility `factor`), or the percentages
+    /// when the exits are percent or there is no ATR yet.
+    pub fn levels(&self, price: f64, atr: Option<f64>, factor: f64) -> (f64, f64) {
+        let (stop, target) = match atr {
+            Some(a) if !self.percent && a > 0.0 => (self.stop_mult * a * factor, self.target_mult * a * factor),
+            _ => (price * self.stop_pct / 100.0, price * self.target_pct / 100.0),
+        };
+        (price - stop, price + target)
     }
 
     fn describe(&self) -> String {

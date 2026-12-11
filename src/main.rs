@@ -15,6 +15,7 @@ mod alpaca;
 mod analysis;
 mod auth;
 mod autotrader;
+mod backtest;
 mod brand;
 mod claude_run;
 mod clients;

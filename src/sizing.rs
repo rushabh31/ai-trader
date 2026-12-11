@@ -144,6 +144,18 @@ pub fn qty_risk_based(equity: f64, risk_pct: f64, price: f64, stop: Option<f64>)
     }
 }
 
+/// A strategy's own stop (spec 5.7) that sits further from the price than the rule's stop
+/// buys fewer shares by the same ratio, so the dollars at risk never grow. A tighter stop
+/// leaves the quantity alone.
+pub fn shrink_for_wider_stop(qty: i64, price: f64, rule_stop: f64, stop: f64) -> i64 {
+    let (rule, own) = (price - rule_stop, price - stop);
+    if rule > 0.0 && own > rule {
+        ((qty as f64 * rule / own).floor() as i64).max(0)
+    } else {
+        qty
+    }
+}
+
 /// `max_position_usd`: at most `floor(max_usd / price)` shares (None = no cap).
 pub fn cap_usd(qty: i64, price: f64, max_usd: Option<f64>) -> i64 {
     match max_usd {
@@ -165,6 +177,20 @@ pub fn cap_symbol_pct(qty: i64, price: f64, equity: f64, held: f64, pct: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wider_stop_buys_fewer_shares_and_a_tighter_one_no_more() {
+        // Rule stop 2 away, 100 shares: $200 at risk. A stop 4 away may hold 50.
+        assert_eq!(shrink_for_wider_stop(100, 50.0, 48.0, 46.0), 50);
+        assert_eq!(shrink_for_wider_stop(100, 50.0, 48.0, 45.0), 40);
+        assert_eq!(shrink_for_wider_stop(100, 50.0, 48.0, 49.0), 100);
+        assert_eq!(shrink_for_wider_stop(100, 50.0, 48.0, 48.0), 100);
+        // The risk never grows: shares x distance stays at or under the rule's.
+        for stop in [47.9, 47.0, 44.4, 40.0, 1.0] {
+            assert!(shrink_for_wider_stop(100, 50.0, 48.0, stop) as f64 * (50.0 - stop) <= 200.0 + 1e-9);
+        }
+        assert_eq!(shrink_for_wider_stop(1, 50.0, 48.0, 40.0), 0);
+    }
 
     #[test]
     fn v5_methods_and_caps() {

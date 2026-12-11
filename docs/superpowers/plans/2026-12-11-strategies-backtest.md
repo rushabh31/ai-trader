@@ -16,7 +16,7 @@ both the backtest and the live autopilot exits honour them.
 | # | Phase | Status |
 |---|---|---|
 | 1 | Strategy engine: sandbox, host API, votes with levels, level checks | done |
-| 2 | Backtest exits for one strategy, using its levels | pending |
+| 2 | Backtest exits for one strategy, using its levels | done |
 | 3 | Live exits: levels on the order, sizing, raising the stop, owner in the journal | pending |
 | 4 | Storage and routes: migration `0004_strategies`, library, check, adopt, templates | pending |
 | 5 | Ensemble score (`src/ensemble.rs`) and the live analysis path | pending |
@@ -61,6 +61,8 @@ both the backtest and the live autopilot exits honour them.
   user's trailing or breakeven stop. Exit reasons "strategy stop" and "strategy target".
 - Sizing: `sizing::shrink_for_wider_stop`, shared with the live path.
 - `SimExits` learns percent exits (also needed by the label in phase 5).
+- One call beyond the spec: a bar that opens under the stop sells at that open, not at
+  the stop (`simulate_with` sells at the stop).
 - Tests: levels used; fallback when a level fails at the fill; raise from the next bar;
   never lowered; wider stop buys fewer shares; determinism; no look-ahead.
 

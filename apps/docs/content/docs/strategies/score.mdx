@@ -1,0 +1,190 @@
+---
+title: "How the score works"
+description: "How the votes of your adopted strategies and the built-in voices become one win chance, in plain words."
+---
+
+One strategy is one opinion. With at least one strategy adopted, the autopilot asks every voice for
+its vote and combines them into a single number it can check against what happened next.
+
+The voices are your adopted strategies plus the three built-in ones: `technical`, `sentiment` and
+`dividend`. A voice that says HOLD, has no data or fails is left out of that bar's score.
+
+## The two numbers
+
+**Win chance** is the chance that a buy entered at the next bar's open reaches your target before
+your stop. A good score is honest: of the trades scored near 70%, about 70% should win.
+
+**Confidence** is the win chance measured from break-even, so it sits on the scale your
+[trading rules](/docs/accounts/trading-rules) already use. Break-even is the win rate at which a
+trade neither makes nor loses money: the stop distance divided by the stop plus the target.
+
+| Confidence | Meaning |
+|---|---|
+| Below 0.5 | The trade is expected to lose money |
+| 0.5 | Exactly break-even |
+| Above 0.5 | The trade is expected to make money |
+
+With a 2 ATR stop and a 3 ATR target, break-even is 40%. A 55% win chance is then confidence 0.63,
+and 64% is 0.70.
+
+Your minimum-confidence rule and position sizing keep reading confidence, so their settings keep
+their meaning. One rule is added: a buy with confidence below 0.5 is always skipped, even if your
+minimum is lower. Its reason says the confidence "is below break-even: the expected value is
+negative".
+
+## How the votes are combined
+
+<Steps>
+<Step>
+
+### Start from the base rate
+
+The base rate is how often any entry has won under your exit rules: the share of past bars where
+the target came before the stop. With no history it starts at break-even, which is what a random
+entry wins.
+
+</Step>
+<Step>
+
+### Weigh each voice by its record
+
+Each voice keeps two win rates: how often a buy won after its BUY votes, and after its SELL votes.
+A voice whose buys win more often than the base rate adds evidence for a buy. A voice whose sells
+are followed by fewer wins adds evidence for a sell.
+
+A voice that has been worse than the base rate is **silenced, not traded against**. A voice that
+votes at random, or always the same way, drifts to no weight at all. A new voice starts with a
+small head start, so a new set behaves like a cautious equal vote.
+
+</Step>
+<Step>
+
+### Favour who has been right lately
+
+A voice that has been wrong recently fades quickly, and can come back when it is right again.
+
+</Step>
+<Step>
+
+### Discount overlap
+
+Voices that usually vote together are counted as less than their number. Three copies of one
+strategy count as one.
+
+</Step>
+<Step>
+
+### Pool, scaled by strength
+
+Each voice's evidence is scaled by the strength of its vote and added to the base rate. The total
+is the raw score.
+
+</Step>
+<Step>
+
+### Calibrate
+
+Once enough past scores have known outcomes, the raw score is stretched or softened so that it
+matches how often such scores really won. Until then it is used as it is.
+
+</Step>
+</Steps>
+
+## The decision
+
+- **BUY** when the pooled score is above the base rate, **SELL** when below, **HOLD** when every
+  voice abstains or the two are nearly equal.
+- A SELL only ever closes a position the autopilot holds.
+- The **primary voice** is the one that added most to the winning side. Its reason is shown with
+  the decision, and its stop and target are used for a buy
+  ([Stops and targets](/docs/strategies/levels)).
+
+## How it learns
+
+Every completed bar where at least one voice voted is one learning sample, however many autopilot
+cycles saw that bar. The desk then waits to see what would have happened to a buy at the next
+bar's open with **your own** stop and target:
+
+| Outcome | Label |
+|---|---|
+| The target is reached first | Win |
+| The stop is reached first (also when one bar touches both) | Loss |
+| Neither within 20 bars | Win if the close is above the entry, otherwise a loss |
+
+Every voice is graded on that same test, whatever stop and target a strategy asked for. Trailing
+stops, breakeven and the volatility adjustment are not part of the label. They change how a trade
+is managed, not whether the entry was good.
+
+A score is only ever graded on bars that came after it was made, and what a voice learned from a
+bar is never used to score that same bar.
+
+**What it learned is tied to your rules.** The record belongs to your timeframe, your exit method
+and your stop and target sizes. Change any of those and the score starts learning again. The old
+record is kept in case you change back. Editing an adopted strategy's script starts that
+strategy's record again; the others keep theirs.
+
+## What moved the score
+
+Each decision made this way carries an `ensemble` object:
+
+| Field | Meaning |
+|---|---|
+| `win_chance`, `confidence` | The two numbers above (for a SELL, the win chance is that of the sell being right) |
+| `base_rate`, `break_even` | Where the score started, and the win rate that breaks even |
+| `direction` | `BUY`, `SELL` or `HOLD` |
+| `expected_value` | Expected profit per dollar risked |
+| `calibrated`, `calibration_points` | Whether the calibration is fitted yet, and how many percentage points it moved the win chance |
+| `samples` | How many outcomes the score has learned from |
+| `voices` | One entry per voice |
+
+Each voice lists its `key` (`s:` and the strategy's id, or the built-in voice's name), `name`, `kind` (`strategy` or `built-in`), `signal`, `reason`, `vote`,
+`abstained`, and its share of the result: `skill` (its win rate), `recency`, `overlap`,
+`contribution` and `points`. `points` is the voice's share of the move from the base rate to the
+win chance, in percentage points.
+
+{/* TODO: verify against phase 7 build: where the Agents and Trade pages show "What moved the score". */}
+{/* TODO(phase 7): add a screenshot of "What moved the score" on a decision from scripts/shots.mjs. */}
+
+## Limits
+
+- **It needs history.** With few resolved outcomes the score stays close to a plain cautious vote.
+  That is deliberate: weights estimated from a small sample often do worse than an average.
+- **A new strategy starts from the cautious prior**, whatever its backtest showed.
+- **Outcomes are resolved when the autopilot next analyzes that symbol.** A symbol you remove from
+  the autopilot's list keeps its open outcomes until it comes back.
+- **News and dividends cannot be replayed on old prices.** In a backtest the `sentiment` and
+  `dividend` voices abstain. Live, they start from the prior and learn from resolved decisions.
+- **The autopilot's analysis uses the score.** The desk's own Analyze action still shows the
+  analysis without your strategies.
+- A calibrated score describes the past under your rules. It is not a promise about the next trade.
+
+## The numbers behind it
+
+| Setting | Value |
+|---|---|
+| Bars an outcome waits for its target or stop | 20 |
+| Weight of the starting assumptions | 20 trades' worth |
+| Head start of a new voice | 0.2 log-odds |
+| Forgetting of win counts, per outcome | 0.998 |
+| Forgetting of recent loss, per outcome | 0.97 |
+| Range of the recency weight | 0.25 to 4 |
+| HOLD band around the base rate | 0.05 log-odds |
+| Outcomes needed before calibrating | 50 (the last 500 are kept) |
+| Range of the calibration's stretch | 0.5 to 2 |
+| History fetched per symbol | 600 bars (300 without strategies) |
+
+The method, for readers who want it: each voice's evidence is the gap in log-odds between its
+shrunken win rate and the base rate; recency weights come from the Hedge algorithm with
+forgetting; the overlap discount is one over the sum of a voice's positive vote correlations; the
+calibration is a two-number logistic fit on out-of-sample scores.
+
+## Sources
+
+- Baron, Mellers, Tetlock, Stone, Ungar, "Two Reasons to Make Aggregated Probability Forecasts More Extreme" (2014)
+- Satopää, Pemantle, Ungar, "Modeling Probability Forecasts via Information Diversity" (2016)
+- "Bayesian Ensembles of Binary-Event Forecasts: When Is It Appropriate to Extremize or Anti-Extremize?" (arXiv 1705.02391)
+- Freund, Schapire, the Hedge algorithm (multiplicative weights)
+- Wang, Hyndman et al., "Forecast combinations: an over 50-year review" (arXiv 2205.04216)
+- Bailey, López de Prado, "The Deflated Sharpe Ratio"
+- Bailey, Borwein, López de Prado, Zhu, "The Probability of Backtest Overfitting"
+- López de Prado, triple-barrier labels and purged cross-validation

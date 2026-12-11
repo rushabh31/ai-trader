@@ -1,0 +1,47 @@
+---
+title: "Starter templates"
+description: "Five ready strategies that ship with the desk, to copy, edit, test and adopt."
+---
+
+Five strategies ship inside the `adt` binary. Copy one into your library to edit, test or adopt
+it. A copy is yours: changing it does not change the template. Each one sets its own stop and
+target ([Stops and targets](/docs/strategies/levels)).
+
+| Template | Buys when | Sells when | Inputs (default) |
+|---|---|---|---|
+| **EMA cross** | The fast average crosses above the slow one, with the close above the trend average | The fast average falls below the slow one | `fast` (9), `slow` (21), `trend` (100) |
+| **RSI mean reversion** | RSI is under the oversold line and the close is above the 100-bar average | RSI is back above the overbought line | `length` (14), `oversold` (30), `overbought` (65) |
+| **Donchian breakout** | The close is above the highest high of the last `entry` bars and ADX(14) is above 20 | The close is under the low of the last `exit` bars | `entry` (20), `exit` (10) |
+| **MACD momentum** | The MACD line crosses above its signal line while below zero | The MACD line crosses back below its signal line | `fast` (12), `slow` (26), `signal` (9) |
+| **VWAP reversion** | The close is more than `stretch` ATRs under the day's VWAP and RSI(14) is under 40 | The close is back at VWAP | `stretch` (1.5) |
+
+## Their stops and targets
+
+| Template | Stop | Target | While holding |
+|---|---|---|---|
+| EMA cross | 0.2 ATR under the 10-bar low | 3 ATR above the close | Raises the stop to the slow average less 1 ATR |
+| RSI mean reversion | 1.5 ATR under the close | The 20-bar average | |
+| Donchian breakout | The low of the last `exit` bars | 4 ATR above the close | Raises the stop to that low as it climbs |
+| MACD momentum | 2 ATR under the close | 3.5 ATR above the close | |
+| VWAP reversion | 1 ATR under the close | The day's VWAP | |
+
+A level that falls outside the bounds your rules allow is dropped and your own rule is used.
+
+## Notes
+
+- **VWAP reversion is intraday.** It stays out for the first 30 minutes of the session and the
+  last 45. On a daily timeframe it will rarely vote.
+- **RSI mean reversion** votes more strongly the further RSI sits under the oversold line.
+- A template needs enough bars for its longest indicator. Until then it abstains.
+
+## Getting the list
+
+`GET /api/desk/strategies/templates` returns each template's `key`, `name`, `description` and
+`source`. Save a copy with `POST /api/desk/strategies` and the source. It is stored as a draft.
+
+The sources are the `.rhai` files in the repository's `strategies/` folder.
+
+<Callout type="warn">
+The templates are starting points, not recommendations. Test one on the symbols and timeframe you
+trade before you adopt it. Nothing here is financial advice.
+</Callout>

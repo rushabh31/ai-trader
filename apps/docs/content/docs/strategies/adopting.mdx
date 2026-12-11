@@ -1,0 +1,89 @@
+---
+title: "Adopting a strategy"
+description: "What adopting changes, what it never changes, and how to pause or retire a strategy."
+---
+
+{/* TODO: verify against phase 7 build: the confirm step, its wording and the "Strategies in play" panel. */}
+
+Adopting a strategy tells the [autopilot](/docs/agents/autopilot) to add its vote from the next
+cycle. Nothing else changes.
+
+## Statuses
+
+| Status | The autopilot | How it gets there |
+|---|---|---|
+| `draft` | Ignores it | Every new strategy, copy and import starts here. **Retire** returns a strategy to draft |
+| `adopted` | Asks for its vote each cycle | **Adopt**, or **Resume** from paused |
+| `paused` | Ignores it, and keeps its place in your adopted set | **Pause** an adopted strategy |
+
+You can have 10 strategies adopted at once, and paused ones count. To adopt an eleventh, retire
+one first.
+
+## What adopting changes
+
+- With at least one adopted, unpaused strategy, the autopilot's analysis combines your strategies
+  and its built-in voices (technical, sentiment, dividend) through
+  [the score](/docs/strategies/score). The built-in voices stay in the vote.
+- The analysis reads 600 bars of history per symbol in place of 300, so long indicators have
+  enough bars.
+- A buy can use the stop and target of the strategy that led the decision
+  ([Stops and targets](/docs/strategies/levels)).
+- A new strategy starts from a small, cautious weight and earns more as its votes prove right.
+
+## What adopting never changes
+
+- **Your trading mode.** A desk in `signals` stays in `signals`. Nothing here enables paper or
+  live trading.
+- **Your trading rules.** Minimum confidence, trade limits, the entry window and sizing are checked
+  exactly as before.
+- **Who places orders.** A strategy votes. The autopilot and your rules decide.
+
+With every strategy paused or retired, the autopilot's analysis goes back to exactly what it was.
+
+## Adopting from a backtest
+
+On the Backtest tab, **Adopt for autopilot** opens a confirm step. It states what will change,
+names your current trading mode and says it stays the same. It warns when the result is weak: few
+trades, a deflated Sharpe ratio near zero, or a high overfitting estimate.
+
+{/* TODO(phase 7): add a screenshot of the adopt confirm step from scripts/shots.mjs. */}
+
+On the Agents page, the autopilot panel lists **Strategies in play**: each adopted strategy with
+its current weight and hit rate, a pause switch, and a link to the Backtest tab.
+
+{/* TODO(phase 7): add a screenshot of "Strategies in play" on the Agents page from scripts/shots.mjs. */}
+
+## Editing an adopted strategy
+
+You can edit a strategy while it is adopted. The autopilot uses the new script from its next
+cycle.
+
+- If the script's text changed, the strategy's learned record starts again. The other voices keep
+  theirs.
+- If the strategy owned the stop of an open trade, it stops moving that stop. The stop in force
+  stays.
+
+## What is recorded
+
+Adopting, pausing, resuming, retiring, deleting, and editing a strategy that is adopted or paused
+each write an entry to the audit log and a line to your activity feed, like a trading-rule change.
+For example: "You adopted the strategy "EMA cross": autopilot adds its vote from its next cycle".
+
+## Who can do it
+
+Any role except Viewer. A viewer can read strategies and backtests and gets a 403 on every change
+([Users and roles](/docs/accounts/users-and-roles)).
+
+## From the API
+
+| Method and path | Effect |
+|---|---|
+| `POST /api/desk/strategies/:id/adopt` | Adopt a draft or paused strategy |
+| `POST /api/desk/strategies/:id/pause` | Pause an adopted strategy |
+| `POST /api/desk/strategies/:id/resume` | Resume a paused strategy |
+| `POST /api/desk/strategies/:id/retire` | Return it to draft |
+
+<Callout type="warn">
+Adopt a strategy because it tested well on the symbols and timeframe you trade, across enough
+trades to mean something. A backtest is not a promise, and nothing here is financial advice.
+</Callout>

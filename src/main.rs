@@ -16,6 +16,7 @@ mod analysis;
 mod auth;
 mod autotrader;
 mod backtest;
+mod backtest_stats;
 mod brand;
 mod claude_run;
 mod clients;

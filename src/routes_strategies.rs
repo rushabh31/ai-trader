@@ -17,7 +17,8 @@
 //!   autopilot listens to, never its mode.
 //! - `GET/POST /api/desk/backtests`, `GET/DELETE /api/desk/backtests/:id`. `POST`
 //!   `{"strategy_id" | "source", "symbols", "timeframe"?, "capital"?, "position_pct"?,
-//!   "params"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
+//!   "params"?, "commission"?, "slippage_bps"?, "sizing"? ("fixed" | "rules"), "session"?,
+//!   "start"?, "end"?, "exits"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
 //!   per user) and stores the result. It answers at once with the `running` row, and `GET`
 //!   on the id then shows `progress`; with `"wait": true` it answers with the finished run.
 //!   A run ends `done`, `partial` (out of time), `cancelled` or `failed` (with `error`).
@@ -334,28 +335,6 @@ async fn trades_csv(State(s): State<StrategiesState>, user: CurrentUser, Path(id
     Ok((headers, out).into_response())
 }
 
-/// The stored status, summary and payload of a run from what each symbol's replay returned.
-fn outcome(symbols: &[String], per_symbol: Vec<(String, Value)>, capital: f64, cancelled: bool) -> (&'static str, Value, Value) {
-    let total = |key: &str| per_symbol.iter().map(|(_, r)| r[key].as_f64().unwrap_or(0.0)).sum::<f64>();
-    let (trades, wins, booked) = (per_symbol.iter().map(|(_, r)| r["trades"].as_array().map_or(0, Vec::len)).sum::<usize>(), total("wins"), total("booked"));
-    // Partial: the time budget ran out, the run was cancelled, or a symbol was never reached.
-    let partial = cancelled || per_symbol.len() < symbols.len() || per_symbol.iter().any(|(_, r)| r["partial"] == true);
-    let summary = json!({
-        "symbols": symbols, "trades": trades, "wins": wins, "booked": pyround(booked, 2),
-        "total_return_pct": pyround(booked / capital * 100.0, 3),
-        "win_rate": if trades > 0 { json!(pyround(wins / trades as f64, 4)) } else { Value::Null },
-        "bars": total("bars"),
-        "partial": partial,
-    });
-    let result = json!({"symbols": per_symbol.into_iter().map(|(symbol, r)| json!({"symbol": symbol, "result": r})).collect::<Vec<_>>()});
-    let status = match (cancelled, partial) {
-        (true, _) => "cancelled",
-        (_, true) => "partial",
-        _ => "done",
-    };
-    (status, summary, result)
-}
-
 async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> ApiResult {
     user.require_trader()?;
     let v = body(b)?;
@@ -385,11 +364,57 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     };
     let capital = number("capital", crate::analysis::default_capital(), 100.0, 100_000_000.0)?;
     let position_pct = number("position_pct", rules.max_position_pct / 100.0, 0.001, 1.0)?;
-    let exits = SimExits::from_params(&rules);
+    let (commission, slippage_bps) = (number("commission", 0.0, 0.0, 100.0)?, number("slippage_bps", 0.0, 0.0, 200.0)?);
+    // "rules" sizes each entry by the user's own sizing rule; the default is the fixed share.
+    let sizing = match v.get("sizing").and_then(Value::as_str) {
+        None | Some("fixed") => None,
+        Some("rules") => Some(rules.clone()),
+        Some(_) => return Err(invalid("sizing", "sizing must be fixed or rules")),
+    };
+    // Exits are the user's rules unless the run changes them, inside the same bounds.
+    let mut exit_rules = rules.clone();
+    for (key, slot) in [("atr_stop_mult", &mut exit_rules.atr_stop_mult), ("atr_target_mult", &mut exit_rules.atr_target_mult), ("stop_loss_pct", &mut exit_rules.stop_loss_pct), ("take_profit_pct", &mut exit_rules.take_profit_pct)] {
+        if let Some(x) = v.get("exits").and_then(|e| e.get(key)).filter(|x| !x.is_null()) {
+            let (lo, hi) = crate::params::bound(key).map_or((0.0, f64::MAX), |b| (b.min.unwrap_or(0.0), b.max.unwrap_or(f64::MAX)));
+            *slot = x.as_f64().filter(|n| *n >= lo && *n <= hi).ok_or_else(|| invalid("exits", format!("{key} must be between {lo} and {hi}")))?;
+        }
+    }
+    let exits = SimExits::from_params(&exit_rules);
+    let day = |key: &str| match v.get(key).filter(|x| !x.is_null()) {
+        None => Ok(None),
+        Some(x) => x.as_str().and_then(crate::timeutil::parse).map(|d| Some(d.timestamp())).ok_or_else(|| invalid(key, format!("{key} must be a date like 2026-01-31"))),
+    };
+    let (start, end) = (day("start")?, day("end")?);
+    if start.zip(end).is_some_and(|(a, b)| a >= b) {
+        return Err(invalid("end", "end must be after start"));
+    }
+    let bar_seconds = market_feed::timeframe(&tf).map_or(900, |t| t.1);
+    // Market hours apply to intraday bars of a real market; the demo market never closes.
+    let follow_hours = v.get("session").and_then(Value::as_bool).unwrap_or(!matches!(rt.data.market, crate::clients::MarketData::Demo));
+    let session = (follow_hours && bar_seconds < 86_400).then(|| {
+        let gates = crate::params::load_effective(&s.auth.db, user.id).unwrap_or_else(|_| crate::params::TradeParams::server_defaults());
+        backtest::Session { cutoff_minutes: gates.entry_cutoff_minutes, flatten_minutes: gates.flatten_minutes }
+    });
     let ctl = Arc::new(backtest::Ctl::default());
     // Capital is split equally across the symbols.
-    let cfg = backtest::Config { capital: capital / symbols.len() as f64, position_pct, exits, budget: Some(SYMBOL_BUDGET), ctl: Some(ctl.clone()) };
-    let config = json!({"mode": "single", "strategy_id": strategy_id, "strategy": name, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params});
+    let cfg = backtest::Config {
+        budget: Some(SYMBOL_BUDGET),
+        ctl: Some(ctl.clone()),
+        bar_seconds,
+        commission,
+        slippage_bps,
+        sizing,
+        session,
+        trade_from: start.unwrap_or(0),
+        ..backtest::Config::new(capital / symbols.len() as f64, position_pct, exits)
+    };
+    let config = json!({
+        "mode": "single", "strategy_id": strategy_id, "strategy": name, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params,
+        "commission": commission, "slippage_bps": slippage_bps, "sizing": if cfg.sizing.is_some() { "rules" } else { "fixed" },
+        "session": session.map(|s| json!({"entry_cutoff_minutes": s.cutoff_minutes, "flatten_minutes": s.flatten_minutes})),
+        "start": start, "end": end,
+        "exits": {"method": if exits.percent { "percent" } else { "atr" }, "atr_stop_mult": exits.stop_mult, "atr_target_mult": exits.target_mult, "stop_loss_pct": exits.stop_pct, "take_profit_pct": exits.target_pct},
+    });
     let run_name = format!("{name} on {}", symbols.join(", "));
     // One running job per user. The slot is taken with the row, so two requests cannot both start.
     let id = {
@@ -406,8 +431,9 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     let work = async move {
         let mut loaded = vec![];
         for symbol in &symbols {
-            let bars = market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| anyhow::anyhow!("{symbol}: {e}"))?;
-            loaded.push((symbol.clone(), bars.bars));
+            let mut bars = market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| anyhow::anyhow!("{symbol}: {e}"))?.bars;
+            bars.retain(|b| end.is_none_or(|end| b.time < end));
+            loaded.push((symbol.clone(), bars));
         }
         ctl.total.store(loaded.iter().map(|l| l.1.len() as u64).sum(), Ordering::Relaxed);
         let watch = ctl.clone();
@@ -417,12 +443,12 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
                 if watch.cancelled() {
                     break;
                 }
-                out.push((symbol, backtest::run_single(&bars, &compiled, &run_params, &cfg)));
+                out.push(backtest::SymbolRun { symbol, replay: backtest::replay(&bars, &compiled, &run_params, &cfg) });
             }
             out
         })
         .await?;
-        anyhow::Ok(outcome(&symbols, per_symbol, capital, ctl.cancelled()))
+        anyhow::Ok(backtest::assemble(&symbols, per_symbol, capital, ctl.cancelled()))
     };
     let (db, jobs, uid) = (s.auth.db.clone(), s.jobs.clone(), user.id);
     let job = tokio::spawn(async move {
@@ -621,6 +647,18 @@ mod tests {
             let (st, e) = call(&f, Some(&u), "POST", uri, bad).await;
             assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(field)), "{e}");
         }
+        for (key, bad) in [("sizing", json!("kelly")), ("slippage_bps", json!(500)), ("commission", json!(-1)), ("start", json!("soon")), ("exits", json!({"atr_stop_mult": 40})), ("end", json!("2020-01-01"))] {
+            let mut body = json!({"source": BREAKOUT, "symbols": ["AAPL"], "start": "2021-01-01"});
+            body[key] = bad;
+            let (st, e) = call(&f, Some(&u), "POST", uri, body).await;
+            assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(key)), "{e}");
+        }
+        // Costs, the sizing rule and a wider stop for the run: recorded, charged, and in the run's numbers.
+        let (_, v) = call(&f, Some(&u), "POST", uri, json!({"source": BREAKOUT, "symbols": ["AAPL", "MSFT"], "commission": 1, "slippage_bps": 5, "sizing": "rules", "exits": {"atr_stop_mult": 3}, "wait": true})).await;
+        assert_eq!((v["status"].as_str(), v["config"]["sizing"].as_str(), v["config"]["exits"]["atr_stop_mult"].as_f64(), &v["config"]["session"]), (Some("done"), Some("rules"), Some(3.0), &Value::Null), "{v}");
+        let m = &v["result"]["metrics"];
+        assert!(m["costs"].as_f64().unwrap() >= 2.0 * m["trades"].as_f64().unwrap() && m["trades"].as_u64() == v["summary"]["trades"].as_u64(), "{m}");
+        assert!(v["result"]["equity"].as_array().unwrap().len() > 100 && v["result"]["buy_hold"].is_array() && v["result"]["symbols"][0]["result"]["candles"].as_array().unwrap().len() == 1000);
         assert_eq!(call(&f, Some(&u), "DELETE", &format!("{uri}/{id}"), json!({})).await.0, StatusCode::OK);
         assert_eq!(call(&f, Some(&u), "GET", &format!("{uri}/{id}"), json!({})).await.0, StatusCode::NOT_FOUND);
     }

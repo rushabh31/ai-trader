@@ -16,15 +16,25 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use chrono::{Datelike, Timelike};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::backtest_stats as stats;
+use crate::params::AnalysisParams;
 use crate::pnl::{Marker, Point, SimExits};
 use crate::series::Series;
 use crate::strategy::{self, Compiled, ATR_LEN};
-use crate::technicals::Bar;
+use crate::technicals::{self, Bar};
 use crate::util::{f, pyround};
-use crate::{sizing, stops};
+use crate::{analysis, sizing, stops};
+
+/// What a stored run keeps: the newest candles of each symbol, and this many points of a curve.
+const SHOWN_BARS: usize = 2000;
+const CURVE_POINTS: usize = 1000;
+const SYMBOL_CURVE_POINTS: usize = 300;
+/// The bars the sizing rule's volatility is measured over, as the live analysis does.
+const VOLATILITY_BARS: usize = 600;
 
 /// What a running job shares with whoever watches it: a cancel switch and the bars
 /// replayed so far out of `total`.
@@ -48,6 +58,15 @@ impl Ctl {
     }
 }
 
+/// Market hours for intraday bars, from the user's rules.
+#[derive(Clone, Copy, Debug)]
+pub struct Session {
+    /// No new entry this close to the close.
+    pub cutoff_minutes: i64,
+    /// Positions are closed this long before the close.
+    pub flatten_minutes: i64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub capital: f64,
@@ -57,6 +76,34 @@ pub struct Config {
     /// Wall-clock limit for the run. Past it the replay stops and the result is marked partial.
     pub budget: Option<Duration>,
     pub ctl: Option<Arc<Ctl>>,
+    pub bar_seconds: i64,
+    /// Dollars per order: a round trip pays it twice.
+    pub commission: f64,
+    /// Basis points lost on every fill: a buy pays more, a sale gets less.
+    pub slippage_bps: f64,
+    /// Size each entry by the user's sizing rule instead of `position_pct`.
+    pub sizing: Option<AnalysisParams>,
+    /// None for daily bars, and for a market that never closes (the demo one).
+    pub session: Option<Session>,
+    /// Votes on bars before this time only warm the indicators up.
+    pub trade_from: i64,
+}
+
+impl Config {
+    /// A fixed share of capital per trade, no costs, no market hours, the whole range.
+    pub fn new(capital: f64, position_pct: f64, exits: SimExits) -> Self {
+        Config { capital, position_pct, exits, budget: None, ctl: None, bar_seconds: 900, commission: 0.0, slippage_bps: 0.0, sizing: None, session: None, trade_from: 0 }
+    }
+}
+
+/// Seconds from `time` to 16:00 that day in New York, and whether the regular session
+/// (09:30 to 16:00, Monday to Friday) is open then.
+/// shortcut: holidays and half days are not known here, so a half day flattens late; read Alpaca's calendar if that matters.
+pub fn session_clock(time: i64) -> (i64, bool) {
+    let at = crate::backtest_stats::local(time);
+    let seconds = at.num_seconds_from_midnight() as i64;
+    let weekday = at.weekday().num_days_from_monday() < 5;
+    (16 * 3600 - seconds, weekday && (9 * 3600 + 1800..16 * 3600).contains(&seconds))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +113,7 @@ pub struct Trade {
     pub exit_time: i64,
     pub exit_price: f64,
     pub qty: i64,
+    /// After commission and slippage.
     pub pnl: f64,
     pub return_pct: f64,
     pub bars_held: usize,
@@ -76,6 +124,11 @@ pub struct Trade {
     pub strategy_stop: bool,
     pub strategy_target: bool,
     pub reason: String,
+    /// The largest move against and for the trade while it was open, in percent of the entry.
+    pub mae_pct: f64,
+    pub mfe_pct: f64,
+    /// Commission and slippage paid, in dollars.
+    pub costs: f64,
 }
 
 struct Open {
@@ -88,28 +141,59 @@ struct Open {
     stop_why: &'static str,
     first: (f64, f64, bool, bool),
     reason: String,
+    low: f64,
+    high: f64,
+    costs: f64,
+    /// When the end-of-day rule closes it.
+    flatten_at: Option<i64>,
 }
 
 enum Order {
-    Buy { stop: Option<f64>, target: Option<f64>, reason: String },
+    Buy { stop: Option<f64>, target: Option<f64>, reason: String, strength: f64 },
     Sell,
 }
 
-/// Replay one strategy over `bars`, oldest first.
+/// One symbol's replay: the stored payload, and what the run's totals are worked out from.
+pub struct Replay {
+    pub out: Value,
+    pub trades: Vec<Trade>,
+    /// The account's value (this symbol's share of the capital) at each traded bar, and
+    /// what buying and holding would have been worth.
+    pub curve: Vec<Point>,
+    pub hold: Vec<Point>,
+    pub capital: f64,
+    pub in_market: usize,
+    pub traded_bars: usize,
+}
+
+/// Replay one strategy over `bars`, oldest first: the stored payload only.
+#[cfg(test)]
 pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, cfg: &Config) -> Value {
+    replay(bars, strategy, params, cfg).out
+}
+
+/// Replay one strategy over `bars`, oldest first.
+pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, cfg: &Config) -> Replay {
     let series = Series::new(bars.to_vec());
     let params = Arc::new(params.clone());
     let atr_exits = !cfg.exits.percent;
     let atr_at = |i: usize| series.at(("atr", ATR_LEN, 0, 0), i);
+    let slip = cfg.slippage_bps / 10_000.0;
+    // What a fill really costs or pays: `side` is 1 for a buy, -1 for a sale.
+    let fill = |price: f64, side: f64| if slip > 0.0 { pyround(price * (1.0 + side * slip), 4) } else { price };
+    let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
     let mut trades: Vec<Trade> = vec![];
     let mut markers: Vec<Marker> = vec![];
     let mut equity = vec![];
-    let (mut booked, mut votes, mut skipped, mut raised, mut abstained) = (0.0, 0usize, 0usize, 0usize, 0usize);
+    let (mut curve, mut hold): (Vec<Point>, Vec<Point>) = (vec![], vec![]);
+    let (mut booked, mut votes, mut skipped, mut raised, mut abstained, mut closed_out, mut in_market, mut hold_from) = (0.0, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize, None);
     let mut open: Option<Open> = None;
     let mut order: Option<Order> = None;
     let mark = |kind: &str, side: &str, time: i64, price: f64, text: String| Marker { time, agent: "backtest".into(), kind: kind.into(), side: side.into(), price: Some(price), text };
-    let mut close = |o: Open, i: usize, price: f64, why: &str, booked: &mut f64, markers: &mut Vec<Marker>| {
-        let pnl = pyround((price - o.entry) * o.qty as f64, 2);
+    let mut close = |o: Open, i: usize, at: f64, why: &str, booked: &mut f64, markers: &mut Vec<Marker>| {
+        let price = fill(at, -1.0);
+        let costs = pyround(o.costs + cfg.commission + (at - price) * o.qty as f64, 2);
+        let pnl = pyround((price - o.entry) * o.qty as f64 - 2.0 * cfg.commission, 2);
         *booked = pyround(*booked + pnl, 2);
         markers.push(mark("exit", "sell", bars[i].time, price, format!("EXIT {why} {pnl:+.2}")));
         equity.push(Point { time: bars[i].time, value: *booked });
@@ -128,6 +212,9 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
             strategy_stop: o.first.2,
             strategy_target: o.first.3,
             reason: o.reason,
+            mae_pct: pyround((o.low.min(price) / o.entry - 1.0) * 100.0, 3),
+            mfe_pct: pyround((o.high.max(price) / o.entry - 1.0) * 100.0, 3),
+            costs,
         });
     };
     let started = Instant::now();
@@ -142,6 +229,11 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
                 c.done.fetch_add(64.min(bars.len() - i) as u64, Ordering::Relaxed);
             }
         }
+        // 0. A position still open after its flatten time (no bar came in between) goes at this open.
+        if let Some(o) = open.take_if(|o| o.flatten_at.is_some_and(|at| bar.time >= at)) {
+            order = None;
+            close(o, i, bar.open, "flatten", &mut booked, &mut markers);
+        }
         // 1. The vote on the bar before fills at this bar's open.
         match order.take() {
             Some(Order::Sell) => {
@@ -149,31 +241,43 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
                     close(o, i, bar.open, "signal", &mut booked, &mut markers);
                 }
             }
-            Some(Order::Buy { stop, target, reason }) if open.is_none() && bar.open > 0.0 => {
-                let atr = atr_at(i - 1);
-                let factor = if cfg.exits.volatility_adjust { stops::volatility_factor(atr, series.at(("atr", 50, 0, 0), i - 1)) } else { 1.0 };
-                let (rule_stop, rule_target) = cfg.exits.levels(bar.open, atr, factor);
-                // The strategy's levels, checked again at the price actually paid.
-                let (own_stop, own_target, _) = strategy::check_levels(stop, target, bar.open, atr, atr_exits);
-                let (stop, target) = (own_stop.unwrap_or(rule_stop), own_target.unwrap_or(rule_target));
-                let mut qty = ((cfg.capital * cfg.position_pct) / bar.open).floor() as i64;
-                // As live: a wider stop buys fewer shares, so the dollars at risk do not grow.
-                if factor > 1.0 {
-                    qty = (qty as f64 / factor).floor() as i64;
-                }
-                qty = sizing::shrink_for_wider_stop(qty, bar.open, rule_stop, stop);
-                if qty >= 1 {
-                    markers.push(mark("order", "buy", bar.time, bar.open, format!("BUY {qty} · {reason}")));
-                    let stop_why = if own_stop.is_some() { "strategy stop" } else { "stop" };
-                    open = Some(Open { at: i, entry: bar.open, qty, stop, target, stop_why, first: (stop, target, own_stop.is_some(), own_target.is_some()), reason });
+            Some(Order::Buy { stop, target, reason, strength }) if open.is_none() && bar.open > 0.0 => {
+                let (to_close, session_open) = session_clock(bar.time);
+                if cfg.session.is_some_and(|s| !session_open || to_close <= s.cutoff_minutes * 60) {
+                    closed_out += 1; // outside market hours, or too close to the close
                 } else {
-                    skipped += 1; // one share costs more than the position allows
+                    let price = fill(bar.open, 1.0);
+                    let atr = atr_at(i - 1);
+                    let factor = if cfg.exits.volatility_adjust { stops::volatility_factor(atr, series.at(("atr", 50, 0, 0), i - 1)) } else { 1.0 };
+                    let (rule_stop, rule_target) = cfg.exits.levels(price, atr, factor);
+                    // The strategy's levels, checked again at the price actually paid.
+                    let (own_stop, own_target, _) = strategy::check_levels(stop, target, price, atr, atr_exits);
+                    let (stop, target) = (own_stop.unwrap_or(rule_stop), own_target.unwrap_or(rule_target));
+                    let mut qty = match &cfg.sizing {
+                        // The vote's strength stands in for the confidence the live rule sizes by.
+                        Some(rule) => analysis::position_size_with("BUY", strength, price, cfg.capital, technicals::volatility(&closes[i.saturating_sub(VOLATILITY_BARS)..i]), cfg.bar_seconds, 0.0, Some(rule_stop), rule),
+                        None => ((cfg.capital * cfg.position_pct) / price).floor() as i64,
+                    };
+                    // As live: a wider stop buys fewer shares, so the dollars at risk do not grow.
+                    if factor > 1.0 {
+                        qty = (qty as f64 / factor).floor() as i64;
+                    }
+                    qty = sizing::shrink_for_wider_stop(qty, price, rule_stop, stop);
+                    if qty >= 1 {
+                        markers.push(mark("order", "buy", bar.time, price, format!("BUY {qty} · {reason}")));
+                        let stop_why = if own_stop.is_some() { "strategy stop" } else { "stop" };
+                        let costs = cfg.commission + (price - bar.open) * qty as f64;
+                        let flatten_at = cfg.session.map(|s| bar.time + to_close - s.flatten_minutes * 60);
+                        open = Some(Open { at: i, entry: price, qty, stop, target, stop_why, first: (stop, target, own_stop.is_some(), own_target.is_some()), reason, low: price, high: price, costs, flatten_at });
+                    } else {
+                        skipped += 1; // one share costs more than the position allows
+                    }
                 }
             }
             _ => {}
         }
         // 2. This bar against the stop and target in force, the stop first.
-        if let Some(o) = open.take() {
+        if let Some(mut o) = open.take() {
             if bar.low <= o.stop {
                 let why = o.stop_why;
                 // A bar that opens under the stop could only have been sold at that open.
@@ -182,7 +286,11 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
             } else if bar.high >= o.target {
                 let (price, why) = (o.target, if o.first.3 { "strategy target" } else { "target" });
                 close(o, i, price, why, &mut booked, &mut markers);
+            } else if o.flatten_at.is_some_and(|at| bar.time + cfg.bar_seconds >= at) {
+                // The last bar before the flatten time: out at its close.
+                close(o, i, bar.close, "flatten", &mut booked, &mut markers);
             } else {
+                (o.low, o.high) = (o.low.min(bar.low), o.high.max(bar.high));
                 open = Some(o);
             }
         }
@@ -195,7 +303,9 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
             votes += 1;
         }
         match (vote.signal.as_str(), open.as_mut()) {
-            ("BUY", None) => order = Some(Order::Buy { stop: vote.extra.get("stop").and_then(f), target: vote.extra.get("target").and_then(f), reason: vote.reason }),
+            ("BUY", None) if bar.time >= cfg.trade_from => {
+                order = Some(Order::Buy { stop: vote.extra.get("stop").and_then(f), target: vote.extra.get("target").and_then(f), reason: vote.reason, strength: vote.strength })
+            }
             ("SELL", Some(_)) => order = Some(Order::Sell),
             (_, Some(o)) => {
                 // Worked out from this bar's close, after its own check: in force from the next bar.
@@ -212,12 +322,22 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
             }
             _ => {}
         }
+        // The account at this bar's close: the open position is marked at the close.
+        if bar.time >= cfg.trade_from && bar.close > 0.0 {
+            let from = *hold_from.get_or_insert(bar.close);
+            in_market += open.is_some() as usize;
+            curve.push(Point { time: bar.time, value: pyround(cfg.capital + booked + open.as_ref().map_or(0.0, |o| (bar.close - o.entry) * o.qty as f64), 2) });
+            hold.push(Point { time: bar.time, value: pyround(cfg.capital * bar.close / from, 2) });
+        }
     }
     if let (Some(o), Some(last)) = (open.take(), bars.last()) {
         close(o, bars.len() - 1, last.close, "end of data", &mut booked, &mut markers);
     }
+    if let Some(last) = curve.last_mut() {
+        last.value = pyround(cfg.capital + booked, 2);
+    }
     let wins = trades.iter().filter(|t| t.pnl > 0.0).count();
-    json!({
+    let out = json!({
         "simulated": true,
         "mode": "single",
         "partial": partial,
@@ -228,6 +348,7 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
         "votes": votes,
         "abstained": abstained,
         "skipped_entries": skipped,
+        "outside_hours": closed_out,
         "stops_raised": raised,
         "booked": booked,
         "total_return_pct": if cfg.capital > 0.0 { pyround(booked / cfg.capital * 100.0, 3) } else { 0.0 },
@@ -237,7 +358,71 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
         "win_rate": if trades.is_empty() { Value::Null } else { json!(pyround(wins as f64 / trades.len() as f64, 4)) },
         "markers": markers,
         "equity": equity,
-    })
+        "data_from": bars.first().map(|b| b.time),
+        "data_to": bars.last().map(|b| b.time),
+        // The newest candles, for the chart.
+        "candles": bars[bars.len().saturating_sub(SHOWN_BARS)..],
+    });
+    let traded_bars = curve.len();
+    Replay { out, trades, curve, hold, capital: cfg.capital, in_market, traded_bars }
+}
+
+/// One symbol of a finished (or stopped) run.
+pub struct SymbolRun {
+    pub symbol: String,
+    pub replay: Replay,
+}
+
+/// The stored status, summary and payload of a run from each symbol's replay. `requested`
+/// is every symbol asked for; one that was never reached makes the run partial.
+pub fn assemble(requested: &[String], runs: Vec<SymbolRun>, capital: f64, cancelled: bool) -> (&'static str, Value, Value) {
+    // Partial: the time budget ran out, the run was cancelled, or a symbol was never reached.
+    let partial = cancelled || runs.len() < requested.len() || runs.iter().any(|r| r.replay.out["partial"] == true);
+    let all: Vec<&Trade> = runs.iter().flat_map(|r| &r.replay.trades).collect();
+    let curves: Vec<(&[Point], f64)> = runs.iter().map(|r| (r.replay.curve.as_slice(), r.replay.capital)).collect();
+    let holds: Vec<(&[Point], f64)> = runs.iter().map(|r| (r.replay.hold.as_slice(), r.replay.capital)).collect();
+    // Capital kept for a symbol that was never reached still counts as cash.
+    let idle = capital - runs.iter().map(|r| r.replay.capital).sum::<f64>();
+    let with_idle = |mut c: Vec<Point>| {
+        c.iter_mut().for_each(|p| p.value = pyround(p.value + idle, 2));
+        c
+    };
+    let (equity, hold) = (with_idle(stats::merge(&curves)), with_idle(stats::merge(&holds)));
+    let (in_market, traded): (usize, usize) = runs.iter().fold((0, 0), |a, r| (a.0 + r.replay.in_market, a.1 + r.replay.traded_bars));
+    let metrics = stats::metrics(&all, &equity, capital, &hold, (traded > 0).then(|| in_market as f64 / traded as f64));
+    let wins = all.iter().filter(|t| t.pnl > 0.0).count();
+    let booked: f64 = all.iter().map(|t| t.pnl).sum();
+    let summary = json!({
+        "symbols": requested, "trades": all.len(), "wins": wins as f64, "booked": pyround(booked, 2),
+        "total_return_pct": pyround(booked / capital * 100.0, 3),
+        "win_rate": if all.is_empty() { Value::Null } else { json!(pyround(wins as f64 / all.len() as f64, 4)) },
+        "bars": runs.iter().map(|r| r.replay.out["bars"].as_f64().unwrap_or(0.0)).sum::<f64>(),
+        "partial": partial,
+        "sharpe": metrics["sharpe"], "max_drawdown_pct": metrics["max_drawdown_pct"],
+    });
+    let symbols: Vec<Value> = runs
+        .into_iter()
+        .map(|r| {
+            let Replay { mut out, trades, curve, hold, capital, in_market, traded_bars } = r.replay;
+            out["metrics"] = stats::metrics(&trades.iter().collect::<Vec<_>>(), &curve, capital, &hold, (traded_bars > 0).then(|| in_market as f64 / traded_bars as f64));
+            out["equity_curve"] = json!(stats::thin(&curve, SYMBOL_CURVE_POINTS));
+            json!({"symbol": r.symbol, "result": out})
+        })
+        .collect();
+    let result = json!({
+        "symbols": symbols,
+        "partial": partial,
+        "metrics": metrics,
+        "equity": stats::thin(&equity, CURVE_POINTS),
+        "buy_hold": stats::thin(&hold, CURVE_POINTS),
+        "drawdown": stats::thin(&stats::drawdown(&equity), CURVE_POINTS),
+    });
+    let status = match (cancelled, partial) {
+        (true, _) => "cancelled",
+        (_, true) => "partial",
+        _ => "done",
+    };
+    (status, summary, result)
 }
 
 #[cfg(test)]
@@ -252,7 +437,7 @@ mod tests {
     }
 
     fn cfg() -> Config {
-        Config { capital: 10_000.0, position_pct: 0.1, exits: SimExits::default(), budget: None, ctl: None }
+        Config::new(10_000.0, 0.1, SimExits::default())
     }
 
     /// Buys on bar 20 (so the fill is bar 21's open) with `levels`, then does `holding`.
@@ -442,5 +627,99 @@ mod tests {
         ctl.cancel.store(true, Ordering::Relaxed);
         let out = run_single(&bars, &script("", ""), &HashMap::new(), &watched);
         assert_eq!((out["partial"].as_bool(), out["trades"].as_array().unwrap().len()), (Some(true), 0));
+    }
+
+    /// 15-minute bars from 09:30 in New York on Monday 2024-01-08: 26 to the session, bar 25 the last.
+    fn monday(n: usize) -> Vec<Bar> {
+        let mut bars = flat(n, 100.0);
+        bars.iter_mut().enumerate().for_each(|(i, b)| b.time = 1_704_724_200 + i as i64 * 900);
+        bars
+    }
+
+    fn buys_at(bar: usize) -> Compiled {
+        strategy::compile(&format!(r#"fn signal() {{ if atr(14) < 0.0 {{ return hold(); }} if bar_index() == {bar} && !in_position() {{ return buy(1.0, "go"); }} hold() }}"#)).unwrap()
+    }
+
+    #[test]
+    fn commission_and_slippage_come_out_of_every_trade() {
+        let mut bars = flat(40, 100.0);
+        bars[30].high = 104.5;
+        let free = run(&bars, &script("", ""));
+        assert_eq!((only_trade(&free)["pnl"].as_f64(), only_trade(&free)["costs"].as_f64()), (Some(30.0), Some(0.0)));
+        // 10 basis points a fill and $1 an order: in at 100.10, out at the 103.10 target less 0.1%.
+        let out = run_single(&bars, &script("", ""), &HashMap::new(), &Config { commission: 1.0, slippage_bps: 10.0, ..cfg() });
+        let t = only_trade(&out);
+        assert_eq!((t["entry_price"].as_f64(), t["target"].as_f64(), t["exit_price"].as_f64(), t["qty"].as_i64()), (Some(100.1), Some(103.1), Some(102.9969), Some(9)));
+        assert_eq!((t["pnl"].as_f64(), t["costs"].as_f64(), out["booked"].as_f64()), (Some(24.07), Some(3.83), Some(24.07)));
+    }
+
+    #[test]
+    fn the_users_sizing_rule_sizes_the_entry_when_asked() {
+        use crate::params::{SizingMethod, TradeParams};
+        let rule = AnalysisParams { sizing_method: SizingMethod::FixedUsd, fixed_usd: 500.0, max_position_pct: 10.0, ..TradeParams::code_defaults().analysis() };
+        let out = run_single(&flat(40, 100.0), &script("", ""), &HashMap::new(), &Config { sizing: Some(rule), ..cfg() });
+        assert_eq!(only_trade(&out)["qty"].as_i64(), Some(5));
+        assert_eq!(only_trade(&run(&flat(40, 100.0), &script("", "")))["qty"].as_i64(), Some(10));
+    }
+
+    #[test]
+    fn market_hours_stop_late_entries_and_flatten_before_the_close() {
+        let hours = Config { session: Some(Session { cutoff_minutes: 15, flatten_minutes: 10 }), ..cfg() };
+        assert_eq!((session_clock(1_704_724_200), session_clock(1_704_724_200 - 60).1, session_clock(1_704_724_200 + 5 * 86_400).1), ((6 * 3600 + 1800, true), false, false));
+        // A vote on bar 20 fills at 14:45 and is out at the close of the 15:45 bar, which reaches 15:50.
+        let bars = monday(40);
+        let out = run_single(&bars, &buys_at(20), &HashMap::new(), &hours);
+        let t = only_trade(&out);
+        assert_eq!((t["exit_reason"].as_str(), t["entry_time"].as_i64(), t["exit_time"].as_i64(), t["bars_held"].as_u64()), (Some("flatten"), Some(bars[21].time), Some(bars[25].time), Some(4)));
+        // A fill at 15:45 is inside the 15-minute cutoff, and one at 16:15 is after the close.
+        for late in [24, 26] {
+            let out = run_single(&bars, &buys_at(late), &HashMap::new(), &hours);
+            assert_eq!((out["trades"].as_array().unwrap().len(), out["outside_hours"].as_u64()), (0, Some(1)), "bar {late}");
+        }
+        // Without the rule the same votes trade, as before.
+        assert_eq!(run(&bars, &buys_at(24))["trades"].as_array().unwrap().len(), 1);
+        // No bar between the entry and the next morning: out at that morning's open.
+        let mut gap = monday(24);
+        gap[23].time = bars[0].time + 86_400;
+        gap[23].open = 101.0;
+        let t = run_single(&gap, &buys_at(20), &HashMap::new(), &hours);
+        let t = only_trade(&t);
+        assert_eq!((t["exit_reason"].as_str(), t["exit_price"].as_f64(), t["pnl"].as_f64()), (Some("flatten"), Some(101.0), Some(10.0)));
+    }
+
+    #[test]
+    fn bars_before_the_start_only_warm_up_and_the_curves_begin_there() {
+        let bars = flat(40, 100.0);
+        let late = replay(&bars, &script("", ""), &HashMap::new(), &Config { trade_from: bars[30].time, ..cfg() });
+        assert_eq!((late.trades.len(), late.curve.len(), late.hold[0].value, late.curve[0].time), (0, 10, 10_000.0, bars[30].time));
+        // From the start, the curve marks the open position at each close and ends on the booked profit.
+        let mut bars = flat(40, 100.0);
+        (bars[25].low, bars[25].close, bars[30].high) = (99.0, 99.5, 104.5);
+        let all = replay(&bars, &script("", ""), &HashMap::new(), &cfg());
+        assert_eq!((all.curve.len(), all.curve[25].value, all.curve[39].value, all.in_market), (40, 9_995.0, 10_030.0, 9));
+        assert_eq!((all.trades[0].mae_pct, all.trades[0].mfe_pct), (-1.0, 3.0));
+        assert_eq!(all.out["candles"].as_array().unwrap().len(), 40);
+    }
+
+    #[test]
+    fn a_run_adds_its_symbols_up_and_says_when_it_is_partial() {
+        let mut bars = flat(40, 100.0);
+        bars[30].high = 104.5;
+        let half = Config { capital: 5_000.0, ..cfg() };
+        let one = |symbol: &str| SymbolRun { symbol: symbol.into(), replay: replay(&bars, &script("", ""), &HashMap::new(), &half) };
+        let asked = vec!["AAA".to_string(), "BBB".to_string()];
+        let (status, summary, result) = assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, false);
+        // 5 shares each, 3 a share: 15 a symbol.
+        assert_eq!((status, summary["trades"].as_u64(), summary["booked"].as_f64(), summary["partial"].as_bool()), ("done", Some(2), Some(30.0), Some(false)));
+        assert_eq!((result["metrics"]["trades"].as_u64(), result["metrics"]["total_return_pct"].as_f64(), result["metrics"]["win_rate"].as_f64()), (Some(2), Some(0.3), Some(1.0)));
+        let last = |key: &str| result[key].as_array().unwrap().last().unwrap()["value"].as_f64();
+        assert_eq!((last("equity"), last("buy_hold"), last("drawdown")), (Some(10_030.0), Some(10_000.0), Some(0.0)));
+        assert_eq!(result["symbols"][1]["result"]["metrics"]["booked"].as_f64(), Some(15.0));
+        assert!(result["symbols"][0]["result"]["equity_curve"].as_array().unwrap().len() == 40);
+        // A symbol that was never reached: the run is partial and its capital stays as cash.
+        let three = vec!["AAA".to_string(), "BBB".to_string(), "CCC".to_string()];
+        let (status, summary, result) = assemble(&three, vec![one("AAA"), one("BBB")], 15_000.0, false);
+        assert_eq!((status, summary["partial"].as_bool(), result["equity"].as_array().unwrap().last().unwrap()["value"].as_f64()), ("partial", Some(true), Some(15_030.0)));
+        assert_eq!(assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, true).0, "cancelled");
     }
 }

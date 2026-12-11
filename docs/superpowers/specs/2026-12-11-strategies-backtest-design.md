@@ -587,6 +587,34 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
     database and collides no more often.
 21. If autopilot buys a symbol a second time while holding it, the newer buy decides who
     may raise the stop (both lots' stops move together, as the trailing rule does today).
+22. Backtest jobs: `POST /api/desk/backtests` answers at once with the `running` row
+    and the page polls it; `"wait": true` holds the request until the run ends. A run
+    ends `done`, `partial` (out of time), `cancelled` or `failed` (the row then has
+    `error`). The cancel switch and progress live in memory, so a `running` row left by
+    a restart reads as `failed`. Deleting a running run cancels it.
+23. Backtest costs: `commission` is dollars per order (a round trip pays it twice) and
+    `slippage_bps` is lost on every fill, stops and targets included. Both default to 0.
+24. Backtest sizing is a fixed share of the starting capital per trade unless the run
+    asks for `"sizing": "rules"`; then the user's sizing rule sizes each entry, with the
+    vote's strength standing in for confidence in single mode. Size is always worked out
+    from the starting capital, not the running balance, so trades do not depend on their
+    order (the Monte Carlo resampling relies on that).
+25. Market hours in a backtest (intraday bars only): besides the entry cutoff and the
+    flatten, a vote fills only inside the regular session (09:30 to 16:00 New York,
+    Monday to Friday), because live autopilot only trades while the market is open and a
+    fill after hours would be held overnight. A position is closed at the close of the
+    bar that reaches the flatten time, or at the next open if no bar comes before it.
+    Holidays and half days are not known. The demo market never closes, so runs on it
+    skip the rule unless the request says `"session": true`.
+26. `start` keeps earlier bars as indicator warm-up and trades from that date; `end`
+    drops later bars. `exits` in the request may change the four stop and target sizes
+    for the run, inside the same bounds as the trading rules.
+27. Metrics: Sharpe and Sortino come from day-over-day account returns (New York days)
+    times the square root of 252. A yearly return, and so Calmar, is given only for 30
+    days of data or more. The drawdown length is in days, from the high to the recovery
+    or the end of the data. Returns by weekday and by hour are by entry time.
+28. A stored run keeps the newest 2,000 candles a symbol (`candles`; `bars` stays the
+    count it was), 1,000 points of each run curve and 300 of each symbol's.
 
 ## Sources
 

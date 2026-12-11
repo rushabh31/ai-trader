@@ -635,6 +635,24 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
     weekends) is read as warm-up. With no start the fetch looks back six years. A symbol
     with no data fails the run with the reason. A stored run lists the newest 2,000
     trades a symbol (`trades_total` has the count); its numbers count them all.
+33. Sweep: `"sweep": [{"param", "values"}]` or `{"param", "from", "to", "step"}`, one
+    or two inputs, 2 to 400 combinations, for one strategy (not a set). The cells replay
+    the bars the run itself loaded, inside 120 seconds for the whole grid; out of time,
+    the sweep and the run are marked partial and no overfitting estimate is given. The
+    best cell is the one with the highest Sharpe ratio.
+34. Overfitting estimate: the days are cut into up to 8 blocks (fewer for short runs,
+    none under 8 days), each setting is scored by its Sharpe ratio on daily returns, and
+    the answer is how often the best setting in sample lands in the bottom half out of
+    sample.
+35. Deflated Sharpe: on daily returns. The trial count is kept in the stored runs'
+    `config.trials` (this run, its sweep cells, and the most any stored run of the same
+    strategy had), so it needs no new table; dropping all of a strategy's stored runs
+    resets it, which flatters the number. The spread of the trials' Sharpe ratios comes
+    from the sweep's cells when there is a sweep, and otherwise is what a skill-less
+    ratio has over that many days. With one trial it is the probabilistic Sharpe ratio.
+36. Monte Carlo runs on every run with two trades or more: 1,000 reshuffles with
+    replacement, a fixed seed (the same run gives the same numbers), and the chance the
+    account is ever down more than `mc_loss_pct` (default 10) of the starting capital.
 
 ## Sources
 

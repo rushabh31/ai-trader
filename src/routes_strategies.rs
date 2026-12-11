@@ -18,7 +18,7 @@
 //! - `GET/POST /api/desk/backtests`, `GET/DELETE /api/desk/backtests/:id`. `POST`
 //!   `{"strategy_id" | "source", "symbols", "timeframe"?, "capital"?, "position_pct"?,
 //!   "params"?, "commission"?, "slippage_bps"?, "sizing"? ("fixed" | "rules"), "session"?,
-//!   "start"?, "end"?, "bars"? (up to 20,000 a symbol), "exits"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
+//!   "start"?, "end"?, "bars"? (up to 20,000 a symbol), "exits"?, "sweep"?, "mc_loss_pct"?, "wait"?}` runs one strategy alone on each symbol as a background job (one
 //!   per user) and stores the result. It answers at once with the `running` row, and `GET`
 //!   on the id then shows `progress`; with `"wait": true` it answers with the finished run.
 //!   A run ends `done`, `partial` (out of time), `cancelled` or `failed` (with `error`).
@@ -63,6 +63,9 @@ const DEFAULT_SYMBOL: &str = "SPY";
 /// Wall-clock limits: a dry run, and one symbol of a backtest. Past them the answer is partial.
 const CHECK_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 const SYMBOL_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+/// A sweep's own limits: its cells, and the time for all of them together.
+const MAX_SWEEP_CELLS: usize = 400;
+const SWEEP_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// What a run tests: one strategy with its inputs, or a set with or without the technical voice.
 enum What {
@@ -262,6 +265,35 @@ async fn check(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> 
     Ok(Json(json!({"ok": true, "params": out.1, "vote": if n > 0 { json!(out.0) } else { Value::Null }, "votes": out.2, "bars": n, "symbol": symbol, "timeframe": tf})))
 }
 
+/// The inputs a run sweeps: `[{"param", "values": [..]}]` or `{"param", "from", "to",
+/// "step"}`, one or two of them, at most `MAX_SWEEP_CELLS` combinations.
+fn sweep_of(v: &Value) -> Result<Vec<(String, Vec<f64>)>, AuthError> {
+    let bad = |detail: &str| invalid("sweep", detail);
+    let axes = match v.get("sweep") {
+        None | Some(Value::Null) => return Ok(vec![]),
+        Some(Value::Array(a)) if (1..=2).contains(&a.len()) => a,
+        Some(_) => return Err(bad("sweep is a list of one or two inputs to vary")),
+    };
+    let mut out = vec![];
+    for axis in axes {
+        let param = axis.get("param").and_then(Value::as_str).filter(|p| !p.is_empty()).ok_or_else(|| bad("each swept input needs its param name"))?;
+        let number = |key: &str| axis.get(key).and_then(Value::as_f64).filter(|x| x.is_finite());
+        let values: Vec<f64> = match (axis.get("values").and_then(Value::as_array), number("from"), number("to"), number("step")) {
+            (Some(list), ..) => list.iter().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect(),
+            (None, Some(from), Some(to), Some(step)) if step > 0.0 && to >= from && (to - from) / step < MAX_SWEEP_CELLS as f64 => (0..=((to - from) / step + 1e-9) as usize).map(|k| pyround(from + k as f64 * step, 6)).collect(),
+            _ => return Err(bad("each swept input needs values, or from, to and a step above zero")),
+        };
+        if values.is_empty() || out.iter().any(|(p, _): &(String, Vec<f64>)| p == param) {
+            return Err(bad("each swept input needs at least one value, and a name of its own"));
+        }
+        out.push((param.to_string(), values));
+    }
+    match out.iter().map(|a| a.1.len()).product::<usize>() {
+        cells if cells < 2 || cells > MAX_SWEEP_CELLS => Err(bad(&format!("a sweep has 2 to {MAX_SWEEP_CELLS} combinations"))),
+        _ => Ok(out),
+    }
+}
+
 /// A stored run, with the live progress of the user's running job laid over it.
 fn row(s: &StrategiesState, user: UserId, id: i64) -> Result<Value, AuthError> {
     let mut run = strategies::get_backtest(&s.auth.db, user, id)?;
@@ -423,6 +455,12 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     if start.zip(end).is_some_and(|(a, b)| a >= b) {
         return Err(invalid("end", "end must be after start"));
     }
+    let loss_pct = number("mc_loss_pct", 10.0, 1.0, 100.0)?;
+    let axes = sweep_of(&v)?;
+    if !axes.is_empty() && !matches!(what, What::One(..)) {
+        return Err(invalid("sweep", "A sweep tests one strategy, not a set"));
+    }
+    let cells: usize = if axes.is_empty() { 0 } else { axes.iter().map(|a| a.1.len()).product() };
     let bar_seconds = market_feed::timeframe(&tf).map_or(900, |t| t.1);
     // A date range is read in full, up to the most a backtest reads; without one, the newest bars.
     let depth = number("bars", if start.is_some() { market_feed::BACKTEST_MAX_BARS as f64 } else { BACKTEST_BARS as f64 }, 100.0, market_feed::BACKTEST_MAX_BARS as f64)? as usize;
@@ -445,14 +483,18 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         trade_from: start.unwrap_or(0),
         ..backtest::Config::new(capital / symbols.len() as f64, position_pct, exits)
     };
-    let config = json!({
+    let mut config = json!({
         "mode": if strategy_ids.is_some() { "set" } else { "single" }, "strategy_id": strategy_id, "strategy_ids": strategy_ids, "strategy": name,
         "technical": matches!(what, What::Set(_, true)), "min_confidence": gates.min_confidence, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params,
         "commission": commission, "slippage_bps": slippage_bps, "sizing": if cfg.sizing.is_some() { "rules" } else { "fixed" },
         "session": session.map(|s| json!({"entry_cutoff_minutes": s.cutoff_minutes, "flatten_minutes": s.flatten_minutes})),
-        "start": start, "end": end, "bars": depth,
+        "start": start, "end": end, "bars": depth, "mc_loss_pct": loss_pct,
+        "sweep": axes.iter().map(|(param, values)| json!({"param": param, "values": values})).collect::<Vec<_>>(),
         "exits": {"method": if exits.percent { "percent" } else { "atr" }, "atr_stop_mult": exits.stop_mult, "atr_target_mult": exits.target_mult, "stop_loss_pct": exits.stop_pct, "take_profit_pct": exits.target_pct},
     });
+    // Every earlier run of the same strategy, and every cell of this sweep, is one more try.
+    let trials = strategies::trials(&s.auth.db, user.id, &config)? + 1 + cells;
+    config["trials"] = json!(trials);
     let run_name = format!("{name} on {}", symbols.join(", "));
     // One running job per user. The slot is taken with the row, so two requests cannot both start.
     let id = {
@@ -475,30 +517,43 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
             }
             loaded.push((symbol.clone(), got.bars));
         }
-        ctl.total.store(loaded.iter().map(|l| l.1.len() as u64).sum(), Ordering::Relaxed);
+        ctl.total.store(loaded.iter().map(|l| l.1.len() as u64).sum::<u64>() * (1 + cells as u64), Ordering::Relaxed);
         let watch = ctl.clone();
-        let (runs, score) = tokio::task::spawn_blocking(move || match what {
+        let (runs, score, swept) = tokio::task::spawn_blocking(move || match what {
             What::One(compiled, run_params) => {
                 let mut out = vec![];
-                for (symbol, bars) in loaded {
+                for (symbol, bars) in &loaded {
                     if watch.cancelled() {
                         break;
                     }
-                    out.push(backtest::SymbolRun { symbol, replay: backtest::replay(&bars, &compiled, &run_params, &cfg) });
+                    out.push(backtest::SymbolRun { symbol: symbol.clone(), replay: backtest::replay(bars, &compiled, &run_params, &cfg) });
                 }
-                (out, None)
+                // The sweep replays the same bars, so its cells differ only by their inputs.
+                let swept = (!axes.is_empty() && !watch.cancelled()).then(|| backtest::sweep(&loaded, &compiled, &run_params, &axes, &cfg, SWEEP_BUDGET));
+                (out, None, swept)
             }
             What::Set(voices, technical) => {
                 // The score is learned under the run's exits: they are the label's barriers.
                 let (runs, score) = backtest::replay_set(&loaded, &backtest::SetPlan { voices: &voices, technical, rules: &exit_rules, min_confidence }, &cfg);
-                (runs, Some(score))
+                (runs, Some(score), None)
             }
         })
         .await?;
-        let (status, summary, mut result) = backtest::assemble(&symbols, runs, capital, ctl.cancelled());
+        let (swept, trial_sharpes) = swept.unzip();
+        let luck = backtest::Luck { trials, trial_sharpes: trial_sharpes.unwrap_or_default(), loss_pct };
+        let (mut status, mut summary, mut result) = backtest::assemble(&symbols, runs, capital, ctl.cancelled(), &luck);
         if let Some(score) = score {
             result["ensemble"] = score;
         }
+        if let Some(swept) = swept {
+            // A sweep cut short leaves the run itself whole, but the job did not finish.
+            if swept["partial"] == true && status == "done" {
+                (status, summary["partial"], result["partial"]) = ("partial", json!(true), json!(true));
+            }
+            result["metrics"]["overfitting"] = swept["overfitting"].clone();
+            result["sweep"] = swept;
+        }
+        summary["deflated_sharpe"] = result["metrics"]["deflated_sharpe"].clone();
         anyhow::Ok((status, summary, result))
     };
     let (db, jobs, uid) = (s.auth.db.clone(), s.jobs.clone(), user.id);
@@ -881,5 +936,44 @@ mod tests {
         assert!(one["data_from"].as_i64().unwrap() < start.timestamp() - 400 * 900, "{}", run["summary"]);
         assert!(one["trades"].as_array().unwrap().iter().all(|t| t["entry_time"].as_i64().unwrap() > start.timestamp()));
         assert!(run["result"]["equity"][0]["time"].as_i64().unwrap() >= start.timestamp());
+    }
+
+    #[tokio::test]
+    async fn a_sweep_a_monte_carlo_and_the_count_of_tries() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let uri = "/api/desk/backtests";
+        let source = r#"let n = param("n", 20, 5, 100); fn signal() { if in_position() { if close() < sma(n) { return sell(0.5, "under"); } return hold(); } if close() > highest(n, 1) { return buy(0.7, "new high"); } hold() }"#;
+        let (_, made) = call(&f, Some(&u), "POST", BASE, json!({"name": "High", "source": source})).await;
+        let body = |extra: Value| {
+            let mut b = json!({"strategy_id": made["id"], "symbols": ["AAPL"], "capital": 50000, "wait": true});
+            b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            b
+        };
+        for bad in [json!({"sweep": "n"}), json!({"sweep": [{"param": "n", "values": [10]}]}), json!({"sweep": [{"param": "n", "from": 1, "to": 500, "step": 1}]}), json!({"sweep": [{"param": "n", "values": [10, 20]}, {"param": "n", "values": [1, 2]}]}), json!({"sweep": [{"values": [1, 2]}]})] {
+            let (st, e) = call(&f, Some(&u), "POST", uri, body(bad)).await;
+            assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("sweep")), "{e}");
+        }
+        // A plain run is one try, and always has its Monte Carlo.
+        let (_, first) = call(&f, Some(&u), "POST", uri, body(json!({"bars": 3000}))).await;
+        assert_eq!((first["config"]["trials"].as_u64(), first["result"]["metrics"]["trials"].as_u64()), (Some(1), Some(1)), "{}", first["summary"]);
+        let mc = &first["result"]["monte_carlo"];
+        assert_eq!((mc["runs"].as_u64(), mc["loss_pct"].as_f64(), mc["trades"].as_u64()), (Some(1000), Some(10.0), first["summary"]["trades"].as_u64()), "{mc}");
+        let plain = first["result"]["metrics"]["deflated_sharpe"].as_f64().unwrap();
+        // A sweep of four more: five tries on top of the first, a grid, and a lower deflated Sharpe.
+        let (_, swept) = call(&f, Some(&u), "POST", uri, body(json!({"bars": 3000, "sweep": [{"param": "n", "from": 10, "to": 40, "step": 10}], "mc_loss_pct": 2}))).await;
+        let sweep = &swept["result"]["sweep"];
+        assert_eq!((swept["status"].as_str(), swept["config"]["trials"].as_u64(), sweep["cells"].as_array().map(Vec::len), sweep["partial"].as_bool()), (Some("done"), Some(6), Some(4), Some(false)), "{}", swept["summary"]);
+        assert_eq!((&sweep["params"], &sweep["cells"][1]["values"]), (&json!([{"param": "n", "values": [10.0, 20.0, 30.0, 40.0]}]), &json!([20.0])));
+        // The cell at the stored value is the run itself.
+        assert_eq!(sweep["cells"][1]["total_return_pct"], swept["result"]["metrics"]["total_return_pct"]);
+        assert!(swept["result"]["metrics"]["deflated_sharpe"].as_f64().unwrap() <= plain, "{} vs {plain}", swept["result"]["metrics"]["deflated_sharpe"]);
+        assert_eq!((swept["result"]["monte_carlo"]["loss_pct"].as_f64(), &swept["result"]["metrics"]["overfitting"]), (Some(2.0), &sweep["overfitting"]));
+        assert!(sweep["overfitting"].as_f64().is_some_and(|p| (0.0..=1.0).contains(&p)), "{sweep}");
+        // The next plain run knows about all six, and a set cannot be swept.
+        let (_, third) = call(&f, Some(&u), "POST", uri, body(json!({}))).await;
+        assert_eq!(third["config"]["trials"].as_u64(), Some(7));
+        let (st, e) = call(&f, Some(&u), "POST", uri, json!({"mode": "set", "strategy_ids": [made["id"]], "symbols": ["AAPL"], "sweep": [{"param": "n", "values": [10, 20]}]})).await;
+        assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("sweep")), "{e}");
     }
 }

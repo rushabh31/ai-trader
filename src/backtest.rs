@@ -38,6 +38,8 @@ const CURVE_POINTS: usize = 1000;
 const SYMBOL_CURVE_POINTS: usize = 300;
 /// The newest trades of a symbol a stored run lists; its numbers still count them all.
 const STORED_TRADES: usize = 2000;
+/// Fixed, so the same run gives the same Monte Carlo numbers every time.
+const MONTE_CARLO_SEED: u64 = 20_261_211;
 /// The bars the sizing rule's volatility is measured over, as the live analysis does.
 const VOLATILITY_BARS: usize = 600;
 /// The bars the built-in technical voice reads, as the live analysis does.
@@ -701,6 +703,73 @@ pub fn replay_set(symbols: &[(String, Vec<Bar>)], plan: &SetPlan, cfg: &Config) 
     (runs, score)
 }
 
+/// What the "is it luck?" numbers need besides the run itself.
+pub struct Luck {
+    /// How many times this strategy has been tried, this run and its sweep cells included.
+    pub trials: usize,
+    /// The per-day Sharpe ratios of those tries, when known (a sweep's cells).
+    pub trial_sharpes: Vec<f64>,
+    /// Monte Carlo reports the chance of ever being down more than this percent.
+    pub loss_pct: f64,
+}
+
+impl Luck {
+    #[cfg(test)]
+    fn one() -> Self {
+        Luck { trials: 1, trial_sharpes: vec![], loss_pct: 10.0 }
+    }
+}
+
+/// The run's account curve from each symbol's.
+fn account(runs: &[SymbolRun]) -> Vec<Point> {
+    stats::merge(&runs.iter().map(|r| (r.replay.curve.as_slice(), r.replay.capital)).collect::<Vec<_>>())
+}
+
+/// Replay the strategy once for every combination of the swept inputs (at most two
+/// inputs), over bars already loaded. Returns the `sweep` object of the result, with the
+/// overfitting estimate, and each cell's per-day Sharpe ratio. Out of time or cancelled,
+/// the sweep is marked partial and no overfitting estimate is given.
+pub fn sweep(symbols: &[(String, Vec<Bar>)], strategy: &Compiled, base: &HashMap<String, f64>, axes: &[(String, Vec<f64>)], cfg: &Config, budget: Duration) -> (Value, Vec<f64>) {
+    let started = Instant::now();
+    let capital = cfg.capital * symbols.len() as f64;
+    let second: Vec<Option<f64>> = axes.get(1).map_or(vec![None], |a| a.1.iter().copied().map(Some).collect());
+    let (mut cells, mut daily, mut sharpes, mut partial) = (vec![], vec![], vec![], false);
+    'grid: for a in &axes[0].1 {
+        for b in &second {
+            let mut params = base.clone();
+            params.insert(axes[0].0.clone(), *a);
+            if let (Some(axis), Some(b)) = (axes.get(1), b) {
+                params.insert(axis.0.clone(), *b);
+            }
+            let left = budget.saturating_sub(started.elapsed());
+            let cell = Config { budget: Some(cfg.budget.map_or(left, |own| own.min(left))), ..cfg.clone() };
+            let runs: Vec<SymbolRun> = symbols.iter().map(|(symbol, bars)| SymbolRun { symbol: symbol.clone(), replay: replay(bars, strategy, &params, &cell) }).collect();
+            if left.is_zero() || runs.iter().any(|r| r.replay.out["partial"] == true) {
+                partial = true;
+                break 'grid;
+            }
+            let (curve, trades) = (account(&runs), runs.iter().flat_map(|r| &r.replay.trades).collect::<Vec<_>>());
+            let m = stats::metrics(&trades, &curve, capital, &[], None);
+            let returns = stats::daily_returns(&curve, capital);
+            sharpes.push(stats::sharpe_per_day(&returns).unwrap_or(0.0));
+            daily.push(returns);
+            cells.push(json!({
+                "values": std::iter::once(*a).chain(*b).collect::<Vec<_>>(),
+                "trades": m["trades"], "total_return_pct": m["total_return_pct"], "sharpe": m["sharpe"], "max_drawdown_pct": m["max_drawdown_pct"], "win_rate": m["win_rate"], "profit_factor": m["profit_factor"],
+            }));
+        }
+    }
+    let best = (0..cells.len()).max_by(|x, y| sharpes[*x].total_cmp(&sharpes[*y]));
+    let out = json!({
+        "params": axes.iter().map(|(param, values)| json!({"param": param, "values": values})).collect::<Vec<_>>(),
+        "cells": cells,
+        "best": best,
+        "partial": partial,
+        "overfitting": if partial { Value::Null } else { stats::num(stats::overfitting(&daily), 3) },
+    });
+    (out, sharpes)
+}
+
 /// One symbol of a finished (or stopped) run.
 pub struct SymbolRun {
     pub symbol: String,
@@ -709,11 +778,10 @@ pub struct SymbolRun {
 
 /// The stored status, summary and payload of a run from each symbol's replay. `requested`
 /// is every symbol asked for; one that was never reached makes the run partial.
-pub fn assemble(requested: &[String], runs: Vec<SymbolRun>, capital: f64, cancelled: bool) -> (&'static str, Value, Value) {
+pub fn assemble(requested: &[String], runs: Vec<SymbolRun>, capital: f64, cancelled: bool, luck: &Luck) -> (&'static str, Value, Value) {
     // Partial: the time budget ran out, the run was cancelled, or a symbol was never reached.
     let partial = cancelled || runs.len() < requested.len() || runs.iter().any(|r| r.replay.out["partial"] == true);
     let all: Vec<&Trade> = runs.iter().flat_map(|r| &r.replay.trades).collect();
-    let curves: Vec<(&[Point], f64)> = runs.iter().map(|r| (r.replay.curve.as_slice(), r.replay.capital)).collect();
     let holds: Vec<(&[Point], f64)> = runs.iter().map(|r| (r.replay.hold.as_slice(), r.replay.capital)).collect();
     // Capital kept for a symbol that was never reached still counts as cash.
     let idle = capital - runs.iter().map(|r| r.replay.capital).sum::<f64>();
@@ -721,9 +789,14 @@ pub fn assemble(requested: &[String], runs: Vec<SymbolRun>, capital: f64, cancel
         c.iter_mut().for_each(|p| p.value = pyround(p.value + idle, 2));
         c
     };
-    let (equity, hold) = (with_idle(stats::merge(&curves)), with_idle(stats::merge(&holds)));
+    let (equity, hold) = (with_idle(account(&runs)), with_idle(stats::merge(&holds)));
     let (in_market, traded): (usize, usize) = runs.iter().fold((0, 0), |a, r| (a.0 + r.replay.in_market, a.1 + r.replay.traded_bars));
-    let metrics = stats::metrics(&all, &equity, capital, &hold, (traded > 0).then(|| in_market as f64 / traded as f64));
+    let mut metrics = stats::metrics(&all, &equity, capital, &hold, (traded > 0).then(|| in_market as f64 / traded as f64));
+    metrics["trials"] = json!(luck.trials);
+    metrics["deflated_sharpe"] = stats::num(stats::deflated_sharpe(&stats::daily_returns(&equity, capital), luck.trials, &luck.trial_sharpes), 3);
+    let mut in_order: Vec<&Trade> = all.clone();
+    in_order.sort_by_key(|t| t.exit_time);
+    let monte_carlo = stats::monte_carlo(&in_order.iter().map(|t| t.pnl).collect::<Vec<_>>(), capital, luck.loss_pct, MONTE_CARLO_SEED);
     let wins = all.iter().filter(|t| t.pnl > 0.0).count();
     let booked: f64 = all.iter().map(|t| t.pnl).sum();
     let summary = json!({
@@ -760,6 +833,7 @@ pub fn assemble(requested: &[String], runs: Vec<SymbolRun>, capital: f64, cancel
         "equity": stats::thin(&equity, CURVE_POINTS),
         "buy_hold": stats::thin(&hold, CURVE_POINTS),
         "drawdown": stats::thin(&stats::drawdown(&equity), CURVE_POINTS),
+        "monte_carlo": monte_carlo,
     });
     let status = match (cancelled, partial) {
         (true, _) => "cancelled",
@@ -1052,7 +1126,7 @@ mod tests {
         let half = Config { capital: 5_000.0, ..cfg() };
         let one = |symbol: &str| SymbolRun { symbol: symbol.into(), replay: replay(&bars, &script("", ""), &HashMap::new(), &half) };
         let asked = vec!["AAA".to_string(), "BBB".to_string()];
-        let (status, summary, result) = assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, false);
+        let (status, summary, result) = assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, false, &Luck::one());
         // 5 shares each, 3 a share: 15 a symbol.
         assert_eq!((status, summary["trades"].as_u64(), summary["booked"].as_f64(), summary["partial"].as_bool()), ("done", Some(2), Some(30.0), Some(false)));
         assert_eq!((result["metrics"]["trades"].as_u64(), result["metrics"]["total_return_pct"].as_f64(), result["metrics"]["win_rate"].as_f64()), (Some(2), Some(0.3), Some(1.0)));
@@ -1062,9 +1136,9 @@ mod tests {
         assert!(result["symbols"][0]["result"]["equity_curve"].as_array().unwrap().len() == 40);
         // A symbol that was never reached: the run is partial and its capital stays as cash.
         let three = vec!["AAA".to_string(), "BBB".to_string(), "CCC".to_string()];
-        let (status, summary, result) = assemble(&three, vec![one("AAA"), one("BBB")], 15_000.0, false);
+        let (status, summary, result) = assemble(&three, vec![one("AAA"), one("BBB")], 15_000.0, false, &Luck::one());
         assert_eq!((status, summary["partial"].as_bool(), result["equity"].as_array().unwrap().last().unwrap()["value"].as_f64()), ("partial", Some(true), Some(15_030.0)));
-        assert_eq!(assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, true).0, "cancelled");
+        assert_eq!(assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, true, &Luck::one()).0, "cancelled");
     }
 
     /// A repeatable random walk with swings big enough to hit stops and targets.
@@ -1150,5 +1224,26 @@ mod tests {
         }
         // And the futures did differ, so the test could have failed.
         assert_ne!(one[0].replay.curve.last().unwrap().value, two[0].replay.curve.last().unwrap().value);
+    }
+
+    #[test]
+    fn a_sweep_runs_every_combination_and_stops_when_out_of_time() {
+        // Buys on the bar its input names, so each cell is a different trade.
+        let by_input = strategy::compile(r#"let at = param("at", 20, 15, 40); let size = param("size", 1, 1, 3); fn signal() { if atr(14) < 0.0 { return hold(); } if bar_index() == at && !in_position() { return buy(1.0, "go"); } hold() }"#).unwrap();
+        let mut bars = flat(60, 100.0);
+        (bars[26].high, bars[36].low) = (104.5, 96.0);
+        let symbols = vec![("AAA".to_string(), bars)];
+        let axes = vec![("at".to_string(), vec![20.0, 30.0]), ("size".to_string(), vec![1.0, 2.0, 3.0])];
+        let (out, sharpes) = sweep(&symbols, &by_input, &HashMap::new(), &axes, &cfg(), Duration::from_secs(60));
+        let cells = out["cells"].as_array().unwrap();
+        assert_eq!((cells.len(), sharpes.len(), out["partial"].as_bool(), &cells[4]["values"]), (6, 6, Some(false), &json!([30.0, 2.0])));
+        // In at bar 21, the target is hit on bar 26: +30. In at bar 31, the stop on bar 36: bar 26's
+        // spike is still in the ATR (1.21), so the stop is 2.42 under and the loss 24.20.
+        assert_eq!((cells[0]["total_return_pct"].as_f64(), cells[3]["total_return_pct"].as_f64(), out["best"].as_u64().map(|b| b < 3)), (Some(0.3), Some(-0.242), Some(true)));
+        assert_eq!(out["params"][1], json!({"param": "size", "values": [1.0, 2.0, 3.0]}));
+        // One flat day of data is far too little to estimate overfitting from, and it says so.
+        assert_eq!(out["overfitting"], Value::Null);
+        let (out, _) = sweep(&symbols, &by_input, &HashMap::new(), &axes, &cfg(), Duration::ZERO);
+        assert_eq!((out["partial"].as_bool(), out["cells"].as_array().unwrap().len(), &out["overfitting"]), (Some(true), 0, &Value::Null));
     }
 }

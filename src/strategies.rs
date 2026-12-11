@@ -282,6 +282,17 @@ pub fn save_backtest(db: &AuthDb, user: UserId, name: &str, config: &Value, summ
     Ok(id)
 }
 
+/// How many times the user has already tried what `config` tests (the same strategy, or
+/// the same set): the largest `trials` among their stored runs of it, or one a run.
+/// shortcut: only the 20 stored runs are counted, so the number can fall when old runs are dropped and the deflated Sharpe then flatters; keep a counter on the strategy row if that matters.
+pub fn trials(db: &AuthDb, user: UserId, config: &Value) -> Result<usize, AuthError> {
+    let conn = db.connect().map_err(internal)?;
+    let mut stmt = conn.prepare("SELECT config FROM backtests WHERE user_id = ?1").map_err(internal)?;
+    let rows = stmt.query_map(params![user], |r| r.get::<_, String>(0)).map_err(internal)?.collect::<rusqlite::Result<Vec<_>>>().map_err(internal)?;
+    let same: Vec<Value> = rows.iter().filter_map(|c| serde_json::from_str::<Value>(c).ok()).filter(|c| c.get("strategy_id") == config.get("strategy_id") && c.get("strategy_ids") == config.get("strategy_ids")).collect();
+    Ok(same.iter().filter_map(|c| c["trials"].as_u64()).max().map_or(same.len(), |t| (t as usize).max(same.len())))
+}
+
 /// The user's stored runs, newest first, without the full payloads.
 pub fn list_backtests(db: &AuthDb, user: UserId) -> Result<Vec<Value>, AuthError> {
     let conn = db.connect().map_err(internal)?;

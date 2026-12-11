@@ -562,7 +562,7 @@ impl Recorder {
                 tally.right += ((x > 0.0) == (label == 1)) as usize;
             }
         }
-        if self.graded.len() % WEIGHT_EVERY == 0 {
+        if self.graded.len().is_multiple_of(WEIGHT_EVERY) {
             let weights: BTreeMap<&str, f64> = p.votes.iter().map(|v| (v.key.as_str(), pyround(state.weight(&v.key, p_be), 4))).collect();
             self.weights.push(json!({"time": time, "weights": weights}));
         }

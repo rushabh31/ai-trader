@@ -2,6 +2,7 @@
 //! curves in, JSON out. Days, months, weekdays and hours are New York's.
 
 use std::collections::BTreeMap;
+use std::f64::consts::EULER_GAMMA;
 
 use chrono::{DateTime, Datelike, Timelike};
 use chrono_tz::Tz;
@@ -247,6 +248,7 @@ pub fn normal_cdf(x: f64) -> f64 {
 }
 
 /// Its inverse (Acklam's rational approximation, good to 1e-9) for `p` strictly between 0 and 1.
+#[allow(clippy::excessive_precision)] // the coefficients as published
 pub fn normal_inv(p: f64) -> f64 {
     const A: [f64; 6] = [-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00];
     const B: [f64; 5] = [-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01, -1.328068155288572e+01];
@@ -281,9 +283,8 @@ pub fn deflated_sharpe(returns: &[f64], trials: usize, trial_sharpes: &[f64]) ->
     let benchmark = if trials > 1 {
         // Without the attempts' own ratios, the spread a skill-less ratio has over this many days.
         let spread = deviation(trial_sharpes).filter(|d| *d > 0.0).unwrap_or((1.0 / (n - 1.0)).sqrt());
-        const EULER: f64 = 0.577_215_664_9;
         let t = trials as f64;
-        spread * ((1.0 - EULER) * normal_inv(1.0 - 1.0 / t) + EULER * normal_inv(1.0 - 1.0 / (t * std::f64::consts::E)))
+        spread * ((1.0 - EULER_GAMMA) * normal_inv(1.0 - 1.0 / t) + EULER_GAMMA * normal_inv(1.0 - 1.0 / (t * std::f64::consts::E)))
     } else {
         0.0
     };
@@ -377,7 +378,7 @@ pub fn monte_carlo(pnl: &[f64], capital: f64, loss_pct: f64, seed: u64) -> Value
         .collect();
     // How deep the falls went, in ten equal steps from none to the deepest.
     let deepest = falls[0].min(-1e-9);
-    let mut histogram = vec![0usize; 10];
+    let mut histogram = [0usize; 10];
     for f in &falls {
         histogram[((f / deepest * 10.0) as usize).min(9)] += 1;
     }

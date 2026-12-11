@@ -298,7 +298,7 @@ fn sweep_of(v: &Value) -> Result<Vec<(String, Vec<f64>)>, AuthError> {
         out.push((param.to_string(), values));
     }
     match out.iter().map(|a| a.1.len()).product::<usize>() {
-        cells if cells < 2 || cells > MAX_SWEEP_CELLS => Err(bad(&format!("a sweep has 2 to {MAX_SWEEP_CELLS} combinations"))),
+        cells if !(2..=MAX_SWEEP_CELLS).contains(&cells) => Err(bad(&format!("a sweep has 2 to {MAX_SWEEP_CELLS} combinations"))),
         _ => Ok(out),
     }
 }

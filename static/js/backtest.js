@@ -54,7 +54,7 @@
                          sharpe, sortino, calmar, deflated_sharpe, overfitting, annual_return_pct,
                          exposure_pct, vs_buy_hold_pct, monthly: [{month: 'YYYY-MM', return_pct}]
        result.equity     [{time, value}] account value in dollars; result.buy_hold the same shape
-       result.symbols[].result.bars   the candles the run used (else the page asks /api/desk/bars)
+       result.symbols[].result.candles  the newest candles the run used (else the page asks /api/desk/bars)
        result.ensemble   {brier, baselines: {average, best_single},
                           reliability: [{predicted, observed, count}] (fractions 0..1),
                           voices: [{key, name, hit_rate, weight, avg_contribution}]}
@@ -384,11 +384,11 @@
     if (!r.symbols.some((s) => s.symbol === S.sym)) S.sym = r.symbols[0].symbol;
     $('bt-symseg').innerHTML = r.symbols.map((s) => `<button type="button" class="seg-btn" data-sym="${esc(s.symbol)}" aria-pressed="${s.symbol === S.sym}">${esc(s.symbol)}</button>`).join('');
     const sym = S.sym; const data = r.symbols.find((s) => s.symbol === sym); const tf = r.cfg.timeframe || '15Min';
-    if (!data.bars) {                     // phase 4 keeps no candles in the run: ask for the same ones again
-      try { data.bars = (await API.getDeskBars(sym, tf, 1000)).bars || []; } catch (e) { $('bt-chart-note').textContent = `The candles for ${sym} could not be loaded: ${say(e)}`; return; }
+    if (!Array.isArray(data.candles)) {   // `bars` is the bar count; a run stores its newest candles, older runs none
+      try { data.candles = (await API.getDeskBars(sym, tf, 1000)).bars || []; } catch (e) { $('bt-chart-note').textContent = `The candles for ${sym} could not be loaded: ${say(e)}`; return; }
       if (S.run !== r || S.sym !== sym) return;
     }
-    const bars = data.bars;
+    const bars = data.candles;
     if (!charts.core) charts.core = ChartCore.create($('bt-candles'), { timeframe: tf, indicators: { sma20: false, ema9: false, vwap: false, levels: false, volume: true } });
     const core = charts.core;
     core.setTimeframe(tf);

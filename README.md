@@ -127,6 +127,13 @@ strategy by how right it has been, discounts the ones that overlap, and combines
 built-in voices into one win chance. Each decision shows what moved the score. Adopting a strategy
 never changes a trading mode, and with none adopted the autopilot works as before.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/screenshots/backtest-d-dark.png">
+  <img src="apps/docs/public/screenshots/backtest-d-light.png" alt="The Backtest tab: the strategy library, the run form and a finished run" width="1000">
+</picture>
+
+<img src="apps/docs/public/screenshots/backtest-score-d-light.png" alt="What moved the score for one trade: the base rate, each voice's vote and the win chance" width="1000">
+
 | Page | Contents |
 |---|---|
 | [Writing a strategy](https://rushabh.info/ennead.ai/docs/strategies/writing/) | The script contract, the functions a script can call, `param`, votes |

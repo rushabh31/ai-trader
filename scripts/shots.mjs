@@ -96,7 +96,56 @@ if (!CHROME) {
 
 // --- pages and profiles ---------------------------------------------------------------------
 
-/** name, path, whether it needs a session. */
+/** name, path, whether it needs a session, and optionally a script the page runs before the shot. */
+const wait = (cond) => `await new Promise((res, rej) => { const t0 = Date.now(); (function poll() { if (${cond}) res(); else if (Date.now() - t0 > 10000) rej(new Error(${JSON.stringify(cond)})); else setTimeout(poll, 100); })(); });`;
+const show = (sel) => `document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' });`;
+// There is no model in the demo, so the Pine view shows a translation written by hand here. It
+// is saved through the real strategies route, so the draft and its Pine original are real.
+const PINE = `//@version=5
+strategy("RSI dip", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=10)
+len = input.int(14, "RSI length")
+r = ta.rsi(close, len)
+if ta.crossover(r, 30)
+    strategy.entry("Long", strategy.long)
+if ta.crossunder(r, 70)
+    strategy.close("Long")
+plot(r)
+`;
+const RHAI = `let len = param("len", 14, 2, 50);
+
+fn signal() {
+    let r = rsi(len);
+    if in_position() {
+        if r > 70.0 { return sell(0.6, "RSI back over 70"); }
+        return hold();
+    }
+    if r < 30.0 { return buy(0.6, "RSI under 30"); }
+    hold()
+}
+`;
+const PINE_ACT = `API.translatePine = async (pine) => {
+    const have = (await API.strategies()).strategies.find((s) => s.name === 'RSI dip');
+    const strategy = have || await API.createStrategy({ name: 'RSI dip', description: 'Imported from Pine Script', source: ${JSON.stringify(RHAI)}, pine_source: pine });
+    return { rhai: strategy.source, compiled: true, connect: false, strategy, model: null, notes: [
+      'A cross of 30 or 70 became a level test: the desk votes on every completed bar.',
+      'Position sizing (default_qty) was dropped: your own sizing rule decides how much to buy.',
+      'Plots and drawings were dropped: a strategy has nothing to draw.'] };
+  };
+  document.getElementById('bt-pine-open').click();
+  document.getElementById('bt-pine-src').value = ${JSON.stringify(PINE)};
+  document.getElementById('bt-pine-go').click();
+  ${wait("document.getElementById('bt-pine-rhai')")}
+  ${show('#bt-pine-out')}`;
+const SCORE_ACT = `const runs = document.getElementById('bt-runs');
+  runs.value = [...runs.options].find((o) => /adopted set/.test(o.textContent)).value;
+  runs.dispatchEvent(new Event('change'));
+  ${wait("/adopted set/.test(document.getElementById('bt-res-h').textContent)")}
+  document.getElementById('bt-t-trades').click();
+  ${wait("document.querySelector('#bt-trade-rows .bt-open')")}
+  document.querySelector('#bt-trade-rows .bt-open').click();
+  document.getElementById('bt-t-score').click();
+  ${wait("document.querySelector('#bt-p-score .sm-row')")}
+  ${show('#bt-p-score .sm')}`;
 const ALL_PAGES = [
   ['login', '/login', false],
   ['welcome', '/welcome', true],
@@ -107,6 +156,11 @@ const ALL_PAGES = [
   ['agents', '/agents', true],
   // The Backtest tab, with the seeded strategy's run on screen.
   ['backtest', '/backtest', true],
+  ['backtest-pine', '/backtest', true, PINE_ACT],
+  ['backtest-adopt', '/backtest', true, `document.getElementById('bt-adopt').click(); ${wait("document.querySelector('[role=dialog], .sheet')")}`],
+  // The adopted set's run: one of its trades, and what moved the score when it was bought.
+  ['backtest-score', '/backtest', true, SCORE_ACT],
+  ['agents-strategies', '/agents', true, `${wait("document.querySelector('#ap-play-list .ag-play-row')")} ${show('#ap-play')}`],
   ['orders', '/portfolio', true],
   ['settings', '/settings', true],
   ['settings-connections', '/settings#connections', true],
@@ -216,12 +270,16 @@ async function seed(owner, trader) {
   if (tp.status === 200 && tp.json?.presets?.balanced) {
     await api('PUT', '/api/account/trade-params', owner, { version: tp.json.version, overrides: tp.json.presets.balanced, preset: 'balanced' });
   }
-  // One starter strategy and its backtest, so the Backtest tab shows a result.
+  // Starter strategies: two adopted and tested together (the Score tab, Strategies in play on
+  // Agents), then one draft tested alone, which is the newest run and so the one Backtest opens.
   const tpl = await api('GET', '/api/desk/strategies/templates', owner);
-  const first = tpl.json?.templates?.[0];
-  if (first) {
-    const made = await api('POST', '/api/desk/strategies', owner, { name: first.name, description: first.description, source: first.source });
-    if (made.json?.id) await api('POST', '/api/desk/backtests', owner, { strategy_id: made.json.id, symbols: ['NVDA', 'AAPL'], timeframe: '15Min', capital: 25000 });
+  const made = [];
+  for (const t of (tpl.json?.templates || []).slice(0, 3)) made.push((await api('POST', '/api/desk/strategies', owner, { name: t.name, description: t.description, source: t.source })).json?.id);
+  if (made.length === 3 && made.every(Boolean)) {
+    const run = { symbols: ['NVDA', 'AAPL'], timeframe: '15Min', capital: 25000, wait: true };
+    for (const id of made.slice(1)) await api('POST', `/api/desk/strategies/${id}/adopt`, owner);
+    await api('POST', '/api/desk/backtests', owner, { ...run, adopted: true });
+    await api('POST', '/api/desk/backtests', owner, { ...run, strategy_id: made[0] });
   }
   // The newest NVDA signal, for the chart-signal shot (the sell of 4, which closes part of a trade).
   const sig = await api('GET', '/api/desk/agents/NVDA?timeframe=5Min&limit=400', owner);
@@ -398,7 +456,7 @@ function measureInPage(opts) {
 }
 
 async function shoot(cdp, session, page, profile, theme, log) {
-  const [name, path, needsSession] = page;
+  const [name, path, needsSession, act] = page;
   log.length = 0;
   await cdp.send('Page.navigate', { url: 'about:blank' });
   if (needsSession) {
@@ -417,6 +475,11 @@ async function shoot(cdp, session, page, profile, theme, log) {
   await loaded;
   // Let the page script fetch its data, render and settle; fonts may be offline.
   await sleep(1500);
+  if (act) {
+    const did = await cdp.send('Runtime.evaluate', { expression: `(async () => { ${act} })()`, awaitPromise: true });
+    if (did.exceptionDetails) throw new Error(`${name}: ${did.exceptionDetails.exception?.description || did.exceptionDetails.text}`);
+    await sleep(800);
+  }
   await cdp.send('Runtime.evaluate', { expression: 'document.fonts ? Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1500))]).then(() => 1) : 1', awaitPromise: true });
   const res = await cdp.send('Runtime.evaluate', {
     expression: `(${measureInPage.toString()})(${JSON.stringify({ chart: name === 'chart' && profile.mobile, signal: name === 'chart-signal' })})`,
@@ -478,7 +541,7 @@ async function main() {
   const trader = await login(TRADER);
   const signalId = await seed(owner, trader);
   if (!signalId && PAGES.some(([n]) => n === 'chart-signal')) throw new Error('seeding left no NVDA signal for the chart-signal shot');
-  PAGES = PAGES.map(([n, p, s]) => [n, p.replace('{signal}', encodeURIComponent(signalId || '')), s]);
+  PAGES = PAGES.map(([n, p, ...rest]) => [n, p.replace('{signal}', encodeURIComponent(signalId || '')), ...rest]);
 
   const cdp = await startChrome();
   const log = [];

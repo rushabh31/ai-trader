@@ -283,7 +283,7 @@ def t_shell(browser):
     nav = page.locator("header.app-top nav.app-nav")
     soft(lambda: expect(nav).to_be_visible(), "desktop: the top bar shows the page links")
     check(page.locator("aside.app-rail").count() == 0, "desktop: there is no rail")
-    for name, path in [("Trade", "/trade"), ("Agents", "/agents"), ("Portfolio", "/portfolio"), ("Settings", "/settings"), ("Admin", "/admin"), ("Home", "/")]:
+    for name, path in [("Trade", "/trade"), ("Agents", "/agents"), ("Backtest", "/backtest"), ("Portfolio", "/portfolio"), ("Settings", "/settings"), ("Admin", "/admin"), ("Home", "/")]:
         nav.get_by_role("link", name=rx(f"^{name}")).first.click()
         page.wait_for_load_state("domcontentloaded")
         soft(lambda p=path: expect(page).to_have_url(re.compile(re.escape(ORIGIN + p) + r"([/?#].*)?$")), f"top-bar link {name} opens {path}")
@@ -438,6 +438,145 @@ def t_portfolio(browser):
         dlg.get_by_role("button", name="Create portfolio").click()
         page.wait_for_timeout(1000)
         soft(lambda: expect(main.locator("#src")).to_contain_text(rx("swing")), "the new portfolio appears in the picker")
+    ctx.close()
+
+
+# A breakout that sets its own stop and target, so a run has "strategy stop" / "strategy target" exits.
+BREAKOUT = """let n = param("n", 20, 5, 100);
+
+fn signal() {
+    if in_position() { return hold(#{ stop: lowest(5) }); }
+    if close() > highest(n, 1) { return buy(0.7, "new high", #{ stop: lowest(10), target: close() + 3.0 * atr(14) }); }
+    hold()
+}
+"""
+# The 6.5 `ensemble` object (src/ensemble.rs to_json), as a live autopilot decision carries it.
+ENSEMBLE = {
+    "win_chance": 0.61, "confidence": 0.68, "base_rate": 0.42, "break_even": 0.40, "direction": "BUY",
+    "expected_value": 0.41, "calibration_points": 1.2, "calibrated": True, "samples": 212,
+    "voices": [
+        {"key": "s:1", "name": "E2E breakout", "kind": "strategy", "vote": 0.7, "signal": "BUY", "reason": "new high", "points": 12.3, "abstained": False},
+        {"key": "technical", "name": "technical", "kind": "built-in", "vote": 0.4, "signal": "BUY", "reason": "trend up", "points": 5.5, "abstained": False},
+        {"key": "sentiment", "name": "sentiment", "kind": "built-in", "vote": 0.0, "signal": "HOLD", "reason": "no news", "points": 0.0, "abstained": True},
+    ],
+}
+
+
+@suite("backtest")
+def t_backtest(browser):
+    ctx, page = ui_login(browser, OWNER)
+    page.goto(ORIGIN + "/backtest")
+    main = page.locator("main")
+    soft(lambda: expect(main.get_by_role("heading", name="Backtest", level=1)).to_be_visible(), "Backtest opens")
+    soft(lambda: expect(page.locator("#bt-res-empty")).to_contain_text("No result yet"), "with no run the result panel says so")
+    # Library: a starter template becomes a saved draft.
+    page.locator(".bt-tpl summary").click()
+    tpl = page.locator("#bt-templates .bt-item")
+    soft(lambda: expect(tpl.first).to_be_visible(), "the starter templates are listed")
+    tpl.first.click()
+    soft(lambda: expect(page.locator("#bt-code")).not_to_have_value(""), "a template fills the editor")
+    soft(lambda: expect(page.locator("#bt-params input").first).to_be_visible(), "the script's inputs become a form")
+    # The editor: a broken script names its line, a good one reports its dry run.
+    page.locator("#bt-name").fill("E2E breakout")
+    page.locator("#bt-code").fill("fn signal() {\n    buy(0.7, \n}\n")
+    page.get_by_role("button", name="Check", exact=True).click()
+    soft(lambda: expect(page.locator("#bt-code-err")).to_contain_text(rx(r"line \d+")), "Check names the line of a script error")
+    soft(lambda: expect(page.locator("#bt-gutter .bt-bad")).to_be_visible(), "the error line is marked in the gutter")
+    page.locator("#bt-code").fill(BREAKOUT)
+    page.get_by_role("button", name="Check", exact=True).click()
+    soft(lambda: expect(page.locator("#bt-check")).to_contain_text(rx(r"Compiles.*bars of")), "Check reports the dry run")
+    soft(lambda: expect(page.locator("#bt-params input[data-param=n]")).to_have_value("20"), "Check lists the script's own input")
+    page.get_by_role("button", name="Save", exact=True).click()
+    soft(lambda: expect(page.locator("#bt-list .bt-item").filter(has_text="E2E breakout")).to_contain_text("Draft"), "Save adds the draft to the library")
+    # Run: the unsaved-edit guard, then a real run.
+    page.locator("#bt-desc").fill("edited")
+    page.locator("#bt-syms").fill("NVDA, AAPL, MSFT")
+    page.locator("#bt-go").click()
+    soft(lambda: expect(page.locator("#bt-run-err")).to_contain_text("Save your changes first"), "a run refuses unsaved edits")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".toast").filter(has_text="Saved").last).to_be_visible()
+    page.locator("#bt-tf").select_option("15Min")
+    page.locator("#bt-go").click()
+    soft(lambda: expect(page.locator("#bt-kpis .kpi").first).to_be_visible(timeout=30000), "a run shows the headline numbers")
+    soft(lambda: expect(page.locator("#bt-equity canvas").first).to_be_visible(), "the account value chart draws")
+    soft(lambda: expect(page.locator("#bt-persym tbody tr")).to_have_count(3), "the per-symbol table has one row per symbol")
+    # Trades, then the selected trade on the chart with its stop and target.
+    page.get_by_role("tab", name="Trades").click()
+    rows = page.locator("#bt-trade-rows tr[data-i]")
+    n = rows.count()
+    check(n >= 1, "the run has trades", n)
+    own = rows.filter(has_text=rx("strategy (stop|target)"))
+    check(own.count() >= 1, "some trades end at the strategy's own stop or target", own.count())
+    if own.count():
+        own.first.locator(".bt-open").click()
+        soft(lambda: expect(page.get_by_role("tab", name="Chart")).to_have_attribute("aria-selected", "true"), "opening a trade switches to the chart")
+        soft(lambda: expect(page.locator("#bt-candles canvas").first).to_be_visible(timeout=8000), "the candle chart draws")
+        soft(lambda: expect(page.locator("#bt-trade-line")).to_contain_text(rx(r"strategy stop.*strategy target.*sold at")), "the chart names the trade's strategy stop and strategy target")
+        check(page.evaluate("document.querySelectorAll('#bt-symseg [aria-pressed=true]').length") == 1, "the chart shows the trade's symbol")
+    page.get_by_role("tab", name="Trades").click()
+    with page.expect_download() as dl:
+        page.locator("#bt-csv").click()
+    check(dl.value.suggested_filename.endswith("-trades.csv"), "Export CSV downloads the trades", dl.value.suggested_filename)
+    page.get_by_role("tab", name="Score").click()
+    soft(lambda: expect(page.locator("#bt-p-score")).to_contain_text("This run has no score"), "a single-strategy run says it has no score")
+    # Adopt: the confirm states what changes and warns about a thin result; pause and retire follow.
+    page.locator("#bt-adopt").click()
+    dlg = page.locator("[role=dialog], .sheet").filter(has_text="Adopt").last
+    soft(lambda: expect(dlg).to_contain_text(rx("next cycle.*trading mode stays")), "Adopt says what changes and that the mode stays")
+    dlg.get_by_role("button", name="Adopt", exact=True).click()
+    item = page.locator("#bt-list .bt-item").filter(has_text="E2E breakout")
+    soft(lambda: expect(item).to_contain_text("Adopted"), "the strategy is adopted")
+    page.get_by_role("button", name="Pause", exact=True).click()
+    soft(lambda: expect(item).to_contain_text("Paused"), "Pause pauses it")
+    page.get_by_role("button", name="Retire", exact=True).click()
+    soft(lambda: expect(item).to_contain_text("Draft"), "Retire returns it to a draft")
+    # The stored run opens again after a reload.
+    page.reload()
+    soft(lambda: expect(page.locator("#bt-kpis .kpi").first).to_be_visible(timeout=8000), "the newest stored run opens on load")
+
+    # Score reliability. Phase 6 writes this payload; until then it is served here in the shape
+    # normalize() in static/js/backtest.js assumes.
+    def set_run(route):
+        r = route.fetch()
+        run = r.json()
+        run["config"]["mode"] = "set"
+        for s in run["result"]["symbols"]:
+            for t in s["result"]["trades"]:
+                t["ensemble"] = ENSEMBLE
+        run["result"]["ensemble"] = {
+            "brier": 0.231, "baselines": {"average": 0.252, "best_single": 0.244},
+            "reliability": [{"predicted": 0.35, "observed": 0.31, "count": 12}, {"predicted": 0.55, "observed": 0.58, "count": 30}, {"predicted": 0.75, "observed": 0.66, "count": 9}],
+            "voices": [{"key": "s:1", "name": "E2E breakout", "hit_rate": 0.57, "weight": 0.8, "avg_contribution": 0.21}],
+        }
+        route.fulfill(response=r, json=run)
+
+    page.route(re.compile(r"/api/desk/backtests/\d+$"), set_run)
+    page.reload()
+    page.get_by_role("tab", name="Score").click()
+    score = page.locator("#bt-p-score")
+    soft(lambda: expect(score.locator("svg.bt-rel circle")).to_have_count(3), "the reliability chart draws one dot per bin")
+    soft(lambda: expect(score.locator(".bt-rel-tbl tbody tr")).to_have_count(3), "the reliability table has the same bins")
+    soft(lambda: expect(score).to_contain_text("0.231"), "the Brier score shows beside its baselines")
+    page.get_by_role("tab", name="Trades").click()
+    page.locator("#bt-trade-rows .bt-open").first.click()
+    page.get_by_role("tab", name="Score").click()
+    soft(lambda: expect(score.locator(".sm-row")).to_have_count(6), "the trade's score waterfall has the base rate, each voice, calibration and the total")
+    soft(lambda: expect(score.locator(".sm-total")).to_contain_text("61.0%"), "the waterfall adds up to the win chance")
+    ctx.close()
+
+    # What moved the score, on Trade: the autopilot's decision event carries the ensemble object.
+    ctx, page = ui_login(browser, OWNER)
+    page.goto(ORIGIN + "/trade/NVDA")
+    page.wait_for_function("window.UI && UI.socket.state === 'open'")
+    card = page.locator("#tp-signal")
+    check(card.locator(".sm").count() == 0, "Trade: a decision without the ensemble shows no score section")
+    ctx.close()
+
+    # A viewer can read but not change.
+    ctx, page = ui_login(browser, VIEWER)
+    page.goto(ORIGIN + "/backtest")
+    soft(lambda: expect(page.locator("#bt-viewer")).to_be_visible(), "a viewer sees the view-only note")
+    soft(lambda: expect(page.locator("#bt-go")).to_be_disabled(), "a viewer cannot run a backtest")
     ctx.close()
 
 

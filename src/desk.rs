@@ -1501,6 +1501,7 @@ pub fn router(desk: AppState) -> Router {
         .route("/trade", page("trade.html"))
         .route("/trade/:symbol", page("trade.html"))
         .route("/agents", page("agents.html"))
+        .route("/backtest", page("backtest.html"))
         .route("/portfolio", page("portfolio.html"))
         // Renamed pages: the old paths answer 308 with the symbol and the query kept.
         .route("/chart", get(renamed_page))
@@ -2623,7 +2624,7 @@ mod tests {
         // docs/design/v5.md 7.5: every page a route serves (desk.html and account.html retired
         // at integration; /desk and /account are redirects).
         let pages = [
-            "home.html", "trade.html", "agents.html", "portfolio.html", "settings.html", "welcome.html",
+            "home.html", "trade.html", "agents.html", "backtest.html", "portfolio.html", "settings.html", "welcome.html",
             "login.html", "admin.html",
         ];
         // No page sits in static/ that no route serves.
@@ -3256,7 +3257,7 @@ mod tests {
             }
             r.body(Body::empty()).unwrap()
         };
-        let pages = ["/", "/trade", "/trade/NVDA", "/agents", "/portfolio", "/settings", "/welcome", "/desk", "/account"];
+        let pages = ["/", "/trade", "/trade/NVDA", "/agents", "/backtest", "/portfolio", "/settings", "/welcome", "/desk", "/account"];
         // Signed out: every page goes to the login page.
         for uri in pages {
             let (s, h, _) = t.full(get(uri, None)).await;
@@ -3645,7 +3646,7 @@ mod tests {
         }
         let admin = t.user("root", Role::Admin);
         let stamp = format!("?v={}", asset_version());
-        for uri in ["/", "/trade", "/trade/NVDA", "/agents", "/portfolio", "/settings", "/welcome", "/login", "/admin"] {
+        for uri in ["/", "/trade", "/trade/NVDA", "/agents", "/backtest", "/portfolio", "/settings", "/welcome", "/login", "/admin"] {
             let (s, _, body) = t.full(get(uri, Some(&admin.cookie))).await;
             assert_eq!(s, StatusCode::OK, "{uri}");
             assert!(!body.contains(ASSET_VERSION_TOKEN), "{uri}: version not stamped");

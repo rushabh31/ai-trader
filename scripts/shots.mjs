@@ -105,6 +105,8 @@ const ALL_PAGES = [
   // A Home or Agents signal link: the chart opens with that signal's details ({signal} is filled in after seeding).
   ['chart-signal', '/trade/NVDA?signal={signal}', true],
   ['agents', '/agents', true],
+  // The Backtest tab, with the seeded strategy's run on screen.
+  ['backtest', '/backtest', true],
   ['orders', '/portfolio', true],
   ['settings', '/settings', true],
   ['settings-connections', '/settings#connections', true],
@@ -213,6 +215,13 @@ async function seed(owner, trader) {
   const tp = await api('GET', '/api/account/trade-params', owner);
   if (tp.status === 200 && tp.json?.presets?.balanced) {
     await api('PUT', '/api/account/trade-params', owner, { version: tp.json.version, overrides: tp.json.presets.balanced, preset: 'balanced' });
+  }
+  // One starter strategy and its backtest, so the Backtest tab shows a result.
+  const tpl = await api('GET', '/api/desk/strategies/templates', owner);
+  const first = tpl.json?.templates?.[0];
+  if (first) {
+    const made = await api('POST', '/api/desk/strategies', owner, { name: first.name, description: first.description, source: first.source });
+    if (made.json?.id) await api('POST', '/api/desk/backtests', owner, { strategy_id: made.json.id, symbols: ['NVDA', 'AAPL'], timeframe: '15Min', capital: 25000 });
   }
   // The newest NVDA signal, for the chart-signal shot (the sell of 4, which closes part of a trade).
   const sig = await api('GET', '/api/desk/agents/NVDA?timeframe=5Min&limit=400', owner);

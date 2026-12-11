@@ -475,6 +475,12 @@
     jrnFocus = { sym, sid: sid || '' };
     toRoom((r) => r.focus({ symbol: sym, signalId: sid || undefined }));
     renderJournal();
+    // "What moved the score": only a decision made with the ensemble carries it (the live
+    // `decision` event does; a journal row read back after a restart does not).
+    const scored = sid ? [...EVS.values()].find((ev) => sigOf(ev) === sid && ev.data && ev.data.ensemble) : null;
+    const html = scored ? ScoreMoves.html(scored.data.ensemble) : '';
+    $('ag-moves').hidden = !html;
+    $('ag-moves').innerHTML = html ? `<p class="ag-hint">${esc(sym)}, ${esc(when(evMs(scored)))}</p>${html}` : '';
     if (scroll) $('room').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
   }
   $('ag-jrn-rows').addEventListener('click', (e) => {

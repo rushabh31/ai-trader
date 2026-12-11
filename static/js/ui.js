@@ -3,12 +3,12 @@
  * css/tokens.css and css/app.css). Load order on every page: brand.js, theme.js, desk-api.js,
  * ui.js, then the page script. No inline script or style anywhere (CSP).
  *
- *   UI.PLACES                       [{id, label, href, icon}]: home, trade, agents, portfolio, settings
+ *   UI.PLACES                       [{id, label, href, icon}]: home, trade, agents, backtest, portfolio, settings
  *   UI.mountShell({page, title?})   -> shell. Idempotent: a second call returns the same shell.
  *                                   Builds (docs/design/v8.md 1.3) the skip link; the 48 px top bar
  *                                   header.app-top at every width: the Nine logo and wordmark
  *                                   (.app-wordmark.app-brand), nav.app-nav "Screens" with .app-nav-link
- *                                   page links (Home, Trade, Portfolio, Agents, Settings, and Admin for
+ *                                   page links (Home, Trade, Portfolio, Agents, Backtest, Settings, and Admin for
  *                                   admins; shown from 721 px), the command box .app-cmd, one page action
  *                                   slot, the compact trading-mode control .mode-bar, the theme button
  *                                   and the user menu .app-user; the Top candidates ribbon .app-ribbon
@@ -162,6 +162,7 @@ const UI = (() => {
     { id: 'home', label: 'Home', href: '/', icon: 'home' },
     { id: 'trade', label: 'Trade', href: '/trade', icon: 'chart' },
     { id: 'agents', label: 'Agents', href: '/agents', icon: 'bot' },
+    { id: 'backtest', label: 'Backtest', href: '/backtest', icon: 'layers' },
     { id: 'portfolio', label: 'Portfolio', href: '/portfolio', icon: 'portfolio' },
     { id: 'settings', label: 'Settings', href: '/settings', icon: 'settings' },
   ]);
@@ -769,7 +770,7 @@ const UI = (() => {
     + '<g class="nine-on"><rect x="1" y="17" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="17" width="6" height="6" rx="1.5"/>'
     + '<rect x="17" y="1" width="6" height="6" rx="1.5"/><rect x="17" y="9" width="6" height="6" rx="1.5"/><rect x="17" y="17" width="6" height="6" rx="1.5"/></g></svg>';
   // Top bar and tab bar order (docs/design/v8.md 1.3).
-  const NAV_ORDER = Object.freeze(['home', 'trade', 'portfolio', 'agents', 'settings']);
+  const NAV_ORDER = Object.freeze(['home', 'trade', 'portfolio', 'agents', 'backtest', 'settings']);
   let shell = null;
   function mountShell({ page = document.body.dataset.page || '', title } = {}) {
     if (shell) return shell;
@@ -1167,6 +1168,7 @@ const UI = (() => {
     if (a === 'PORTFOLIO' || a === 'PF' || a === 'ORDERS' || a === 'POS' || a === 'POSITIONS') return go('/portfolio');
     if (a === 'TRADE' || a === 'CHART') return go('/trade');
     if (a === 'AGENTS') return go('/agents');
+    if (a === 'BT' || a === 'BACKTEST' || a === 'STRATEGIES') return go('/backtest');
     if (a === 'RULES') return go('/settings#rules');
     if (a === 'SETTINGS' || a === 'SET') return go('/settings');
     if (a === 'HOME') return go('/');

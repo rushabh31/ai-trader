@@ -401,3 +401,7 @@
 @media (pointer:coarse){
   .ag-ico-btn{width:var(--tap)}
 }
+
+/* "What moved the score" for the opened journal row (js/score-moves.js). */
+.ag-moves{padding:0 14px 14px}
+.ag-moves .sm{border-top:0;margin-top:0}

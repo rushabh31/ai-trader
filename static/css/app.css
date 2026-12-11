@@ -231,7 +231,7 @@ html:not([data-theme=light]) .app-ribbon-empty{color:var(--accent-h)!important}
 }
 
 /* --- shell: phone tab bar, main ---------------------------------------------------------- */
-.app-tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(5,1fr);height:calc(56px + var(--safe-bottom));
+.app-tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(6,1fr);height:calc(56px + var(--safe-bottom));
   padding:0 var(--safe-right) var(--safe-bottom) var(--safe-left);border-top:1px solid var(--line);background:var(--chrome)}
 .app-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:var(--tap);color:var(--sub)!important;text-decoration:none;font-size:var(--t-xs);font-weight:500;transition:color var(--d-press)}
 .app-tab svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -716,3 +716,23 @@ html[data-cb=on] .app-main a:not(.btn):not(.chip):not(.list-row){text-decoration
 /* Symbol tile. */
 .sym{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border-radius:var(--r-btn);background:var(--panel3);color:var(--text);font-weight:600;font-size:var(--t-xs)}
 .sym-lg{width:44px;height:44px;border-radius:8px;font-size:var(--t-sm)}
+
+/* "What moved the score" (js/score-moves.js): the waterfall on Backtest, Agents and Trade. */
+.sm{margin-top:var(--s3);padding-top:var(--s3);border-top:1px solid var(--line)}
+.sm-h{margin:0 0 var(--s2);font:600 var(--t-card)/1.35 var(--font);color:var(--strong)}
+.sm-rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.sm-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(60px,1fr) 76px;align-items:center;gap:var(--s2);font-size:var(--t-sm)}
+.sm-name{min-width:0;display:flex;flex-direction:column;gap:2px}
+.sm-name b{font-weight:500;color:var(--text)}
+.sm-sub{font-size:var(--t-xs);color:var(--text-3);overflow-wrap:anywhere}
+.sm-sub .pill{margin-right:4px}
+.sm-bar{display:block;width:100%;height:8px;background:var(--panel3)}
+.sm-bar rect{fill:var(--dim)}
+.sm-bar .sm-up{fill:var(--up)}
+.sm-bar .sm-down{fill:var(--down)}
+.sm-bar .sm-end{fill:var(--accent)}
+.sm-val{text-align:right;white-space:nowrap}
+.sm-off{color:var(--text-3)}
+.sm-total{padding-top:8px;border-top:1px solid var(--line)}
+.sm-total .sm-name b{font-weight:600;color:var(--strong)}
+.sm-facts{margin:var(--s2) 0 0;font-size:var(--t-xs);color:var(--text-3)}

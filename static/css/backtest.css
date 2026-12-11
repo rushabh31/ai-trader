@@ -1,0 +1,91 @@
+/* Backtest tab (js/backtest.js). Layout only: colours, type and controls come from tokens.css and
+   app.css. Phone: the library sits above the editor and the result tabs scroll sideways. */
+.bt-lede{margin:2px 0 0;font-size:var(--t-sm);color:var(--text-3)}
+.bt-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.bt-main{display:grid;gap:12px;min-width:0}
+.bt-pad{padding:14px}
+.bt-h3{margin:var(--s4) 0 var(--s2);font:600 var(--t-card)/1.35 var(--font);color:var(--strong)}
+.bt-pad>.bt-h3:first-child{margin-top:0}
+.bt-say,.bt-trade-line{margin:0 0 var(--s2);font-size:var(--t-sm);color:var(--text-2);line-height:1.5}
+.bt-fine{margin:0;padding:10px 14px;border-top:1px solid var(--line);font-size:var(--t-xs);color:var(--text-3)}
+.bt-note{margin:14px 14px 0}
+
+/* library */
+.bt-rail-acts{display:flex;gap:var(--s2);flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+.bt-list{list-style:none;margin:0;padding:0;max-height:min(40dvh,320px);overflow-y:auto}
+.bt-list-note{padding:12px 14px;font-size:var(--t-sm);color:var(--text-3)}
+.bt-sk{display:block;height:14px;width:60%}
+.bt-item{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);width:100%;min-height:var(--tap);padding:8px 14px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font:inherit;font-size:var(--t-sm);text-align:start;cursor:pointer}
+.bt-item:hover{background:var(--panel2)}
+.bt-item:focus-visible{outline-offset:-2px}
+.bt-item[aria-current=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
+.bt-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.bt-item-tpl{flex-direction:column;align-items:flex-start;gap:2px}
+.bt-item-sub{font-size:var(--t-xs);color:var(--text-3);line-height:1.4}
+.bt-tpl>summary{display:flex;align-items:center;min-height:var(--tap);padding:8px 14px;font-size:var(--t-sm);font-weight:500;color:var(--text-2);cursor:pointer}
+.bt-tpl[open]>summary{border-bottom:1px solid var(--line)}
+
+/* editor */
+.bt-row2{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);margin-bottom:var(--s3)}
+.bt-code{display:flex;height:min(52dvh,420px);border:1px solid var(--border-control);border-radius:var(--r-btn);background:var(--panel);overflow:hidden}
+.bt-code:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.bt-gutter,.bt-src{margin:0;padding:10px 0;font:400 13px/20px var(--code);tab-size:4}
+.bt-gutter{flex:none;min-width:44px;padding-inline:8px;overflow:hidden;text-align:right;color:var(--text-3);background:var(--panel2);border-right:1px solid var(--line);user-select:none}
+.bt-bad{display:inline-block;min-width:100%;margin-inline:-8px;padding-inline:8px;background:var(--red-bg);color:var(--red-t);font-weight:600}
+.bt-src{flex:1;min-width:0;padding-inline:10px;border:0;outline:0;resize:none;background:transparent;color:var(--text);white-space:pre;overflow:auto}
+.bt-params{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--s3);margin-top:var(--s3)}
+.bt-params:empty{display:none}
+#bt-check:not(:empty){margin-top:var(--s3)}
+.bt-del{margin-inline-start:auto}
+.bt-weak{margin:6px 0 0;padding-inline-start:18px}
+
+/* run */
+.bt-form{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s3);align-items:start}
+.bt-form-go{display:flex;gap:var(--s2);align-items:center}
+.bt-form-msg{margin:0}
+
+/* result */
+.bt-res-ctl{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;min-width:0}
+.bt-runs{width:auto;max-width:min(100%,260px)}
+.bt-kpis{margin:0;border-width:0 0 1px}
+.bt-tabs{flex-wrap:nowrap;overflow-x:auto;margin:0;padding:0 6px;scrollbar-width:none}
+.bt-tabs .tab{flex:none}
+.bt-plot{height:240px;min-width:0}
+.bt-plot-sm{height:120px}
+.bt-candles{position:relative;height:min(60dvh,440px)}
+.bt-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;margin:var(--s4) 0 0;background:var(--line);border:1px solid var(--line)}
+.bt-stats>div{padding:8px 12px;background:var(--panel)}
+.bt-stats dt{font-size:var(--t-xs);color:var(--text-3)}
+.bt-stats dd{margin:2px 0 0;font-size:var(--t-sm);color:var(--text)}
+.bt-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+#bt-persym{margin-top:var(--s4)}
+.bt-tr-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;font-size:var(--t-sm);color:var(--text-2)}
+.bt-trades td{white-space:nowrap}
+.bt-trades .bt-why{max-width:280px;overflow:hidden;text-overflow:ellipsis;color:var(--text-2)}
+.bt-trades tr.is-on td{background:var(--accent-soft)}
+.bt-trades tbody tr[data-i]{cursor:pointer}
+.bt-open{min-height:32px;padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-family:var(--num);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.bt-none{padding:16px 14px!important;white-space:normal!important;color:var(--text-3)}
+.bt-chart-h{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;margin-bottom:var(--s2)}
+.bt-chart-h .bt-trade-line{margin:0;flex:1;min-width:200px}
+.bt-rel-wrap{display:flex;gap:var(--s4);flex-wrap:wrap;align-items:flex-start}
+.bt-rel{flex:none;width:320px;max-width:100%;height:auto}
+.bt-rel-tbl{flex:1;min-width:220px;width:auto}
+.bt-rel-box{fill:none;stroke:var(--line2)}
+.bt-rel-diag{stroke:var(--text-3);stroke-dasharray:4 4}
+.bt-rel-line{fill:none;stroke:var(--accent);stroke-width:1.5}
+.bt-rel-dot{fill:var(--accent)}
+.bt-rel-t{fill:var(--text-3);font:400 12px var(--num)}
+
+@media (pointer:coarse){.bt-open{min-height:var(--tap)}}
+@media (min-width:721px){
+  .bt-row2{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+  .bt-form{grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr)}
+  .bt-form-go,.bt-form-msg{grid-column:1/-1}
+  .bt-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media (min-width:1025px){
+  .bt-grid{grid-template-columns:280px minmax(0,1fr)}
+  .bt-rail{position:sticky;top:calc(var(--sticky-top, 0px) + 12px)}
+  .bt-list{max-height:min(46dvh,460px)}
+}

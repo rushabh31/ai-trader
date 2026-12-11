@@ -1,7 +1,7 @@
 /**
  * Backtest: the Backtest tab (design spec 2026-12-11, section 9.1).
  *
- * Left: the strategy library (new, upload a .rhai file, starter templates) and its editor (script
+ * Left: the strategy library (new, upload a .rhai file, import Pine Script, starter templates) and its editor (script
  * with line numbers and an error marker, the script's inputs as a form, Check, adopt / pause /
  * resume / retire). Right: the run form and the result (headline numbers, account value and
  * drawdown, the trade list, candles with entry and exit markers and the selected trade's stop and
@@ -130,7 +130,7 @@
   }
 
   /* ── editor ── */
-  const draft = () => ({ name: $('bt-name').value.trim(), description: $('bt-desc').value.trim(), source: $('bt-code').value, params: readParams() });
+  const draft = () => ({ name: $('bt-name').value.trim(), description: $('bt-desc').value.trim(), source: $('bt-code').value, params: readParams(), pine_source: (S.cur && S.cur.pine_source) || undefined });   // a save without it would drop the Pine original
   const dirty = () => !!S.cur && JSON.stringify(draft()) !== S.saved;
   function readParams() {
     const out = { ...((S.cur && S.cur.params) || {}) };
@@ -175,6 +175,7 @@
     $('bt-editor').hidden = false;
     $('bt-name').value = s.name || ''; $('bt-desc').value = s.description || ''; $('bt-code').value = s.source || '';
     $('bt-check').innerHTML = '';
+    $('bt-orig').hidden = !s.pine_source; $('bt-orig-src').textContent = s.pine_source || '';
     scriptError(null); renderParams(); renderEditorActs(); renderLibrary();
     S.saved = s.id ? JSON.stringify(draft()) : '';
     check(true);
@@ -245,6 +246,37 @@
       await loadLibrary(); renderEditorActs(); renderResultHead();
       toast({ adopt: 'Adopted: autopilot adds its vote from the next cycle.', pause: 'Paused.', resume: 'Resumed.', retire: 'Back to a draft.', delete: 'Deleted.' }[action], { kind: 'ok' });
     } catch (e) { toast(say(e), { kind: 'bad' }); }
+  }
+
+  /* ── Pine import ── */
+  function showPine(on) {
+    $('bt-pine').hidden = !on; $('bt-pine-open').setAttribute('aria-expanded', String(on));
+    if (on) $('bt-pine-src').focus();
+  }
+  /** One translation (src/routes_pine.rs). The Rhai, the notes and the error are a model's words: always escaped. */
+  async function translatePine() {
+    const pine = $('bt-pine-src').value; const err = $('bt-pine-err'); const out = $('bt-pine-out'); const go = $('bt-pine-go');
+    err.textContent = '';
+    if (go.disabled) return;
+    if (!pine.trim()) { err.textContent = 'Paste the Pine Script to translate.'; return $('bt-pine-src').focus(); }
+    if (!await confirmLeave()) return;                       // asked before the model is paid for: a good answer opens in the editor
+    go.disabled = true; go.classList.add('is-loading'); go.setAttribute('aria-busy', 'true'); $('bt-pine-prog').hidden = false;
+    let r;
+    try { r = await API.translatePine(pine, $('bt-pine-name').value.trim()); } catch (e) { err.textContent = say(e); return; } finally {
+      go.disabled = false; go.classList.remove('is-loading'); go.removeAttribute('aria-busy'); $('bt-pine-prog').hidden = true;
+    }
+    const saved = r.strategy;
+    const head = r.connect ? `<p class="notice notice-warn" id="bt-pine-connect">${esc(r.error || 'Connect a model to translate.')} <a href="/settings#connections">Open Connections</a></p>`
+      : !r.rhai ? `<p class="notice notice-bad">${esc(r.error || 'The model did not return a translation.')}</p>`
+      : !r.compiled ? `<p class="notice notice-bad"><b>The translation does not run, so it was not saved.</b> ${esc(r.error || '')}</p>`
+      : saved ? `<p class="notice notice-ok">Saved as the draft <b>${esc(saved.name)}</b>, open below. It is not adopted: test it on past prices first.</p>`
+      : `<p class="notice notice-warn"><b>The translation runs, but it was not saved.</b> ${esc(r.save_error || '')}</p>`;
+    out.innerHTML = head + (r.rhai ? '<div class="bt-pine-cols">'
+      + `<div><h3 class="bt-h3" id="bt-pine-a">Pine Script</h3><pre class="bt-pre" tabindex="0" aria-labelledby="bt-pine-a">${esc(pine)}</pre></div>`
+      + `<div><h3 class="bt-h3" id="bt-pine-b">Translation (Rhai)</h3><pre class="bt-pre" id="bt-pine-rhai" tabindex="0" aria-labelledby="bt-pine-b">${esc(r.rhai)}</pre></div></div>`
+      + `<h3 class="bt-h3">What changed or was dropped</h3><ul class="bt-notes" id="bt-pine-notes">${(r.notes || []).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '');
+    out.hidden = false;
+    if (saved) { await loadLibrary(); openEditor(saved); $('bt-what').value = String(saved.id); }
   }
 
   /* ── run ── */
@@ -485,6 +517,9 @@
     const source = await f.text();
     if (await confirmLeave()) openEditor({ name: f.name.replace(/\.[^.]+$/, ''), description: '', source, params: {} });
   });
+  $('bt-pine-open').addEventListener('click', () => showPine($('bt-pine').hidden));
+  $('bt-pine-close').addEventListener('click', () => { showPine(false); $('bt-pine-open').focus(); });
+  $('bt-pine-form').addEventListener('submit', (e) => { e.preventDefault(); translatePine(); });
   $('bt-code').addEventListener('input', () => { if (S.errLine) scriptError(null); else gutter(); });
   $('bt-code').addEventListener('scroll', () => { $('bt-gutter').scrollTop = $('bt-code').scrollTop; });
   let escaped = false;                                       // Tab indents; Escape then Tab leaves the editor
@@ -528,7 +563,7 @@
   UI.boot(async () => {
     S.user = await shell.ready;
     $('bt-viewer').hidden = !viewer();
-    for (const id of ['bt-new', 'bt-go', 'bt-upload']) $(id).disabled = viewer();
+    for (const id of ['bt-new', 'bt-go', 'bt-upload', 'bt-pine-open', 'bt-pine-go']) $(id).disabled = viewer();
     $('bt-res-empty').innerHTML = UI.empty({ icon: 'chart', title: 'No result yet', body: 'Pick a strategy and some symbols above, then run a backtest. Your runs are kept, and the newest one opens here.' });
     if (!$('bt-syms').value) $('bt-syms').value = UI.watchlist.get().slice(0, 3).join(', ');
     await loadLibrary();

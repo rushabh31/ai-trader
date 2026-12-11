@@ -36,6 +36,7 @@
             <button type="button" class="btn btn-sm" id="bt-new">New</button>
             <label class="btn btn-sm btn-quiet" for="bt-upload">Upload .rhai</label>
             <input type="file" id="bt-upload" class="sr-only" accept=".rhai,.txt,text/plain">
+            <button type="button" class="btn btn-sm btn-quiet" id="bt-pine-open" aria-controls="bt-pine" aria-expanded="false">Import Pine</button>
           </div>
           <ul class="bt-list" id="bt-list" aria-busy="true"><li class="bt-list-note"><span class="skeleton bt-sk"></span></li></ul>
           <details class="bt-tpl">
@@ -45,6 +46,24 @@
         </aside>
 
         <div class="bt-main">
+          <section class="card bt-pine" id="bt-pine" aria-labelledby="bt-pine-h" hidden>
+            <div class="cardhead"><h2 id="bt-pine-h">Import Pine Script</h2><button type="button" class="btn btn-sm btn-quiet" id="bt-pine-close">Close</button></div>
+            <form class="bt-pad" id="bt-pine-form" novalidate>
+              <p class="bt-say">Paste a TradingView strategy. The model you connected in Settings rewrites it as a script for this desk and saves it as a draft. Nothing is adopted, and no order is sent.</p>
+              <label class="field bt-pine-name"><span class="field-label">Name (optional)</span><input class="field-input" id="bt-pine-name" maxlength="60" autocomplete="off" placeholder="The script's own title"></label>
+              <div class="field">
+                <label class="field-label" for="bt-pine-src">Pine Script</label>
+                <textarea class="field-input bt-pine-src" id="bt-pine-src" rows="10" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-describedby="bt-pine-err"></textarea>
+                <p class="field-error" id="bt-pine-err" role="alert"></p>
+              </div>
+              <div class="bt-form-go">
+                <button type="submit" class="btn btn-go" id="bt-pine-go">Translate</button>
+                <p class="field-hint bt-form-msg" id="bt-pine-prog" role="status" hidden>Translating. This can take a minute or two.</p>
+              </div>
+            </form>
+            <div class="bt-pad bt-pine-out" id="bt-pine-out" hidden></div>
+          </section>
+
           <section class="card bt-editor" id="bt-editor" aria-labelledby="bt-ed-h" hidden>
             <div class="cardhead"><h2 id="bt-ed-h">Strategy</h2><span id="bt-ed-status"></span></div>
             <div class="bt-pad">
@@ -60,6 +79,7 @@
                 </div>
                 <p class="field-error" id="bt-code-err" role="alert"></p>
               </div>
+              <details class="bt-orig" id="bt-orig" hidden><summary>Pine original</summary><pre class="bt-pre" id="bt-orig-src" tabindex="0"></pre></details>
               <div class="bt-params" id="bt-params"></div>
               <div id="bt-check" role="status"></div>
               <div class="card-foot" id="bt-ed-acts"></div>

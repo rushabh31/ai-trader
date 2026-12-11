@@ -312,6 +312,9 @@ const API = (() => {
     deleteStrategy(id)   { return request('DELETE', `/desk/strategies/${enc(id)}`); },
     /** Compile, list the inputs and dry-run on recent bars. Stores nothing. */
     checkStrategy(source, params = {}) { return request('POST', '/desk/strategies/check', { source, params }); },
+    /** Pine Script in, a Rhai draft out, written by the user's connected model. Always answers
+        {rhai, notes, compiled, error?, connect, strategy, model, save_error?}; can take minutes. */
+    translatePine(pine, name) { return request('POST', '/desk/strategies/translate', name ? { pine, name } : { pine }); },
     /** action: 'adopt' | 'pause' | 'resume' | 'retire'. */
     setStrategyStatus(id, action) { return request('POST', `/desk/strategies/${enc(id)}/${enc(action)}`); },
     backtests()          { return request('GET', '/desk/backtests'); },

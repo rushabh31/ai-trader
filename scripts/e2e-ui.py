@@ -530,6 +530,60 @@ def t_backtest(browser):
     soft(lambda: expect(item).to_contain_text("Paused"), "Pause pauses it")
     page.get_by_role("button", name="Retire", exact=True).click()
     soft(lambda: expect(item).to_contain_text("Draft"), "Retire returns it to a draft")
+    # Import Pine. There is no model in a test, so the translate call is answered here in the
+    # shapes src/routes_pine.rs gives: connect a model, a translation that does not run, a saved draft.
+    PINE = '//@version=5\nstrategy("E2E pine")\nif ta.crossover(close, ta.sma(close, 20))\n    strategy.entry("L", strategy.long)\nplot(close)\n'
+    answer = {"rhai": "", "notes": [], "compiled": False, "connect": True, "strategy": None, "model": None,
+              "error": "No model that can translate is connected. Connect an Anthropic or OpenAI-compatible model in Settings → Connections."}
+
+    def translated(route):
+        out = dict(answer)
+        if out.pop("save", False):   # the draft is real, so the library can list it
+            made = route.fetch(url=ORIGIN + "/api/desk/strategies", post_data=json.dumps({"name": "E2E pine", "description": "Imported from Pine Script", "source": out["rhai"], "pine_source": PINE}))
+            out["strategy"] = made.json()
+        route.fulfill(status=200, json=out)
+
+    page.route("**/api/desk/strategies/translate", translated)
+    pine_out = page.locator("#bt-pine-out")
+    page.get_by_role("button", name="Import Pine", exact=True).click()
+    page.locator("#bt-pine-go").click()
+    soft(lambda: expect(page.locator("#bt-pine-err")).to_contain_text("Paste the Pine Script"), "Import Pine: an empty paste is refused on the page")
+    page.locator("#bt-pine-src").fill(PINE)
+    page.locator("#bt-pine-go").click()
+    soft(lambda: expect(page.locator("#bt-pine-connect")).to_contain_text("Settings → Connections"), "Import Pine: with no model it says to connect one")
+    soft(lambda: expect(page.locator("#bt-pine-connect a")).to_have_attribute("href", "/settings#connections"), "Import Pine: the message links to Connections")
+    check(page.locator("#bt-pine-rhai").count() == 0, "Import Pine: with no model there is no translation pane")
+    page.locator("#bt-new").click()
+    soft(lambda: expect(page.locator("#bt-ed-h")).to_have_text("New strategy"), "Import Pine: after the connect message the rest of the page still works")
+    before = page.locator("#bt-list .bt-item").count()
+    answer.update(connect=False, rhai="fn signal() { nope() }", notes=["Plots were dropped <img src=x>"], error="Function not found: nope", model={"provider": "anthropic", "model": "test"})
+    page.locator("#bt-pine-go").click()
+    page.get_by_role("button", name="Discard changes", exact=True).click()   # the unsaved new strategy
+    soft(lambda: expect(pine_out).to_contain_text(rx("not saved.*Function not found: nope")), "Import Pine: a translation that does not run shows its error")
+    soft(lambda: expect(page.locator("#bt-pine-rhai")).to_have_text("fn signal() { nope() }"), "Import Pine: the failed translation is still shown")
+    soft(lambda: expect(pine_out.locator(".bt-pre").first).to_contain_text("ta.crossover"), "Import Pine: the Pine original sits beside the translation")
+    soft(lambda: expect(page.locator("#bt-pine-notes li")).to_have_text(["Plots were dropped <img src=x>"]), "Import Pine: the notes list what was dropped")
+    check(page.locator("#bt-pine-out img").count() == 0, "Import Pine: the model's words are shown as text, never as markup")
+    check(page.locator("#bt-list .bt-item").count() == before, "Import Pine: a translation that does not run is not saved")
+    answer.update(rhai=BREAKOUT, compiled=True, save=True)
+    del answer["error"]
+    page.locator("#bt-pine-go").click()
+    page.get_by_role("button", name="Discard changes", exact=True).click()
+    pine_item = page.locator("#bt-list .bt-item").filter(has_text="E2E pine")
+    soft(lambda: expect(pine_out).to_contain_text(rx("Saved as the draft E2E pine.*not adopted")), "Import Pine: a good translation is saved as a draft")
+    soft(lambda: expect(pine_item).to_contain_text("Draft"), "Import Pine: the draft is in the library and is not adopted")
+    soft(lambda: expect(pine_item).to_have_attribute("aria-current", "true"), "Import Pine: the draft opens in the editor")
+    soft(lambda: expect(page.locator("#bt-orig")).to_be_visible(), "Import Pine: the editor keeps the Pine original beside the script")
+    page.locator("#bt-desc").fill("edited after import")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator(".toast").filter(has_text="Saved").last).to_be_visible()
+    page.locator("#bt-list .bt-item").filter(has_text="E2E breakout").click()
+    pine_item.click()
+    soft(lambda: expect(page.locator("#bt-orig-src")).to_contain_text("ta.crossover"), "Import Pine: saving an imported draft keeps its Pine original")
+    page.locator("#bt-pine-close").click()
+    soft(lambda: expect(page.locator("#bt-pine")).to_be_hidden(), "Import Pine: Close puts the view away")
+    page.unroute("**/api/desk/strategies/translate")
+
     # The stored run opens again after a reload.
     page.reload()
     soft(lambda: expect(page.locator("#bt-kpis .kpi").first).to_be_visible(timeout=8000), "the newest stored run opens on load")

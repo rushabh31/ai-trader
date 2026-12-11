@@ -28,6 +28,7 @@ use zeroize::Zeroizing;
 use crate::alpaca::{AlpacaEnv, AlpacaKeys, Broker};
 use crate::analysis::{self, StrategyVoice};
 use crate::auth::{AuthDb, UserId, UserRecord};
+use crate::backtest;
 use crate::ensemble;
 use crate::series::Series;
 use crate::strategies::{self, Strategy};
@@ -357,20 +358,23 @@ impl MarketData {
 // --- everything one user's runtime needs for data -----------------------------------------
 
 /// Bars the analysis reads when strategies are adopted (300 without).
-const ENSEMBLE_BARS: i64 = 600;
+const ENSEMBLE_BARS: usize = 600;
 
 /// Learn from the logged votes on `symbol` whose outcome the bars now show, oldest first,
 /// and save the state. A vote the bars no longer reach back to is dropped.
-fn learn_resolved(db: &AuthDb, user: UserId, rules_key: &str, symbol: &str, bars: &[technicals::Bar], state: &mut ensemble::State, hashes: &HashMap<String, String>) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn learn_resolved(db: &AuthDb, user: UserId, rules_key: &str, symbol: &str, bars: &[technicals::Bar], state: &mut ensemble::State, hashes: &HashMap<String, String>, session: Option<backtest::Session>, bar_seconds: i64) -> Result<()> {
     let mut learned = false;
     for open in strategies::open_votes(db, user, rules_key, symbol)? {
         let Some(i) = bars.iter().position(|b| b.time == open.bar_time) else {
-            if bars.first().is_none_or(|b| b.time > open.bar_time) {
+            // Its bar is not in the data: before it all, or skipped while three horizons of newer bars went by.
+            if bars.first().is_none_or(|b| b.time > open.bar_time) || bars.iter().filter(|b| b.time > open.bar_time).count() > 3 * ensemble::LABEL_HORIZON {
                 strategies::close_vote(db, user, open.id, None)?;
             }
             continue;
         };
-        if let Some(label) = ensemble::label(bars, i, open.stop_distance, open.target_distance, ensemble::LABEL_HORIZON) {
+        // On intraday bars the time limit stops at the end-of-day flatten (6.2).
+        if let Some(label) = ensemble::label(bars, i, open.stop_distance, open.target_distance, backtest::label_horizon(session, open.bar_time, bar_seconds)) {
             state.learn(&open.votes, open.pooled, label, ensemble::break_even(open.stop_distance, open.target_distance));
             strategies::close_vote(db, user, open.id, Some(label))?;
             learned = true;
@@ -546,6 +550,12 @@ impl UserData {
         Ok(analysis::combine_with(&symbol, &tf, technical, ind, sentiment, dividend, price, capital, held, capital_source, &params))
     }
 
+    /// The bars the strategy path reads: split-adjusted, from this user's own source.
+    async fn strategy_bars(&self, symbol: &str, tf: &str) -> Result<Vec<technicals::Bar>> {
+        let got = if self.env_path() { market_feed::get_history(symbol, tf, ENSEMBLE_BARS, None, None).await? } else { self.market.history(symbol, tf, ENSEMBLE_BARS, None, None).await? };
+        Ok(got.bars)
+    }
+
     /// The analysis for a user with adopted strategies (spec 6.7): the built-in voices as in
     /// `analyze`, one vote per strategy on the last bar, pooled by the ensemble score. The
     /// primary voice's own stop and target go on a BUY. Votes are logged, labels that have
@@ -557,7 +567,8 @@ impl UserData {
         let symbol = symbol.to_uppercase();
         let tf = if market_feed::timeframe(&params.timeframe).is_some() { params.timeframe.clone() } else { analysis::timeframe() };
         // Twice the usual history, so long indicators are warm.
-        let bars = if self.env_path() { market_feed::get_bars(&symbol, &tf, ENSEMBLE_BARS).await?.bars } else { self.market.bars(&symbol, &tf, ENSEMBLE_BARS).await?.bars };
+        // Split-adjusted, so a stock split never looks like a crash to a script.
+        let bars = self.strategy_bars(&symbol, &tf).await?;
         let (technical, ind) = technicals::technical_signal(&bars);
         let mut price = ind.current_price;
         if price.is_none() {
@@ -590,8 +601,26 @@ impl UserData {
             tracing::warn!("user {user}: the score's state could not be read, starting from the priors: {e:#}");
             Default::default()
         });
-        if let Err(e) = learn_resolved(db, user, &rules_key, &symbol, &series.bars, &mut state, &hashes) {
+        let bar_seconds = market_feed::timeframe(&tf).map_or(900, |t| t.1);
+        // Market hours as the backtest keeps them: intraday bars of a real market.
+        let session = (bar_seconds < 86_400 && !matches!(self.market, MarketData::Demo)).then(|| {
+            let gates = crate::params::load_effective(db, user).unwrap_or_else(|_| crate::params::TradeParams::server_defaults());
+            backtest::Session { cutoff_minutes: gates.entry_cutoff_minutes, flatten_minutes: gates.flatten_minutes }
+        });
+        if let Err(e) = learn_resolved(db, user, &rules_key, &symbol, &series.bars, &mut state, &hashes, session, bar_seconds) {
             tracing::warn!("user {user}: {symbol}: resolved votes not learned: {e:#}");
+        }
+        // A symbol that has left the autopilot's list still has open labels: resolve the
+        // stalest one's from its own bars, one symbol a call.
+        let stale_before = Utc::now().timestamp() - (ensemble::LABEL_HORIZON as i64 + 2) * bar_seconds;
+        if let Ok(Some(other)) = strategies::stalest_open_symbol(db, user, &rules_key, &symbol, stale_before) {
+            let resolved = match self.strategy_bars(&other, &tf).await {
+                Ok(bars) => learn_resolved(db, user, &rules_key, &other, &bars, &mut state, &hashes, session, bar_seconds),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = resolved {
+                tracing::warn!("user {user}: {other}: left-over votes not resolved: {e:#}");
+            }
         }
         let (result, scored) = analysis::combine_ensemble(&symbol, &tf, technical, ind, sentiment, dividend, &voices, &state, price, capital, held, capital_source, &params);
         if let (Some(bar), true) = (series.bars.last(), scored.votes.iter().any(|v| v.x.is_some()) && scored.stop_distance > 0.0) {
@@ -852,14 +881,14 @@ mod tests {
         }
         let hashes = HashMap::new();
         let mut state = ensemble::State::default();
-        learn_resolved(&auth.db, user, "k", "AAPL", &bars, &mut state, &hashes).unwrap();
+        learn_resolved(&auth.db, user, "k", "AAPL", &bars, &mut state, &hashes, None, 900).unwrap();
         assert_eq!((state.samples, state.voices["s:1"].buy_n, state.voices["s:1"].buy_w), (1, 1.0, 1.0));
         assert!(!state.voices.contains_key("technical"), "an abstention teaches nothing about that voice");
         let open = strategies::open_votes(&auth.db, user, "k", "AAPL").unwrap();
         assert_eq!(open.iter().map(|o| o.bar_time).collect::<Vec<_>>(), [bars[55].time]);
         assert_eq!(strategies::load_state(&auth.db, user, "k", &hashes).unwrap(), state, "saved");
         // Run again: nothing is learned twice.
-        learn_resolved(&auth.db, user, "k", "AAPL", &bars, &mut state, &hashes).unwrap();
+        learn_resolved(&auth.db, user, "k", "AAPL", &bars, &mut state, &hashes, None, 900).unwrap();
         assert_eq!(state.samples, 1);
     }
 }

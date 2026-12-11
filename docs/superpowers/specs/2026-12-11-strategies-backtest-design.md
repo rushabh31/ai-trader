@@ -660,6 +660,17 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
     gets the watchlist plus the screeners (no news step, so it answers quickly);
     everyone else, and demo mode, the watchlist with their own quotes, because the
     screeners read the server's keys. Both sorted by how far the symbol has moved today.
+38. Seeding on adopt: every run of a stored strategy keeps `result.seed` (the rules key,
+    the script hashes and each strategy's graded record). A single run grades each of
+    its BUY and SELL votes against the rule's own stop and target after the replay; a
+    set run keeps the walk-forward counts. Adopting takes the run named by
+    `backtest_id`, else the newest usable one, and answers with `seed` saying what
+    happened. A strategy that already has a live record keeps it.
+39. Live labels: on intraday bars of a real market the time limit is cut at the flatten,
+    with the same clock the backtest uses. A symbol that has left the autopilot's list
+    has its open labels resolved from its own bars, the stalest symbol first and one
+    symbol per analysis call. A vote whose bar is missing from the data is dropped once
+    three horizons of newer bars exist. The strategy path reads split-adjusted bars.
 
 ## Sources
 

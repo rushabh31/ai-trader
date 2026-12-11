@@ -104,21 +104,12 @@ both the backtest and the live autopilot exits honour them.
 
 ### Left over from phase 5
 
-Built: with at least one adopted, unpaused strategy the autopilot's analysis takes the
-ensemble path (`UserData::analyze_fn_with_strategies`, `analysis::combine_ensemble`);
-with none it is today's path. Votes are logged once per bar, resolved labels are learned
-from, the state is stored per user and rules. Not built yet, each small and separate:
+Done after phase 6 (spec section 13, items 37 to 39): labels of symbols that left the
+autopilot list, the end-of-day cut on the label's time limit, split-adjusted bars on the
+strategy path, seeding on adopt, and `GET /api/desk/ensemble`. Still open:
 
-- The label resolver only looks at the symbol being analysed. A symbol that leaves the
-  autopilot list keeps its open labels until it comes back; they should be resolved by
-  fetching its bars, and dropped after three times the horizon.
-- The label's time limit is not cut at the end-of-day flatten on intraday timeframes.
-- Split-adjusted bars for the strategy path (it reads the same raw bars as today).
-- Seeding a newly adopted strategy from its backtest (`State::seed` exists and is tested;
-  the adopt route does not call it, because the set backtest of phase 6 produces the
-  walk-forward counts).
-- In `record` mode a script's `entry_price()` is the last price, not the portfolio's cost.
-- `GET /api/desk/ensemble` (current voices, weights, calibration, recent resolved votes).
+- In `record` mode a script's `entry_price()` is the last price, not the portfolio's cost
+  (the analysis hook has the broker but not the practice portfolio).
 - The analysis treats the newest bar as completed, as the built-in technical voice does.
 - The desk's ANALYZE button (`/api/desk/analyze`) still shows the analysis without
   strategies; only the autopilot's analysis includes them.

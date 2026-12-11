@@ -119,6 +119,15 @@ pub fn session_clock(time: i64) -> (i64, bool) {
     (16 * 3600 - seconds, weekday && (9 * 3600 + 1800..16 * 3600).contains(&seconds))
 }
 
+/// The label's time limit for a vote on the bar at `time` (6.2): the full horizon, cut at
+/// the flatten when market hours are kept.
+pub fn label_horizon(session: Option<Session>, time: i64, bar_seconds: i64) -> usize {
+    match session {
+        Some(hours) => (((session_clock(time + bar_seconds).0 - hours.flatten_minutes * 60) / bar_seconds.max(1)).max(1) as usize).min(ensemble::LABEL_HORIZON),
+        None => ensemble::LABEL_HORIZON,
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Trade {
     pub entry_time: i64,
@@ -476,6 +485,7 @@ pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, 
     let mut sim = Sim::new(bars, cfg);
     let params = Arc::new(params.clone());
     let started = Instant::now();
+    let mut voted: Vec<(usize, bool)> = vec![];
     for i in 0..bars.len() {
         if i % 64 == 0 && stop_here(cfg, started, cfg.budget, 64.min(bars.len() - i)) {
             sim.partial = true;
@@ -483,9 +493,23 @@ pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, 
         }
         sim.settle(i);
         let vote = strategy::evaluate(strategy, &params, &sim.series, i, sim.entry(), !cfg.exits.percent);
+        if vote.signal != "HOLD" {
+            voted.push((i, vote.signal == "BUY"));
+        }
         sim.act(i, Call::of(vote));
     }
-    sim.finish("single", json!(strategy.hash))
+    // How the strategy's votes did against the rule's own stop and target: what it is
+    // seeded from when it is adopted (6.7). Counted after the run, so it decides nothing.
+    let mut record = ensemble::Voice::default();
+    for (i, buy) in voted {
+        let (stop, target) = cfg.exits.levels(bars[i].close, sim.atr(i), 1.0);
+        let Some(label) = ensemble::label(bars, i, bars[i].close - stop, target - bars[i].close, label_horizon(cfg.session, bars[i].time, cfg.bar_seconds)) else { continue };
+        let (n, w) = if buy { (&mut record.buy_n, &mut record.buy_w) } else { (&mut record.sell_n, &mut record.sell_w) };
+        (*n, *w) = (*n + 1.0, *w + label as f64);
+    }
+    let mut done = sim.finish("single", json!(strategy.hash));
+    done.out["record"] = json!(record);
+    done
 }
 
 // --- a set of strategies, through the walk-forward score ----------------------------------------
@@ -615,11 +639,7 @@ pub fn replay_set(symbols: &[(String, Vec<Bar>)], plan: &SetPlan, cfg: &Config) 
             rec.voices.entry(c.key.clone()).or_default().contribution += c.contribution;
         }
         if d.votes.iter().any(|v| v.x.is_some()) && d.stop_distance > 0.0 {
-            // The label's time limit stops at the flatten, when the run keeps market hours.
-            let horizon = match cfg.session {
-                Some(hours) => (((session_clock(time + cfg.bar_seconds).0 - hours.flatten_minutes * 60) / cfg.bar_seconds.max(1)).max(1) as usize).min(ensemble::LABEL_HORIZON),
-                None => ensemble::LABEL_HORIZON,
-            };
+            let horizon = label_horizon(cfg.session, time, cfg.bar_seconds);
             pending[s].push(Pending { i, votes: d.votes.clone(), pooled: d.score.pooled, win_chance: d.score.win_chance, stop_distance: d.stop_distance, target_distance: d.target_distance, horizon });
         }
         let mut call = Call { signal: "HOLD".into(), strength: d.confidence, stop: None, target: None, raise_stop: None, reason: String::new(), abstained: d.score.voices.iter().all(|c| c.abstained), owner: None, ensemble: None };
@@ -692,7 +712,7 @@ pub fn replay_set(symbols: &[(String, Vec<Bar>)], plan: &SetPlan, cfg: &Config) 
         "correlation": {"keys": keys, "matrix": correlation},
         "calibration": {"intercept": pyround(a, 4), "slope": pyround(c, 4), "calibrated": n >= ensemble::MIN_CALIBRATION},
         // What a newly adopted strategy is seeded from (6.7), tied to the rules it was learned under.
-        "state": {"rules_key": ensemble::rules_key(plan.rules), "voices": state.voices},
+        "state": {"rules_key": ensemble::rules_key(plan.rules), "voices": state.voices, "hashes": plan.voices.iter().map(|v| (v.key.as_str(), v.compiled.hash.as_str())).collect::<BTreeMap<_, _>>()},
     });
     let runs = symbols.iter().zip(sims).map(|((symbol, _), sim)| SymbolRun { symbol: symbol.clone(), replay: sim.finish("set", Value::Null) }).collect();
     (runs, score)

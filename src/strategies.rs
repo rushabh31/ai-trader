@@ -415,6 +415,19 @@ pub fn recent_votes(db: &AuthDb, user: UserId, rules_key: &str, limit: i64) -> R
     Ok(rows)
 }
 
+/// A symbol other than `except` whose oldest open vote is from before `before`: one the
+/// autopilot has stopped analysing, so nothing resolves its labels (6.2).
+pub fn stalest_open_symbol(db: &AuthDb, user: UserId, rules_key: &str, except: &str, before: i64) -> anyhow::Result<Option<String>> {
+    let conn = db.connect()?;
+    Ok(conn
+        .query_row(
+            "SELECT symbol FROM ensemble_votes WHERE user_id = ?1 AND rules_key = ?2 AND label IS NULL AND symbol != ?3 AND bar_time < ?4 ORDER BY bar_time LIMIT 1",
+            params![user, rules_key, except, before],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// Close a logged vote: with its label, or (None) dropped because it can no longer be resolved.
 pub fn close_vote(db: &AuthDb, user: UserId, id: i64, label: Option<u8>) -> anyhow::Result<()> {
     let conn = db.connect()?;
@@ -573,4 +586,21 @@ mod tests {
         delete_backtest(&auth.db, a, runs[0]["id"].as_i64().unwrap()).unwrap();
         assert_eq!(list_backtests(&auth.db, a).unwrap().len(), 19);
     }
+    #[test]
+    fn the_stalest_open_symbol_is_one_nothing_else_will_resolve() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = auth_in(dir.path());
+        let user = add_user(&auth, "alice", Role::Trader).user.id;
+        let scored = crate::analysis::Scored { votes: vec![ensemble::Vote { key: "technical".into(), x: Some(0.5) }], pooled: 0.0, stop_distance: 2.0, target_distance: 3.0 };
+        for (symbol, bar) in [("AAPL", 100), ("MSFT", 50), ("NVDA", 900)] {
+            log_vote(&auth.db, user, "k", symbol, bar, 10.0, &scored).unwrap();
+        }
+        let stalest = |except: &str, before: i64| stalest_open_symbol(&auth.db, user, "k", except, before).unwrap();
+        assert_eq!((stalest("AAPL", 500), stalest("MSFT", 500), stalest("AAPL", 40), stalest("AAPL", 2000)), (Some("MSFT".into()), Some("AAPL".into()), None, Some("MSFT".into())));
+        // Once its votes are closed it is no longer waiting.
+        let open = open_votes(&auth.db, user, "k", "MSFT").unwrap();
+        close_vote(&auth.db, user, open[0].id, None).unwrap();
+        assert_eq!((stalest("AAPL", 500), stalest_open_symbol(&auth.db, user, "other rules", "AAPL", 500).unwrap()), (None, None));
+    }
+
 }

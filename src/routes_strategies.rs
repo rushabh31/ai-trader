@@ -14,7 +14,9 @@
 //!   on the symbol's recent bars. Never stores anything.
 //! - `GET /api/desk/strategies/templates`
 //! - `POST /api/desk/strategies/:id/adopt | pause | resume | retire`. Adopting changes what
-//!   autopilot listens to, never its mode.
+//!   autopilot listens to, never its mode. Its answer has `seed`: whether the strategy's
+//!   place in the live score was started from a stored backtest (`{"backtest_id"}` in the
+//!   body names one; else the newest usable), and why not when it was not.
 //! - `GET/POST /api/desk/backtests`, `GET/DELETE /api/desk/backtests/:id`. `POST`
 //!   `{"strategy_id" | "source", "symbols", "timeframe"?, "capital"?, "position_pct"?,
 //!   "params"?, "commission"?, "slippage_bps"?, "sizing"? ("fixed" | "rules"), "session"?,
@@ -199,7 +201,51 @@ async fn remove(State(s): State<StrategiesState>, user: CurrentUser, headers: He
     Ok(Json(json!({"deleted": true, "id": id})))
 }
 
-async fn set_status(State(s): State<StrategiesState>, user: CurrentUser, headers: HeaderMap, peer: Option<ConnectInfo<SocketAddr>>, Path((id, action)): Path<(i64, String)>) -> ApiResult {
+/// The current source hash of each strategy autopilot runs, by voice key.
+fn hashes_in_play(s: &StrategiesState, user: UserId) -> Result<HashMap<String, String>, AuthError> {
+    Ok(strategies::in_play(&s.auth.db, user)?.iter().filter_map(|st| Some((format!("s:{}", st.id), strategy::compile(&st.source).ok()?.hash))).collect())
+}
+
+/// Seed a newly adopted strategy's place in the live score from a stored backtest (6.7):
+/// the one asked for, else the newest that can be used. A test under other rules, of an
+/// older version of the script, or with no graded votes cannot; the answer says why.
+fn seed_on_adopt(s: &StrategiesState, user: &CurrentUser, st: &strategies::Strategy, wanted: Option<i64>) -> Result<Value, AuthError> {
+    let rules_key = ensemble::rules_key(&s.tenants.get(user).map_err(AuthError::Internal)?.data.analysis_params());
+    let key = format!("s:{}", st.id);
+    let hashes = hashes_in_play(s, user.id)?;
+    let mut state = strategies::load_state(&s.auth.db, user.id, &rules_key, &hashes).map_err(AuthError::Internal)?;
+    if state.voices.get(&key).is_some_and(|v| v.buy_n + v.sell_n > 0.0) {
+        return Ok(json!({"seeded": false, "note": "It keeps the record it already has with autopilot."}));
+    }
+    let ids: Vec<i64> = match wanted {
+        Some(id) => vec![id],
+        None => strategies::list_backtests(&s.auth.db, user.id)?.iter().filter_map(|r| r["id"].as_i64()).collect(),
+    };
+    // The newest run that cannot be used gives the reason.
+    let mut note = None;
+    for id in ids {
+        let run = strategies::get_backtest(&s.auth.db, user.id, id)?;
+        let seed = &run["result"]["seed"];
+        let Ok(voice) = serde_json::from_value::<ensemble::Voice>(seed["voices"][&key].clone()) else { continue };
+        let why = if seed["rules_key"].as_str() != Some(rules_key.as_str()) {
+            "Its backtest ran under other exit rules or another timeframe than autopilot uses: it starts from the prior."
+        } else if seed["hashes"][&key].as_str() != hashes.get(&key).map(String::as_str) {
+            "The script has changed since its backtest: it starts from the prior."
+        } else if voice.buy_n + voice.sell_n <= 0.0 {
+            "Its backtest graded no votes: it starts from the prior."
+        } else {
+            state.seed(&key, &voice);
+            strategies::save_state(&s.auth.db, user.id, &rules_key, &state, &hashes).map_err(AuthError::Internal)?;
+            let seeded = &state.voices[&key];
+            return Ok(json!({"seeded": true, "backtest_id": id, "votes": pyround(seeded.buy_n + seeded.sell_n, 1), "note": "It starts from its backtest's record, scaled down so live results can overrule it."}));
+        };
+        note.get_or_insert(why);
+    }
+    let note = note.unwrap_or("No stored backtest of it yet: it starts from the prior.");
+    Ok(json!({"seeded": false, "note": note}))
+}
+
+async fn set_status(State(s): State<StrategiesState>, user: CurrentUser, headers: HeaderMap, peer: Option<ConnectInfo<SocketAddr>>, Path((id, action)): Path<(i64, String)>, b: Body) -> ApiResult {
     user.require_trader()?;
     let (status, did) = match action.as_str() {
         "adopt" => (ADOPTED, "adopted"),
@@ -218,7 +264,16 @@ async fn set_status(State(s): State<StrategiesState>, user: CurrentUser, headers
         _ => format!("You {did} the strategy \"{}\"", saved.name),
     };
     record(&s, &user, &headers, peer, did, &saved, line);
-    Ok(Json(json!(saved)))
+    let mut out = json!(saved);
+    if action == "adopt" {
+        // Seeding is a bonus: the strategy is adopted whether or not it worked.
+        let wanted = b.ok().and_then(|Json(v)| v.get("backtest_id").and_then(Value::as_i64));
+        out["seed"] = seed_on_adopt(&s, &user, &saved, wanted).unwrap_or_else(|e| {
+            tracing::warn!("user {}: strategy {id} not seeded: {e}", user.id);
+            json!({"seeded": false, "note": "Its backtest could not be read: it starts from the prior."})
+        });
+    }
+    Ok(Json(out))
 }
 
 /// One clean symbol from the request, or the default.
@@ -516,7 +571,7 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         jobs.insert(user.id, Job { id, ctl: ctl.clone() });
         id
     };
-    let (market, min_confidence) = (rt.data.market.clone(), gates.min_confidence);
+    let (market, min_confidence, rules_key) = (rt.data.market.clone(), gates.min_confidence, ensemble::rules_key(&exit_rules));
     let work = async move {
         let mut loaded = vec![];
         for symbol in &symbols {
@@ -548,6 +603,16 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
             }
         })
         .await?;
+        // What adopting can seed the live score from (6.7): each strategy's record under these rules.
+        let seed = match (&score, strategy_id) {
+            (Some(score), _) => score["state"].clone(),
+            (None, Some(id)) => {
+                let sum = |key: &str| runs.iter().map(|r| r.replay.out["record"][key].as_f64().unwrap_or(0.0)).sum::<f64>();
+                let key = format!("s:{id}");
+                json!({"rules_key": rules_key, "hashes": {key.as_str(): runs.first().map(|r| r.replay.out["strategy_hash"].clone())}, "voices": {key.as_str(): {"buy_n": sum("buy_n"), "buy_w": sum("buy_w"), "sell_n": sum("sell_n"), "sell_w": sum("sell_w"), "loss": 0.0}}})
+            }
+            _ => Value::Null,
+        };
         let (swept, trial_sharpes) = swept.unzip();
         let luck = backtest::Luck { trials, trial_sharpes: trial_sharpes.unwrap_or_default(), loss_pct };
         let (mut status, mut summary, mut result) = backtest::assemble(&symbols, runs, capital, ctl.cancelled(), &luck);
@@ -563,6 +628,7 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
             result["sweep"] = swept;
         }
         summary["deflated_sharpe"] = result["metrics"]["deflated_sharpe"].clone();
+        result["seed"] = seed;
         anyhow::Ok((status, summary, result))
     };
     let (db, jobs, uid) = (s.auth.db.clone(), s.jobs.clone(), user.id);
@@ -595,7 +661,7 @@ async fn ensemble_now(State(s): State<StrategiesState>, user: CurrentUser) -> Ap
     let rules_key = ensemble::rules_key(&rules);
     let adopted = strategies::in_play(&s.auth.db, user.id)?;
     // A strategy edited since its numbers were learned starts again from the prior (5.6).
-    let hashes: HashMap<String, String> = adopted.iter().filter_map(|st| Some((format!("s:{}", st.id), strategy::compile(&st.source).ok()?.hash))).collect();
+    let hashes = hashes_in_play(&s, user.id)?;
     let state = strategies::load_state(&s.auth.db, user.id, &rules_key, &hashes).map_err(AuthError::Internal)?;
     let p_be = match rules.exit_method {
         crate::params::ExitMethod::Atr => ensemble::break_even(rules.atr_stop_mult, rules.atr_target_mult),
@@ -1090,5 +1156,44 @@ mod tests {
         assert_eq!((st, c["source"].as_str(), list.len()), (StatusCode::OK, Some("watchlist"), crate::desk::default_watchlist().len()), "{c}");
         assert!(list[0]["price"].as_f64().is_some() && list.windows(2).all(|w| w[0]["change_pct"].as_f64().unwrap().abs() >= w[1]["change_pct"].as_f64().unwrap().abs()), "{c}");
         assert_ne!(call(&f, None, "GET", "/api/desk/candidates", json!({})).await.0, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn adopting_seeds_the_live_score_from_a_backtest_when_it_can() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let trend = r#"fn signal() { if close() > sma(10) { return buy(0.8, "above the average"); } sell(0.6, "below the average") }"#;
+        let (_, a) = call(&f, Some(&u), "POST", BASE, json!({"name": "Trend", "source": trend})).await;
+        let (_, b) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
+        let (_, c) = call(&f, Some(&u), "POST", BASE, json!({"name": "Other frame", "source": trend})).await;
+        let one = |v: &Value| format!("{BASE}/{}", v["id"]);
+        // Never tested: adopted all the same, from the prior, and told so.
+        let (st, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&b)), json!({})).await;
+        assert_eq!((st, v["status"].as_str(), v["seed"]["seeded"].as_bool()), (StatusCode::OK, Some("adopted"), Some(false)), "{v}");
+        assert!(v["seed"]["note"].as_str().unwrap().contains("No stored backtest"));
+        // Tested under the user's rules: its record seeds the score, capped at 30 votes a side.
+        let (_, run) = call(&f, Some(&u), "POST", "/api/desk/backtests", json!({"strategy_id": a["id"], "symbols": ["AAPL"], "wait": true})).await;
+        let key = format!("s:{}", a["id"]);
+        let tested = &run["result"]["seed"]["voices"][&key];
+        assert!(tested["buy_n"].as_f64().unwrap() > 100.0 && tested["buy_w"].as_f64().unwrap() <= tested["buy_n"].as_f64().unwrap(), "{}", run["result"]["seed"]);
+        let (_, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&a)), json!({})).await;
+        assert_eq!((v["seed"]["seeded"].as_bool(), v["seed"]["backtest_id"].as_i64(), v["seed"]["votes"].as_f64()), (Some(true), run["id"].as_i64(), Some(60.0)), "{v}");
+        let (_, live) = call(&f, Some(&u), "GET", "/api/desk/ensemble", json!({})).await;
+        let voice = live["voices"].as_array().unwrap().iter().find(|x| x["key"] == key.as_str()).unwrap();
+        let rate = tested["buy_w"].as_f64().unwrap() / tested["buy_n"].as_f64().unwrap();
+        assert!((voice["buy"]["votes"].as_f64(), live["samples"].as_u64()) == (Some(30.0), Some(0)) && (voice["buy"]["win_rate"].as_f64().unwrap() - rate).abs() < 1e-3, "{voice}");
+        // Retired and adopted again: the record it has is kept, not seeded over.
+        call(&f, Some(&u), "POST", &format!("{}/retire", one(&a)), json!({})).await;
+        let (_, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&a)), json!({})).await;
+        assert!(v["seed"]["seeded"] == false && v["seed"]["note"].as_str().unwrap().contains("already has"), "{v}");
+        // Tested on another timeframe, or edited since the test: not seeded, and the answer says why.
+        let (_, run) = call(&f, Some(&u), "POST", "/api/desk/backtests", json!({"strategy_id": c["id"], "symbols": ["AAPL"], "timeframe": "1Hour", "wait": true})).await;
+        let (_, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&c)), json!({"backtest_id": run["id"]})).await;
+        assert!(v["status"] == "adopted" && v["seed"]["seeded"] == false && v["seed"]["note"].as_str().unwrap().contains("another timeframe"), "{v}");
+        call(&f, Some(&u), "POST", &format!("{}/retire", one(&c)), json!({})).await;
+        call(&f, Some(&u), "POST", "/api/desk/backtests", json!({"strategy_id": c["id"], "symbols": ["AAPL"], "wait": true})).await;
+        call(&f, Some(&u), "PUT", &one(&c), json!({"name": "Other frame", "source": trend.replace("10", "12")})).await;
+        let (_, v) = call(&f, Some(&u), "POST", &format!("{}/adopt", one(&c)), json!({})).await;
+        assert!(v["seed"]["seeded"] == false && v["seed"]["note"].as_str().unwrap().contains("changed since"), "{v}");
     }
 }

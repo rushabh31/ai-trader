@@ -568,8 +568,17 @@ def t_backtest(browser):
     ctx, page = ui_login(browser, OWNER)
     page.goto(ORIGIN + "/trade/NVDA")
     page.wait_for_function("window.UI && UI.socket.state === 'open'")
-    card = page.locator("#tp-signal")
-    check(card.locator(".sm").count() == 0, "Trade: a decision without the ensemble shows no score section")
+    check(page.locator("main .sm").count() == 0, "Trade: with no scored decision there is no score section")
+
+    def scored(route):
+        r = route.fetch()
+        js = r.json()
+        js["ensemble"] = ENSEMBLE
+        route.fulfill(response=r, json=js)
+
+    page.route(re.compile(r"/api/desk/analyze/NVDA"), scored)
+    page.locator("main").get_by_role("button", name=rx("^analyze")).click()
+    soft(lambda: expect(page.locator("main .sm .sm-row")).to_have_count(6, timeout=10000), "Trade: an analysis made with the ensemble shows what moved the score")
     ctx.close()
 
     # A viewer can read but not change.

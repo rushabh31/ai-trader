@@ -568,6 +568,10 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
       the stop check now runs for users whose trailing and breakeven rules are off.
     - The stop's owner is kept in the order's journal event, not a new table. A paused,
       retired or edited owner stops moving the stop.
+17. Section 6.3 scaled a vote's evidence by its strength twice (once in step 1, once in
+    the pool). It is scaled once, in the pool: `contribution = h * d * beta * |x|`, with
+    `beta` the evidence of a full-strength vote. The win counts and the base rate forget
+    slowly (a named constant), so "discounted" has one meaning throughout.
 16. Top-level values in a script (`let fast = param(...)`) are visible inside `signal()`
     but not inside helper functions, which is how Rhai works. A helper takes them as
     arguments or calls `param` again.

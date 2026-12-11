@@ -19,7 +19,8 @@ both the backtest and the live autopilot exits honour them.
 | 2 | Backtest exits for one strategy, using its levels | done |
 | 3 | Live exits: levels on the order, sizing, raising the stop, owner in the journal | done |
 | 4 | Storage and routes: migration `0004_strategies`, library, check, adopt, templates | done |
-| 5 | Ensemble score (`src/ensemble.rs`) and the live analysis path | pending |
+| 5a | Ensemble score maths (`src/ensemble.rs`), pure and tested | done |
+| 5b | The live analysis path: adopted strategies vote, levels reach the order, the score learns | pending |
 | 6 | Backtest engine in full: set mode, metrics, jobs, sweep, Monte Carlo, paged history | pending |
 | 7 | Backtest tab UI, Agents and Trade "what moved the score" | pending |
 | 8 | Pine import | pending |

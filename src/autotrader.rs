@@ -43,11 +43,13 @@ use crate::params::{TradeGates, TradeParams};
 use crate::portfolios::Portfolios;
 use crate::signals::{self, Agent, AutopilotSignalPayload, SkipRule};
 use crate::util::{f, money, pct0, pyround, trunc};
-use crate::{analysis, market_feed, scan, sizing, timeutil};
+use crate::{analysis, market_feed, scan, sizing, stops, timeutil};
 
 pub const MODES: [&str; 4] = ["signals", "record", "paper", "live"];
 pub const BROKER_MODES: [&str; 2] = ["paper", "live"];
 pub const ORDER_PREFIX: &str = "autopilot-";
+/// The journal event for a stop the autopilot raised.
+pub const STOP_EVENT: &str = "stop_moved";
 pub const ORDER_EVENT: &str = "autopilot_order";
 pub const THESIS_PREFIX: &str = "[autopilot]";
 pub const AUTO: &str = "AUTO";
@@ -500,6 +502,16 @@ impl AutoTrader {
     pub async fn run_cycle(&self, config: &RunConfig) -> Result<Vec<Value>> {
         self.state.lock().cycles += 1;
         let mut results = vec![];
+        // Dynamic stops: what the autopilot holds at the broker, read once per cycle.
+        let rules = self.params.lock().as_ref().map(|p| p.stop_rules()).unwrap_or_default();
+        let owned = if rules.active() && BROKER_MODES.contains(&config.mode.as_str()) {
+            self.broker.owned_positions(ORDER_PREFIX).await.unwrap_or_else(|e| {
+                tracing::warn!("Could not list autopilot positions for the stop check: {e}");
+                Default::default()
+            })
+        } else {
+            Default::default()
+        };
         for symbol in self.cycle_symbols(config).await {
             self.state.lock().current_symbol = Some(symbol.clone());
             self.event("analysis_started", Some(&symbol), "info", &format!("Analysis started for {symbol}"), None);
@@ -534,6 +546,9 @@ impl AutoTrader {
             }
             let rec = result["recommendation"].as_str().unwrap_or("HOLD").to_string();
             let conf = result["confidence"].as_f64().unwrap_or(0.0);
+            if let Some(o) = owned.get(&symbol).filter(|o| o.qty > 0.0 && rec != "SELL") {
+                self.manage_stop(&symbol, o, &result, &rules).await;
+            }
             // Announced by `act` once the signal id is known (placed or skipped).
             let decision = format!(
                 "{symbol}: {rec} {} ({} conf) via {}",
@@ -564,6 +579,54 @@ impl AutoTrader {
         }
         self.state.lock().current_symbol = None;
         Ok(results)
+    }
+
+    /// Raise the stop on a position the autopilot holds, by the user's dynamic-stop rules
+    /// (`stops::next_stop`). The stop is replaced in place, never cancelled first: if the
+    /// broker refuses, the stop in force keeps working. Never lowers a stop.
+    async fn manage_stop(&self, symbol: &str, owned: &alpaca::Owned, r: &Value, rules: &stops::StopRules) {
+        let (Some(entry), Some(price), Some(atr)) =
+            (owned.entry_price, r.get("current_price").and_then(f), r.pointer("/technical_indicators/atr").and_then(f))
+        else {
+            return;
+        };
+        let _g = self.trade_lock.lock().await;
+        let open = match self.broker.open_orders_for(symbol).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("{symbol}: could not read open orders for the stop check: {e}");
+                return;
+            }
+        };
+        // The autopilot's own stops: open sell stops among its exit orders (bracket legs,
+        // nested under their parent or listed on their own). A stock bought twice has two.
+        let text = |o: &Value, k: &str| o.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let mut seen = std::collections::HashSet::new();
+        let stops: Vec<(String, f64)> = open
+            .iter()
+            .flat_map(|o| std::iter::once(o).chain(o.get("legs").and_then(Value::as_array).into_iter().flatten()))
+            .filter(|o| text(o, "type") == "stop" && text(o, "side") == "sell" && owned.open_order_ids.contains(&text(o, "id")))
+            .filter_map(|o| Some((text(o, "id"), o.get("stop_price").and_then(f)?)))
+            .filter(|(id, _)| seen.insert(id.clone()))
+            .collect();
+        for (id, current) in stops {
+            let Some((to, why)) = stops::next_stop(rules, entry, price, atr, current) else {
+                continue;
+            };
+            let data = json!({"from": current, "to": to, "reason": why, "entry": pyround(entry, 2), "price": price, "atr": pyround(atr, 4)});
+            match self.broker.replace_stop(&id, to, &format!("{ORDER_PREFIX}{}", Uuid::new_v4())).await {
+                Ok(_) => {
+                    let detail = format!("{symbol}: stop raised ${current:.2} to ${to:.2} ({why}, price ${price:.2})");
+                    let _ = self.journal.log_event(
+                        Event::new(STOP_EVENT).tool("autopilot").symbol(Some(symbol)).price(Some(to)).detail(detail.clone()).payload(data.clone()).at((self.now)()),
+                    );
+                    self.event("stop_moved", Some(symbol), "success", &detail, Some(data));
+                }
+                Err(e) => {
+                    self.event("stop_move_failed", Some(symbol), "error", &format!("{symbol}: the stop stays at ${current:.2} - {e}"), Some(data));
+                }
+            }
+        }
     }
 
     async fn blocked(&self, r: &Value, config: &RunConfig) -> Result<Option<Block>> {
@@ -876,7 +939,7 @@ mod tests {
     fn analysis_result(symbol: &str, rec: &str, qty: i64, conf: f64) -> Value {
         json!({"symbol": symbol, "recommendation": rec, "quantity": qty, "confidence": conf, "current_price": 100.0,
                "primary_strategy": "technical", "reason": "Technical: test", "all_signals": {"technical": {"signal": rec, "strength": conf, "reason": "t"}},
-               "risk_parameters": {"stop_loss": 97.0, "take_profit": 104.5}})
+               "risk_parameters": {"stop_loss": 97.0, "take_profit": 104.5}, "technical_indicators": {"atr": 1.0}})
     }
 
     fn pilot(broker: Arc<FakeBroker>, rec: &'static str, events: Arc<Mutex<Vec<Value>>>) -> (tempfile::TempDir, Arc<AutoTrader>) {
@@ -1206,5 +1269,93 @@ mod tests {
         let row = signal_rows(&p).remove(0);
         assert_eq!((row["placed"].as_bool(), row["skip_rule"].is_null()), (Some(false), true));
         assert!(row["skip_reason"].as_str().unwrap().starts_with("order failed"));
+    }
+
+
+    /// A desk that holds 5 AAPL bought at `entry` by the autopilot, with its bracket's stop
+    /// leg `sl` at `stop`, and the given dynamic-stop rules. The analysis says HOLD at 100.
+    fn holding(entry: f64, stop: f64, trail: Option<f64>, breakeven: Option<f64>) -> (tempfile::TempDir, Arc<FakeBroker>, Arc<AutoTrader>, Arc<Mutex<Vec<Value>>>) {
+        let broker = Arc::new(FakeBroker::open(100.0, now() + Duration::hours(3)));
+        broker.held.lock().insert("AAPL".into(), 5.0);
+        broker.owned_detail.lock().insert("AAPL".into(), (entry, vec!["tp".into(), "sl".into()]));
+        broker.open.lock().push(json!({"id": "tp", "symbol": "AAPL", "side": "sell", "type": "limit", "limit_price": "110", "status": "new",
+            "legs": [{"id": "sl", "symbol": "AAPL", "side": "sell", "type": "stop", "stop_price": stop.to_string(), "status": "held"}]}));
+        let events = Arc::new(Mutex::new(vec![]));
+        let (d, p) = pilot(broker.clone(), "HOLD", events.clone());
+        let mut params = TradeParams::code_defaults();
+        params.trail_atr_mult = trail;
+        params.breakeven_atr_mult = breakeven;
+        p.set_params(&params);
+        (d, broker, p, events)
+    }
+
+    #[tokio::test]
+    async fn the_trailing_stop_is_raised_in_place_and_only_when_it_gains() {
+        // Bought at 97, now 100, ATR 1: a 2-ATR trail puts the stop at 98.
+        let (_d, broker, p, events) = holding(97.0, 95.0, Some(2.0), None);
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(*broker.replaced.lock(), vec![("sl".to_string(), 98.0)]);
+        assert!(broker.cancelled.lock().is_empty(), "a stop is replaced, never cancelled first");
+        let moved: Vec<Value> = events.lock().iter().filter(|e| e["type"] == "stop_moved").cloned().collect();
+        assert_eq!(moved.len(), 1);
+        assert_eq!((moved[0]["data"]["from"].as_f64(), moved[0]["data"]["to"].as_f64(), moved[0]["data"]["reason"].as_str()), (Some(95.0), Some(98.0), Some("trailing")));
+        assert_eq!(p.journal.count_events_today(STOP_EVENT, now()).unwrap(), 1);
+        // The same price again: the stop is already there.
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(broker.replaced.lock().len(), 1);
+        // No order was placed by any of this.
+        assert!(broker.orders.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_stock_bought_twice_has_both_of_its_stops_raised() {
+        let (_d, broker, p, _e) = holding(97.0, 95.0, Some(2.0), None);
+        broker.owned_detail.lock().insert("AAPL".into(), (97.0, vec!["tp".into(), "sl".into(), "tp2".into(), "sl2".into()]));
+        // The second bracket's stop is already above the trail: it stays, the first moves.
+        broker.open.lock().push(json!({"id": "tp2", "symbol": "AAPL", "side": "sell", "type": "limit", "limit_price": "111", "status": "new",
+            "legs": [{"id": "sl2", "symbol": "AAPL", "side": "sell", "type": "stop", "stop_price": "96.5", "status": "held"}]}));
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(*broker.replaced.lock(), vec![("sl".to_string(), 98.0), ("sl2".to_string(), 98.0)]);
+    }
+
+    #[tokio::test]
+    async fn breakeven_moves_the_stop_to_the_entry_once_the_gain_is_there() {
+        // Up 1 ATR (99 -> 100) with breakeven at 1 ATR: the stop goes to the entry.
+        let (_d, broker, p, _e) = holding(99.0, 97.0, None, Some(1.0));
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert_eq!(*broker.replaced.lock(), vec![("sl".to_string(), 99.0)]);
+        // Up only half an ATR: not yet.
+        let (_d, broker, p, _e) = holding(99.5, 97.5, None, Some(1.0));
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert!(broker.replaced.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn stops_stay_put_with_the_rules_off_in_other_modes_and_on_other_peoples_orders() {
+        let (_d, broker, p, _e) = holding(97.0, 95.0, None, None);
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert!(broker.replaced.lock().is_empty(), "rules off");
+        let (_d, broker, p, _e) = holding(97.0, 95.0, Some(2.0), None);
+        p.run_cycle(&cfg("signals", &["AAPL"])).await.unwrap();
+        p.run_cycle(&cfg("record", &["AAPL"])).await.unwrap();
+        assert!(broker.replaced.lock().is_empty(), "signals and practice runs have no broker stop");
+        // A stop the autopilot does not own (yours, or the news bot's) is never touched.
+        let (_d, broker, p, _e) = holding(97.0, 95.0, Some(2.0), None);
+        broker.owned_detail.lock().insert("AAPL".into(), (97.0, vec!["tp".into()]));
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert!(broker.replaced.lock().is_empty(), "not the autopilot's stop");
+    }
+
+    #[tokio::test]
+    async fn a_refused_replace_leaves_the_old_stop_and_says_so() {
+        let (_d, broker, p, events) = holding(97.0, 95.0, Some(2.0), None);
+        *broker.replace_refuse.lock() = Some("stop price must be below the market".into());
+        p.run_cycle(&cfg("paper", &["AAPL"])).await.unwrap();
+        assert!(broker.replaced.lock().is_empty() && broker.cancelled.lock().is_empty());
+        assert_eq!(broker.open.lock()[0]["legs"][0]["stop_price"], "95", "the old stop still stands");
+        let failed: Vec<Value> = events.lock().iter().filter(|e| e["type"] == "stop_move_failed").cloned().collect();
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0]["message"].as_str().unwrap().contains("the stop stays at $95.00"), "{failed:?}");
+        assert_eq!(p.journal.count_events_today(STOP_EVENT, now()).unwrap(), 0);
     }
 }

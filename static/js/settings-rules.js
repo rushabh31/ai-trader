@@ -54,6 +54,9 @@
     atr_target_mult: ['Target distance', 'In multiples of the stock\'s typical daily range (ATR).'],
     stop_loss_pct: ['Stop loss'],
     take_profit_pct: ['Take profit'],
+    trail_atr_mult: ['Trailing stop', 'The stop follows the price up, this far below it, and never moves down. Checked each time the autopilot checks the stock.'],
+    breakeven_atr_mult: ['Move stop to breakeven', 'Once a trade is up this much, its stop moves to the price you paid.'],
+    atr_volatility_adjust: ['Adjust for volatility', 'Wider stop and target when the stock is moving more than usual, tighter when it is calm. A wider stop buys fewer shares.'],
     symbols: ['Stocks to watch', 'AUTO picks today\'s most active stocks. Or list symbols, separated by commas.'],
     max_symbols: ['Most stocks per check'],
     allowed_symbols: ['Only these symbols', 'Leave empty to allow any stock.'],
@@ -85,7 +88,11 @@
   const UNIT = { percent: '%', fraction: '%', minutes: 'minutes', seconds: 'seconds', multiplier: '× range', count: '', usd: '' };
   const UNIT_WORD = { risk_per_trade_pct: '% of equity', min_position_pct: '% of equity', max_position_pct: '% of equity', max_symbol_pct: '% of equity', max_trades_per_day: 'entries', nb_max_trades_per_day: 'trades', max_open_positions: 'positions', max_symbols: 'stocks', nb_max_symbols_per_headline: 'stocks' };
   // When a field matters (others are hidden, still sent unchanged). Unknown fields always show.
+  // Optional rules that are switched off, not unlimited, when empty; and what they start at when switched on.
+  const OFF_RULES = { trail_atr_mult: 2.5, breakeven_atr_mult: 1 };
+  const nullWord = (k) => (k in OFF_RULES ? 'Off' : 'No limit');
   const RELEVANT = {
+    atr_volatility_adjust: (d) => d.exit_method === 'atr',
     min_position_pct: (d) => d.sizing_method === 'confidence',
     fixed_usd: (d) => d.sizing_method === 'fixed_usd',
     risk_per_trade_pct: (d) => d.sizing_method === 'risk_based',
@@ -118,7 +125,7 @@
   function words(k, v) {
     const b = R.data.bounds[k];
     if (!b) return String(v);
-    if (v === null || v === undefined) return b.unit === 'symbols' ? 'any' : 'no limit';
+    if (v === null || v === undefined) return b.unit === 'symbols' ? 'any' : nullWord(k).toLowerCase();
     switch (b.unit) {
       case 'fraction': return fmt.pct(roundTo(v * 100, (b.step || 0.01) * 100));
       case 'percent': return fmt.pct(v);
@@ -128,7 +135,7 @@
       case 'multiplier': return `${fmt.num(v)} × ATR`;
       case 'choice': return choiceText(k, v);
       case 'symbols': return Array.isArray(v) && v.length ? v.join(', ') : 'any';
-      case 'flag': return v ? 'yes' : 'no';
+      case 'flag': return v ? 'on' : 'off';
       default: return fmt.num(v);
     }
   }
@@ -336,7 +343,7 @@
         ? `<input class="slider rl-slider" type="range" data-slider="${esc(k)}" min="${roundTo(b.min * 100, 1)}" max="${roundTo(b.max * 100, 1)}" step="${roundTo((b.step || 0.01) * 100, 0.01)}" aria-label="${esc(labelOf(k))}" aria-describedby="${desc}"${dis}>` : '';
       if (slider) kind = 'range';
       control = `${slider}<div class="rl-input-row">${b.unit === 'usd' ? '<span class="rl-prefix" aria-hidden="true">$</span>' : ''}<input class="field-input rl-num" id="${id}" data-k="${esc(k)}" type="text" inputmode="${isInt ? 'numeric' : 'decimal'}" autocomplete="off" aria-describedby="${desc}"${dis}><span class="rl-unit" aria-hidden="true">${esc(unit)}</span></div>
-        ${b.nullable ? `<label class="rl-null" for="${id}-null"><input type="checkbox" id="${id}-null" data-null="${esc(k)}"${dis}> No limit</label>` : ''}`;
+        ${b.nullable ? `<label class="rl-null" for="${id}-null"><input type="checkbox" id="${id}-null" data-null="${esc(k)}"${dis}> ${nullWord(k)}</label>` : ''}`;
     }
     const unitWord = { percent: ' (percent)', fraction: ' (percent)', minutes: ' (minutes)', seconds: ' (seconds)', multiplier: ' (times the typical daily range)', usd: ' (US dollars)' }[b.unit] || '';
     return `<div class="rl-field rl-kind-${kind}" data-field="${esc(k)}">
@@ -375,7 +382,7 @@
       const list = t ? t.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean) : [];
       return { value: [...new Set(list)] };
     }
-    if (t === '') return { error: `Enter a value${b.nullable ? ', or tick No limit' : ''}.` };
+    if (t === '') return { error: `Enter a value${b.nullable ? `, or tick ${nullWord(k)}` : ''}.` };
     const n = Number(t.replace(/[$,%\s]/g, ''));
     if (!Number.isFinite(n)) return { error: 'Enter a number.' };
     if (b.unit === 'fraction') return { value: roundTo(n / 100, b.step || 0.01) };
@@ -421,7 +428,7 @@
       const input = R.root.querySelector(`#rl-${CSS.escape(k)}`);
       if (t.checked) { R.draft[k] = null; input.disabled = true; setError(k, ''); } else {
         input.disabled = false;
-        const fallback = R.data.defaults && R.data.defaults[k] !== null && R.data.defaults[k] !== undefined ? R.data.defaults[k] : b.min;
+        const fallback = R.data.defaults && R.data.defaults[k] !== null && R.data.defaults[k] !== undefined ? R.data.defaults[k] : (OFF_RULES[k] ?? b.min);
         R.draft[k] = fallback;
         input.value = shown(k, fallback);
         input.focus();

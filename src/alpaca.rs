@@ -330,19 +330,27 @@ pub async fn close_all_positions() -> Result<Vec<Value>> {
 pub struct Owned {
     pub qty: f64,
     pub open_order_ids: Vec<String>,
+    /// The average fill price of the agent's buys today (None before any fill).
+    pub entry_price: Option<f64>,
 }
 
 /// Shares still held from today's orders whose client_order_id starts with `prefix`, with
 /// their open exit orders, computed from the nested order list. Pure, for testing.
 pub fn owned_from_orders(prefix: &str, orders: &[Value]) -> BTreeMap<String, Owned> {
     let mut owned: BTreeMap<String, Owned> = BTreeMap::new();
+    // symbol -> (shares bought, dollars paid), for the average entry.
+    let mut bought: BTreeMap<String, (f64, f64)> = BTreeMap::new();
     for o in orders {
         if !sk(o, "client_order_id").unwrap_or_default().starts_with(prefix) {
             continue;
         }
         let symbol = sk(o, "symbol").unwrap_or_default();
-        let entry = owned.entry(symbol).or_default();
         let side = sk(o, "side").unwrap_or_default();
+        if let (true, Some(q), Some(px)) = (side == "buy", fk(o, "filled_qty").filter(|q| *q > 0.0), fk(o, "filled_avg_price").filter(|p| *p > 0.0)) {
+            let b = bought.entry(symbol.clone()).or_default();
+            *b = (b.0 + q, b.1 + q * px);
+        }
+        let entry = owned.entry(symbol).or_default();
         let sign = if side == "buy" { 1.0 } else { -1.0 };
         entry.qty += sign * fk(o, "filled_qty").unwrap_or(0.0);
         let status = sk(o, "status").unwrap_or_default();
@@ -362,6 +370,9 @@ pub fn owned_from_orders(prefix: &str, orders: &[Value]) -> BTreeMap<String, Own
         }
     }
     owned.retain(|_, e| e.qty > 1e-9 || !e.open_order_ids.is_empty());
+    for (symbol, e) in owned.iter_mut() {
+        e.entry_price = bought.get(symbol).filter(|(q, _)| *q > 0.0).map(|(q, cost)| cost / q);
+    }
     owned
 }
 
@@ -453,6 +464,11 @@ pub trait Broker: Send + Sync {
         bail!("this broker does not look up positions")
     }
     /// The open orders on one symbol, nested (bracket and OCO legs under their parent).
+    /// Move an open stop order to `stop_price` in one atomic replace (the old stop keeps
+    /// working if the broker refuses). The new order carries `client_order_id`.
+    async fn replace_stop(&self, _order_id: &str, _stop_price: f64, _client_order_id: &str) -> Result<Value> {
+        bail!("this broker cannot replace orders")
+    }
     async fn open_orders_for(&self, _symbol: &str) -> Result<Vec<Value>> {
         bail!("this broker does not list open orders")
     }
@@ -544,6 +560,9 @@ impl Broker for Alpaca {
     }
     async fn open_orders_for(&self, symbol: &str) -> Result<Vec<Value>> {
         AlpacaAccount::from_env().open_orders_for(symbol).await
+    }
+    async fn replace_stop(&self, order_id: &str, stop_price: f64, client_order_id: &str) -> Result<Value> {
+        AlpacaAccount::from_env().replace_stop(order_id, stop_price, client_order_id).await
     }
     async fn portfolio_history(&self, period: &str, timeframe: &str) -> Result<Value> {
         AlpacaAccount::from_env().portfolio_history(period, timeframe).await
@@ -901,6 +920,14 @@ impl AlpacaAccount {
         Ok(())
     }
 
+    /// Replace an open stop order's price (PATCH /v2/orders/{id}). Alpaca creates a new
+    /// order in the old one's place; the old stop stays live if the replace is refused.
+    pub async fn replace_stop(&self, order_id: &str, stop_price: f64, client_order_id: &str) -> Result<Value> {
+        self.require_account()?;
+        let body = json!({"stop_price": py_float_str(order_price(stop_price)), "client_order_id": client_order_id});
+        self.trading(Method::PATCH, &format!("/v2/orders/{order_id}"), &[], Some(&body)).await
+    }
+
     /// One open position (`qty`, `qty_available`, ...), or None when the account holds none.
     /// Callers pass a cleaned symbol (letters and dots only).
     pub async fn position(&self, symbol: &str) -> Result<Option<Value>> {
@@ -1010,6 +1037,9 @@ impl Broker for AlpacaAccount {
     }
     async fn open_orders_for(&self, symbol: &str) -> Result<Vec<Value>> {
         AlpacaAccount::open_orders_for(self, symbol).await
+    }
+    async fn replace_stop(&self, order_id: &str, stop_price: f64, client_order_id: &str) -> Result<Value> {
+        AlpacaAccount::replace_stop(self, order_id, stop_price, client_order_id).await
     }
     async fn portfolio_history(&self, period: &str, timeframe: &str) -> Result<Value> {
         AlpacaAccount::portfolio_history(self, period, timeframe).await
@@ -1243,7 +1273,7 @@ pub(crate) mod tests {
     #[test]
     fn owned_counts_only_prefixed_orders_and_legs() {
         let orders = vec![
-            json!({"id": "a", "client_order_id": "newsbot-1", "symbol": "AAPL", "side": "buy", "filled_qty": "10", "status": "filled",
+            json!({"id": "a", "client_order_id": "newsbot-1", "symbol": "AAPL", "side": "buy", "filled_qty": "10", "filled_avg_price": "101.5", "status": "filled",
                    "legs": [{"id": "tp", "filled_qty": "4", "status": "filled"}, {"id": "sl", "filled_qty": "0", "status": "held"}]}),
             json!({"id": "b", "client_order_id": "desk-1", "symbol": "AAPL", "side": "buy", "filled_qty": "100", "status": "filled"}),
             json!({"id": "c", "client_order_id": "newsbot-2", "symbol": "MSFT", "side": "buy", "filled_qty": "5", "status": "filled",
@@ -1252,7 +1282,17 @@ pub(crate) mod tests {
         let owned = owned_from_orders("newsbot-", &orders);
         assert_eq!(owned["AAPL"].qty, 6.0);
         assert_eq!(owned["AAPL"].open_order_ids, vec!["sl".to_string()]);
+        // The entry is the agent's own average buy price; the desk's 100 shares do not count.
+        assert_eq!(owned["AAPL"].entry_price, Some(101.5));
         assert!(!owned.contains_key("MSFT"));
+        // A stop replaced by the agent lists on its own with the agent's prefix: still its exit.
+        let replaced = vec![
+            json!({"id": "a", "client_order_id": "newsbot-1", "symbol": "AAPL", "side": "buy", "filled_qty": "10", "filled_avg_price": "100", "status": "filled",
+                   "legs": [{"id": "sl", "filled_qty": "0", "status": "replaced"}]}),
+            json!({"id": "sl2", "client_order_id": "newsbot-9", "symbol": "AAPL", "side": "sell", "type": "stop", "filled_qty": "0", "status": "new"}),
+        ];
+        let owned = owned_from_orders("newsbot-", &replaced);
+        assert_eq!((owned["AAPL"].qty, owned["AAPL"].open_order_ids.clone()), (10.0, vec!["sl2".to_string()]));
     }
 
     #[test]

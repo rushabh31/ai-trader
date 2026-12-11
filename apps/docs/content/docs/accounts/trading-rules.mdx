@@ -57,6 +57,29 @@ autopilot buy, whatever the sizing method.
 (default 3% and 4.5%). Every autopilot buy is a bracket order with these levels. The form shows the
 reward-to-risk ratio and warns when it is under 1.0.
 
+Three optional rules make the stop dynamic. All three are off until you switch them on:
+
+| Rule | What it does | Range |
+| --- | --- | --- |
+| Trailing stop | The stop follows the price up, this many ATRs below it. It never moves down. | 0.5 to 8 × ATR |
+| Move stop to breakeven | Once a trade is up this many ATRs, its stop moves to the price you paid. | 0.5 to 6 × ATR |
+| Adjust for volatility | Scales the stop and target by the recent ATR (14 bars) over the longer one (50 bars), kept between 0.75× and 1.5×. A wider stop buys fewer shares, so the dollars at risk do not grow. | on or off |
+
+How the dynamic stop works:
+
+- The autopilot checks each position it holds once per cycle (your "Check every" setting), so a
+  stop moves at most that often. Between checks the stop already at the broker protects the trade.
+- The broker's stop order is replaced in place. It is never cancelled first: if the broker refuses
+  the new price, the old stop keeps working and the Agents feed says so.
+- A stop is only ever raised, and only by at least a tenth of an ATR.
+- Only stops the autopilot placed itself are touched. Your own orders and the news bot's are not.
+- It needs a broker stop to move, so it applies to **Paper** and **Live** runs. Signals-only and
+  practice-portfolio runs place no stop orders.
+- With both rules on, the higher of the two stops wins.
+- The take-profit stays where the entry put it. To let a trailing stop do the exiting, raise the
+  target distance.
+- The simulation on the Trade chart replays the same rules.
+
 **What to trade.** Your symbols or `AUTO` (today's in-play stocks), the most symbols per cycle, an
 allow list, a block list and the bar timeframe.
 

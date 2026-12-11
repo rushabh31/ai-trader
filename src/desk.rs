@@ -2277,7 +2277,7 @@ async fn get_simulation(State(d): State<AppState>, user: CurrentUser, Path(symbo
     let pct = config::env_f64("MAX_POSITION_PERCENTAGE", 0.10);
     let bars = rt.data.market.bars(&symbol, &tf, 400).await.map_err(|e| ApiError::bad(e.to_string()))?;
     let started = std::time::Instant::now();
-    let mut out = pnl::simulate(&bars.bars, capital, pct, 35);
+    let mut out = pnl::simulate_with(&bars.bars, capital, pct, 35, &pnl::SimExits::from_params(&rt.data.analysis_params()));
     out["compute_ms"] = json!(pyround(started.elapsed().as_secs_f64() * 1000.0, 2));
     out["symbol"] = json!(symbol);
     out["timeframe"] = json!(tf);

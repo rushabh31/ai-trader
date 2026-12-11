@@ -120,6 +120,8 @@ pub struct Indicators {
     pub ema_9: Option<f64>,
     pub ema_20: Option<f64>,
     pub atr: Option<f64>,
+    /// ATR over 50 bars: the longer view `stops::volatility_factor` compares `atr` with.
+    pub atr_slow: Option<f64>,
     pub volatility: Option<f64>,
 }
 
@@ -136,6 +138,7 @@ impl Indicators {
             "ema_9": opt_num(self.ema_9),
             "ema_20": opt_num(self.ema_20),
             "atr": opt_num(self.atr),
+            "atr_slow": opt_num(self.atr_slow),
             "volatility": opt_num(self.volatility),
         })
     }
@@ -152,6 +155,7 @@ pub fn indicators(bars: &[Bar]) -> Indicators {
         ema_9: ema(&closes, 9),
         ema_20: ema(&closes, 20),
         atr: atr(bars, 14),
+        atr_slow: atr(bars, 50),
         volatility: volatility(&closes),
     }
 }
@@ -311,6 +315,7 @@ pub(crate) mod tests {
             ema_9: None,
             ema_20: Some(ma),
             atr: Some(atr),
+            atr_slow: None,
             volatility: None,
         };
         score(price, rsi, &ind)

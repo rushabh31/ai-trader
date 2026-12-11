@@ -34,6 +34,15 @@ closes its own positions the set number of minutes before the close.
 When a rule stops a buy or sell, the signal is still journaled with the reason and shows on the chart
 as an outlined, signal-only tag. See [Reading the chart](/docs/desk/chart-signals).
 
+## Dynamic stops
+
+By default a trade keeps the stop it was entered with. In **Settings → Trading rules → When to get
+out** you can switch on a trailing stop, a move to breakeven, and a volatility adjustment, all
+measured in ATRs. While the autopilot runs in Paper or Live mode it raises the stop on its own open
+positions each cycle and writes each move to the Agents feed ("stop raised $95.00 to $98.00"). The
+stop is not managed while the autopilot is stopped. See
+[Trading rules](/docs/accounts/trading-rules) for the details.
+
 ## Driving it
 
 Use **Start** / **Stop** on Home, or the autopilot card on the **Agents** page to choose symbols,

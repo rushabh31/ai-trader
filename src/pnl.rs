@@ -83,7 +83,13 @@ pub(crate) fn filled_legs(orders: &[Value]) -> Vec<FillLeg> {
                     qty,
                     price,
                     order_id: sk(o, "id"),
-                    leg_type: parent.map(|_| sk(o, "type").or_else(|| sk(o, "order_type")).unwrap_or_default()),
+                    // A bracket leg's type, or a stop sell listed on its own (a stop the
+                    // autopilot raised is a new order outside its bracket): still a stop exit.
+                    leg_type: {
+                        let kind = sk(o, "type").or_else(|| sk(o, "order_type")).unwrap_or_default();
+                        let own_stop = sk(o, "side").as_deref() == Some("sell") && matches!(kind.as_str(), "stop" | "stop_limit" | "trailing_stop");
+                        (parent.is_some() || own_stop).then_some(kind)
+                    },
                 });
             }
         }
@@ -540,11 +546,63 @@ pub struct SimTrade {
     pub exit_reason: String,
 }
 
+/// The exit rules a simulation replays: the ATR stop and target multiples, the dynamic-stop
+/// rules and the volatility adjustment (`stops`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SimExits {
+    pub stop_mult: f64,
+    pub target_mult: f64,
+    pub rules: crate::stops::StopRules,
+    pub volatility_adjust: bool,
+}
+
+impl Default for SimExits {
+    fn default() -> Self {
+        SimExits { stop_mult: 2.0, target_mult: 3.0, rules: Default::default(), volatility_adjust: false }
+    }
+}
+
+impl SimExits {
+    /// The user's exit rules. With percent exits the simulation keeps its 2 and 3 ATRs.
+    pub fn from_params(p: &crate::params::AnalysisParams) -> Self {
+        let atr = p.exit_method == crate::params::ExitMethod::Atr;
+        SimExits {
+            stop_mult: if atr { p.atr_stop_mult } else { 2.0 },
+            target_mult: if atr { p.atr_target_mult } else { 3.0 },
+            rules: crate::stops::StopRules { trail_atr_mult: p.trail_atr_mult, breakeven_atr_mult: p.breakeven_atr_mult },
+            volatility_adjust: atr && p.atr_volatility_adjust,
+        }
+    }
+
+    fn describe(&self) -> String {
+        let n = |x: f64| format!("{}", pyround(x, 1));
+        let mut s = format!("{}-ATR stop and {}-ATR target", n(self.stop_mult), n(self.target_mult));
+        if let Some(t) = self.rules.trail_atr_mult {
+            s.push_str(&format!(", {}-ATR trailing stop", n(t)));
+        }
+        if let Some(b) = self.rules.breakeven_atr_mult {
+            s.push_str(&format!(", breakeven after {} ATR", n(b)));
+        }
+        if self.volatility_adjust {
+            s.push_str(", volatility-adjusted");
+        }
+        s
+    }
+}
+
 /// Replay the autopilot's technical strategy bar by bar: enter on a technical BUY at the
-/// close, exit at the 2-ATR stop or 3-ATR target (the stop first when one bar touches
-/// both), on a technical SELL, or at the last bar. Long only, one position at a time,
+/// close, exit at the ATR stop or target (the stop first when one bar touches both), on a
+/// technical SELL, or at the last bar. Long only, one position at a time,
 /// `capital * position_pct` per trade. A simulation, not a record of real orders.
+#[allow(dead_code)] // kept: the fixed 2 and 3 ATR replay
 pub fn simulate(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize) -> Value {
+    simulate_with(bars, capital, position_pct, warmup, &SimExits::default())
+}
+
+/// `simulate` with the given exit rules. A raised stop takes effect from the next bar: it
+/// is worked out from a bar's close, after that bar's own stop and target check, so no bar
+/// is ever tested against a stop it helped set.
+pub fn simulate_with(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize, exits: &SimExits) -> Value {
     let mut trades: Vec<SimTrade> = vec![];
     let mut markers: Vec<Marker> = vec![];
     let mut signals = 0usize;
@@ -556,6 +614,9 @@ pub fn simulate(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize) ->
     }
     // (entry_time, entry_price, qty, stop, target)
     let mut open: Option<(i64, f64, i64, f64, f64)> = None;
+    // Why the open trade's stop is where it is: "stop" until a rule raises it.
+    let mut stop_why = "stop";
+    let mut stops_raised = 0usize;
     for i in warmup..bars.len() {
         let bar = bars[i];
         if let Some((et, ep, qty, stop, target)) = open {
@@ -567,6 +628,8 @@ pub fn simulate(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize) ->
                 None
             };
             if let Some((px, why)) = exit {
+                // A stop raised above the entry books a gain: say which kind of stop it was.
+                let why = if why == "stop" && stop_why != "stop" { stop_why } else { why };
                 let pnl = pyround((px - ep) * qty as f64, 2);
                 booked = pyround(booked + pnl, 2);
                 trades.push(SimTrade { entry_time: et, entry_price: ep, exit_time: bar.time, exit_price: px, qty, pnl, exit_reason: why.into() });
@@ -584,8 +647,12 @@ pub fn simulate(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize) ->
             ("BUY", None) => {
                 let atr = ind.atr.unwrap_or(bar.close * 0.01);
                 let qty = ((capital * position_pct) / bar.close).floor() as i64;
+                let factor = if exits.volatility_adjust { crate::stops::volatility_factor(ind.atr, ind.atr_slow) } else { 1.0 };
+                // As live: a wider stop buys fewer shares, so the dollars at risk do not grow.
+                let qty = if factor > 1.0 { (qty as f64 / factor).floor() as i64 } else { qty };
                 if qty >= 1 {
-                    open = Some((bar.time, bar.close, qty, bar.close - 2.0 * atr, bar.close + 3.0 * atr));
+                    open = Some((bar.time, bar.close, qty, bar.close - exits.stop_mult * factor * atr, bar.close + exits.target_mult * factor * atr));
+                    stop_why = "stop";
                     markers.push(Marker { time: bar.time, agent: "simulation".into(), kind: "order".into(), side: "buy".into(), price: Some(bar.close), text: format!("SIM BUY {qty} · {}", sig.reason) });
                 } else {
                     skipped += 1; // one share costs more than the position cap
@@ -598,6 +665,13 @@ pub fn simulate(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize) ->
                 markers.push(Marker { time: bar.time, agent: "simulation".into(), kind: "exit".into(), side: "sell".into(), price: Some(bar.close), text: format!("SIM SELL signal {pnl:+.2}") });
                 series.push(Point { time: bar.time, value: booked });
                 open = None;
+            }
+            (_, Some((et, ep, qty, stop, target))) => {
+                if let Some((to, why)) = ind.atr.and_then(|a| crate::stops::next_stop(&exits.rules, ep, bar.close, a, stop)) {
+                    open = Some((et, ep, qty, to, target));
+                    stop_why = if why == "trailing" { "trailing stop" } else { "breakeven stop" };
+                    stops_raised += 1;
+                }
             }
             _ => {}
         }
@@ -612,7 +686,8 @@ pub fn simulate(bars: &[Bar], capital: f64, position_pct: f64, warmup: usize) ->
     let wins = trades.iter().filter(|t| t.pnl > 0.0).count();
     json!({
         "simulated": true,
-        "strategy": "technical (RSI, MACD, SMA/EMA20) with 2-ATR stop and 3-ATR target, long only",
+        "strategy": format!("technical (RSI, MACD, SMA/EMA20) with {}, long only", exits.describe()),
+        "stops_raised": stops_raised,
         "capital": capital,
         "position_pct": position_pct,
         "signals": signals,
@@ -964,5 +1039,58 @@ mod tests {
         let a = booked.iter().find(|b| b.agent == "autopilot").unwrap();
         assert_eq!(a.pnl, -2.1);
         assert_eq!(crate::timeutil::parse("2026-03-09T14:31:05.123456789Z").unwrap().timestamp(), 1773066665);
+    }
+
+
+    #[test]
+    fn the_simulation_replays_dynamic_stops_without_looking_ahead() {
+        // Quiet, then a steady climb, then a slide: a rally the technical strategy buys.
+        let bars: Vec<Bar> = (0..220)
+            .map(|i| {
+                let x = i as f64;
+                let base = if i < 80 { 100.0 + (x * 0.9).sin() * 0.6 } else if i < 150 { 100.0 + (x - 80.0) * 0.45 + (x * 0.9).sin() * 0.4 } else { 131.5 - (x - 150.0) * 0.5 + (x * 0.9).sin() * 0.4 };
+                Bar { time: 1_700_000_000 + i as i64 * 60, open: base - 0.1, high: base + 0.5, low: base - 0.5, close: base, volume: 1000.0 }
+            })
+            .collect();
+        // The plain replay is unchanged by the new code path.
+        assert_eq!(simulate(&bars, 10_000.0, 0.1, 35), simulate_with(&bars, 10_000.0, 0.1, 35, &SimExits::default()));
+        assert_eq!(simulate(&bars, 10_000.0, 0.1, 35)["stops_raised"], 0);
+        let exits = SimExits { rules: crate::stops::StopRules { trail_atr_mult: Some(1.0), breakeven_atr_mult: Some(0.5) }, target_mult: 12.0, ..Default::default() };
+        let out = simulate_with(&bars, 10_000.0, 0.1, 35, &exits);
+        assert!(out["stops_raised"].as_u64().unwrap() > 0, "{}", out["stops_raised"]);
+        assert!(out["strategy"].as_str().unwrap().contains("1-ATR trailing stop, breakeven after 0.5 ATR"), "{}", out["strategy"]);
+        let trades = out["trades"].as_array().unwrap();
+        let sum: f64 = trades.iter().map(|t| t["pnl"].as_f64().unwrap()).sum();
+        assert!((sum - out["booked"].as_f64().unwrap()).abs() < 0.01);
+        // A raised stop never books a loss: it sits at or above the entry... only for breakeven;
+        // a trailing stop may still be under the entry, so check the stop exits by name.
+        for t in trades.iter().filter(|t| t["exit_reason"] == "breakeven stop") {
+            assert!(t["pnl"].as_f64().unwrap() >= 0.0, "{t}");
+        }
+        // No look-ahead: a bar's own low is never tested against a stop its close set. An
+        // exit price is therefore never above the close of the bar before the exit.
+        let close_at = |time: i64| bars.iter().position(|b| b.time == time).map(|i| bars[i - 1].close).unwrap();
+        for t in trades.iter().filter(|t| t["exit_reason"].as_str().unwrap().ends_with("stop")) {
+            assert!(t["exit_price"].as_f64().unwrap() <= close_at(t["exit_time"].as_i64().unwrap()), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_raised_stop_listed_on_its_own_books_once_as_the_autopilots_stop_exit() {
+        // The bracket's first stop was replaced; the new stop is its own order with the
+        // autopilot's prefix, and it filled.
+        let orders: Vec<Value> = serde_json::from_str(r#"[
+            {"id":"b","client_order_id":"autopilot-1","symbol":"AAPL","side":"buy","type":"market","filled_qty":"5","filled_avg_price":"100","filled_at":"2026-03-09T15:00:00Z","status":"filled",
+             "legs":[{"id":"tp","symbol":"AAPL","side":"sell","type":"limit","filled_qty":"0","filled_avg_price":null,"filled_at":null,"status":"canceled"},
+                     {"id":"sl","symbol":"AAPL","side":"sell","type":"stop","filled_qty":"0","filled_avg_price":null,"filled_at":null,"status":"replaced"}]},
+            {"id":"sl2","client_order_id":"autopilot-2","symbol":"AAPL","side":"sell","type":"stop","filled_qty":"5","filled_avg_price":"102","filled_at":"2026-03-09T16:00:00Z","status":"filled"}
+        ]"#).unwrap();
+        let legs = filled_legs(&orders);
+        assert_eq!(legs.len(), 2);
+        assert_eq!((legs[1].agent, legs[1].leg_type.as_deref()), ("autopilot", Some("stop")));
+        assert_eq!(legs[0].leg_type, None, "the buy is not an exit leg");
+        let (booked, unmatched) = booked_from_orders(&orders);
+        assert_eq!(booked.len(), 1);
+        assert_eq!((booked[0].agent.as_str(), booked[0].pnl, unmatched), ("autopilot", 10.0, 0.0));
     }
 }

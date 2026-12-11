@@ -151,6 +151,15 @@ pub struct TradeParams {
     pub atr_target_mult: f64,
     pub stop_loss_pct: f64,
     pub take_profit_pct: f64,
+    /// Dynamic stops (`stops`): None = off. The stop follows the price up this many ATRs below it.
+    #[serde(default)]
+    pub trail_atr_mult: Option<f64>,
+    /// None = off. Once the price is this many ATRs above the entry, the stop is at least the entry.
+    #[serde(default)]
+    pub breakeven_atr_mult: Option<f64>,
+    /// Scale the ATR stop and target by recent over longer ATR (`stops::volatility_factor`).
+    #[serde(default)]
+    pub atr_volatility_adjust: bool,
     // What to trade
     /// `["AUTO"]` = today's in-play stocks.
     pub symbols: Vec<String>,
@@ -209,6 +218,9 @@ impl TradeParams {
             atr_target_mult: 3.0,
             stop_loss_pct: 3.0,
             take_profit_pct: 4.5,
+            trail_atr_mult: None,
+            breakeven_atr_mult: None,
+            atr_volatility_adjust: false,
             symbols: vec![crate::autotrader::AUTO.to_string()],
             max_symbols: 10,
             allowed_symbols: vec![],
@@ -363,8 +375,16 @@ impl TradeParams {
             atr_target_mult: self.atr_target_mult,
             stop_loss_pct: self.stop_loss_pct,
             take_profit_pct: self.take_profit_pct,
+            atr_volatility_adjust: self.atr_volatility_adjust,
+            trail_atr_mult: self.trail_atr_mult,
+            breakeven_atr_mult: self.breakeven_atr_mult,
             timeframe: self.timeframe.clone(),
         }
+    }
+
+    /// The dynamic-stop rules the autopilot applies to its open positions.
+    pub fn stop_rules(&self) -> crate::stops::StopRules {
+        crate::stops::StopRules { trail_atr_mult: self.trail_atr_mult, breakeven_atr_mult: self.breakeven_atr_mult }
     }
 
     /// The news bot's settings with these thresholds over `base` (execution mode, symbols
@@ -404,6 +424,9 @@ pub struct AnalysisParams {
     pub atr_target_mult: f64,
     pub stop_loss_pct: f64,
     pub take_profit_pct: f64,
+    pub atr_volatility_adjust: bool,
+    pub trail_atr_mult: Option<f64>,
+    pub breakeven_atr_mult: Option<f64>,
     pub timeframe: String,
 }
 
@@ -553,6 +576,9 @@ pub const BOUNDS: &[Bound] = &[
     range("atr_target_mult", Exits, Multiplier, 0.5, 12.0, 0.1),
     range("stop_loss_pct", Exits, Percent, 0.1, 20.0, 0.1),
     range("take_profit_pct", Exits, Percent, 0.1, 50.0, 0.1),
+    nullable(range("trail_atr_mult", Exits, Multiplier, 0.5, 8.0, 0.1)),
+    nullable(range("breakeven_atr_mult", Exits, Multiplier, 0.5, 6.0, 0.1)),
+    Bound { min: None, max: None, step: None, ..range("atr_volatility_adjust", Exits, Flag, 0.0, 0.0, 0.0) },
     symbols("symbols", 40),
     range("max_symbols", Universe, Count, 1.0, 40.0, 1.0),
     symbols("allowed_symbols", 200),
@@ -878,6 +904,9 @@ fn label(field: &str) -> &'static str {
         "fixed_usd" => "the fixed order size",
         "risk_per_trade_pct" => "risk per trade",
         "max_position_usd" => "the position size cap",
+        "trail_atr_mult" => "the trailing stop",
+        "breakeven_atr_mult" => "the breakeven move",
+        "atr_volatility_adjust" => "the volatility adjustment",
         "max_symbol_pct" => "the per-symbol limit",
         "exit_method" => "the exit method",
         "atr_stop_mult" => "the ATR stop",
@@ -943,7 +972,14 @@ pub fn describe(changes: &Overrides) -> String {
             (Some(a), Some(b)) if b < a => "lowered",
             _ => "set",
         };
-        let s = if new.is_null() { format!("You removed the limit on {name}") } else { format!("You {verb} {name} to {}", shown_value(field, &new)) };
+        // The dynamic-stop rules are switches: "off" reads better than "no limit".
+        let switch = matches!(field.as_str(), "trail_atr_mult" | "breakeven_atr_mult" | "atr_volatility_adjust");
+        let s = match &new {
+            Value::Null | Value::Bool(false) if switch => format!("You switched off {name}"),
+            Value::Bool(true) if switch => format!("You switched on {name}"),
+            Value::Null => format!("You removed the limit on {name}"),
+            _ => format!("You {verb} {name} to {}", shown_value(field, &new)),
+        };
         parts.push(s);
     }
     if parts.is_empty() {
@@ -1339,5 +1375,35 @@ mod tests {
         // A corrupt row reads as defaults rather than failing.
         db.connect().unwrap().execute("UPDATE trade_params SET params_json = 'not json' WHERE user_id = ?1", [a]).unwrap();
         assert!(load(db, a).unwrap().overrides.is_empty());
+    }
+
+
+    #[test]
+    fn dynamic_stop_rules_are_off_by_default_bounded_and_read_as_switches() {
+        let d = TradeParams::code_defaults();
+        assert_eq!((d.trail_atr_mult, d.breakeven_atr_mult, d.atr_volatility_adjust), (None, None, false));
+        assert!(!d.stop_rules().active());
+        let ov = |v: Value| match v { Value::Object(m) => m, _ => Map::new() };
+        let good = ov(json!({"trail_atr_mult": 2.5, "breakeven_atr_mult": 1.0, "atr_volatility_adjust": true}));
+        validate(&good, &d, false).unwrap();
+        let p = effective(&d, &good);
+        assert_eq!((p.trail_atr_mult, p.breakeven_atr_mult, p.atr_volatility_adjust), (Some(2.5), Some(1.0), true));
+        assert!(p.stop_rules().active() && p.analysis().atr_volatility_adjust);
+        // null switches a rule back off (the default).
+        assert_eq!(effective(&d, &ov(json!({"trail_atr_mult": null}))).trail_atr_mult, None);
+        validate(&ov(json!({"trail_atr_mult": null})), &d, false).unwrap();
+        for bad in [json!({"trail_atr_mult": 0.1}), json!({"trail_atr_mult": 9}), json!({"breakeven_atr_mult": 7}), json!({"atr_volatility_adjust": "yes"})] {
+            assert!(validate(&ov(bad.clone()), &d, false).is_err(), "{bad}");
+        }
+        // Rules stored before these fields existed still load.
+        let mut old = d.to_map();
+        for k in ["trail_atr_mult", "breakeven_atr_mult", "atr_volatility_adjust"] {
+            old.remove(k);
+        }
+        assert_eq!(serde_json::from_value::<TradeParams>(Value::Object(old)).unwrap(), d);
+        let said = describe(&changed(&d, &p));
+        assert!(said.contains("You set the trailing stop to 2.5x ATR"), "{said}");
+        assert!(said.contains("You switched on the volatility adjustment"), "{said}");
+        assert!(describe(&changed(&p, &d)).contains("You switched off the trailing stop"));
     }
 }

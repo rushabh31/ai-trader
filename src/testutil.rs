@@ -20,6 +20,11 @@ pub struct FakeBroker {
     pub flatten_calls: Mutex<usize>,
     pub held: Mutex<BTreeMap<String, f64>>,
     pub mode: &'static str,
+    /// `replace_stop` calls: (order id, new stop price). `Some(reason)` in `replace_refuse` refuses them.
+    pub replaced: Mutex<Vec<(String, f64)>>,
+    pub replace_refuse: Mutex<Option<String>>,
+    /// What `owned_positions` reports as the entry price and open exit orders, per symbol.
+    pub owned_detail: Mutex<BTreeMap<String, (f64, Vec<String>)>>,
     /// Order ids passed to `cancel_order`.
     pub cancelled: Mutex<Vec<String>>,
     /// What `closed_orders_since` returns (filled orders for P&L tests).
@@ -50,6 +55,9 @@ impl FakeBroker {
             flatten_calls: Mutex::new(0),
             held: Mutex::new(BTreeMap::new()),
             mode: "paper",
+            replaced: Mutex::new(vec![]),
+            replace_refuse: Mutex::new(None),
+            owned_detail: Mutex::new(BTreeMap::new()),
             cancelled: Mutex::new(vec![]),
             closed: Mutex::new(vec![]),
             limits: LiveLimits { max_order_usd: 500.0, max_orders_per_day: 3, max_daily_loss_usd: 200.0 },
@@ -141,7 +149,16 @@ impl Broker for FakeBroker {
         Ok(held.into_iter().map(|(s, q)| self.position_json(&s, q)).collect())
     }
     async fn owned_positions(&self, _prefix: &str) -> Result<BTreeMap<String, Owned>> {
-        Ok(self.held.lock().iter().map(|(s, q)| (s.clone(), Owned { qty: *q, open_order_ids: vec![] })).collect())
+        let detail = self.owned_detail.lock();
+        Ok(self
+            .held
+            .lock()
+            .iter()
+            .map(|(s, q)| {
+                let (entry_price, open_order_ids) = detail.get(s).map(|(e, ids)| (Some(*e), ids.clone())).unwrap_or((None, vec![]));
+                (s.clone(), Owned { qty: *q, open_order_ids, entry_price })
+            })
+            .collect())
     }
     async fn owned_qty(&self, _prefix: &str, symbol: &str) -> Result<f64> {
         Ok(self.held.lock().get(symbol).copied().unwrap_or(0.0))
@@ -197,6 +214,25 @@ impl Broker for FakeBroker {
         let is_it = |o: &Value| o.get("id").and_then(Value::as_str) == Some(id);
         self.open.lock().retain(|o| !is_it(o) && !o.get("legs").and_then(Value::as_array).map(|ls| ls.iter().any(is_it)).unwrap_or(false));
         Ok(())
+    }
+    async fn replace_stop(&self, order_id: &str, stop_price: f64, client_order_id: &str) -> Result<Value> {
+        if let Some(reason) = self.replace_refuse.lock().clone() {
+            anyhow::bail!("{reason}");
+        }
+        self.replaced.lock().push((order_id.to_string(), stop_price));
+        // Like Alpaca: the stop keeps its place in the group with the new price.
+        let set = |o: &mut Value| {
+            if o.get("id").and_then(Value::as_str) == Some(order_id) {
+                o["stop_price"] = json!(stop_price.to_string());
+            }
+        };
+        for o in self.open.lock().iter_mut() {
+            set(o);
+            for leg in o.get_mut("legs").and_then(Value::as_array_mut).into_iter().flatten() {
+                set(leg);
+            }
+        }
+        Ok(json!({"id": format!("{order_id}-r"), "client_order_id": client_order_id, "stop_price": stop_price.to_string(), "status": "new"}))
     }
     async fn position(&self, symbol: &str) -> Result<Option<Value>> {
         let qty = self.held.lock().get(&symbol.to_uppercase()).copied();

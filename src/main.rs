@@ -43,6 +43,7 @@ mod schedule;
 mod signals;
 mod sizing;
 mod status;
+mod stops;
 mod supervisor;
 mod technicals;
 mod tenants;

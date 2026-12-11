@@ -206,14 +206,30 @@ pub fn risk_parameters(signal: &str, qty: i64, price: f64, atr: Option<f64>, cap
 /// and `atr_target_mult` ATRs from the price, falling back to the percentages when ATR is
 /// missing; `percent` uses `stop_loss_pct` and `take_profit_pct`.
 pub fn risk_parameters_with(signal: &str, qty: i64, price: f64, atr: Option<f64>, capital: f64, params: &AnalysisParams) -> Value {
+    risk_parameters_scaled(signal, qty, price, atr, capital, params, 1.0)
+}
+
+/// The volatility factor for this analysis: 1.0 unless the user's rule is on and the exits
+/// are ATR-based.
+fn stop_factor(ind: &technicals::Indicators, params: &AnalysisParams) -> f64 {
+    if params.atr_volatility_adjust && params.exit_method == ExitMethod::Atr && ind.atr.is_some_and(|a| a > 0.0) {
+        crate::stops::volatility_factor(ind.atr, ind.atr_slow)
+    } else {
+        1.0
+    }
+}
+
+/// `risk_parameters_with`, with the ATR stop and target distances scaled by `factor`
+/// (`stops::volatility_factor`; 1.0 = unchanged). The percent fallback is never scaled.
+fn risk_parameters_scaled(signal: &str, qty: i64, price: f64, atr: Option<f64>, capital: f64, params: &AnalysisParams, factor: f64) -> Value {
     let (stop_dist, target_dist, method) = match (params.exit_method, atr) {
-        (ExitMethod::Atr, Some(a)) if a > 0.0 => (params.atr_stop_mult * a, params.atr_target_mult * a, "ATR"),
+        (ExitMethod::Atr, Some(a)) if a > 0.0 => (params.atr_stop_mult * a * factor, params.atr_target_mult * a * factor, "ATR"),
         _ => (price * params.stop_loss_pct / 100.0, price * params.take_profit_pct / 100.0, "STOP_LOSS_PCT"),
     };
     let (stop, target) =
         if signal == "SELL" { (price + stop_dist, price - target_dist) } else { (price - stop_dist, price + target_dist) };
     let total_risk = (price - stop).abs() * qty as f64;
-    json!({
+    let mut out = json!({
         "stop_loss": pyround(stop, 2),
         "take_profit": pyround(target, 2),
         "risk_reward_ratio": opt_num((stop_dist != 0.0).then(|| pyround(target_dist / stop_dist, 2))),
@@ -221,7 +237,12 @@ pub fn risk_parameters_with(signal: &str, qty: i64, price: f64, atr: Option<f64>
         "total_risk": pyround(total_risk, 2),
         "risk_percentage": opt_num((capital != 0.0).then(|| pyround(total_risk / capital * 100.0, 2))),
         "method": method,
-    })
+    });
+    // Only when the rule moved the distances, so an unadjusted answer reads as before.
+    if method == "ATR" && factor != 1.0 {
+        out["volatility_factor"] = json!(pyround(factor, 2));
+    }
+    out
 }
 
 pub fn default_capital() -> f64 {
@@ -246,19 +267,27 @@ pub fn combine_with(
 ) -> Value {
     let fused = fuse(&[("technical", &technical), ("sentiment", &sentiment), ("dividend", &dividend)]);
     let bar_seconds = market_feed::timeframe(bars_tf).map(|t| t.1).unwrap_or(900);
+    let factor = stop_factor(&ind, params);
     // The stop does not depend on the quantity; risk-based sizing needs it first.
     let stop = match price {
-        Some(p) if p > 0.0 => risk_parameters_with(&fused.signal, 0, p, ind.atr, capital, params).get("stop_loss").and_then(f),
+        Some(p) if p > 0.0 => risk_parameters_scaled(&fused.signal, 0, p, ind.atr, capital, params, factor).get("stop_loss").and_then(f),
         _ => None,
     };
     let qty = match price {
         Some(p) if p > 0.0 => {
-            position_size_with(&fused.signal, fused.confidence, p, capital, ind.volatility, bar_seconds, held, stop, params)
+            let q = position_size_with(&fused.signal, fused.confidence, p, capital, ind.volatility, bar_seconds, held, stop, params);
+            // A wider stop must not mean more dollars at risk: a buy shrinks by the same
+            // factor (risk-based sizing already sizes from the stop).
+            if factor > 1.0 && fused.signal == "BUY" && params.sizing_method != SizingMethod::RiskBased {
+                (q as f64 / factor).floor() as i64
+            } else {
+                q
+            }
         }
         _ => 0,
     };
     let risk = match price {
-        Some(p) if p > 0.0 => risk_parameters_with(&fused.signal, qty, p, ind.atr, capital, params),
+        Some(p) if p > 0.0 => risk_parameters_scaled(&fused.signal, qty, p, ind.atr, capital, params, factor),
         _ => json!({}),
     };
     let mut reason = fused.primary_reason.clone();
@@ -447,4 +476,34 @@ mod tests {
 
     const PY_SIZE_A: i64 = 4;
     const PY_SIZE_B: i64 = 3;
+
+
+    #[test]
+    fn the_volatility_factor_scales_atr_exits_and_never_adds_risk() {
+        let on = AnalysisParams { atr_volatility_adjust: true, ..params() };
+        let ind = technicals::Indicators { atr: Some(2.0), atr_slow: Some(1.0), ..Default::default() };
+        assert_eq!(stop_factor(&ind, &on), 1.5);
+        assert_eq!(stop_factor(&ind, &params()), 1.0, "off by default");
+        assert_eq!(stop_factor(&technicals::Indicators { atr: Some(2.0), ..Default::default() }, &on), 1.0, "no longer ATR yet");
+        let pct = AnalysisParams { exit_method: ExitMethod::Percent, ..on.clone() };
+        assert_eq!(stop_factor(&ind, &pct), 1.0, "percent exits are not scaled");
+        // 2 x ATR 2 x 1.5 = 6 below, 3 x 2 x 1.5 = 9 above.
+        let r = risk_parameters_scaled("BUY", 10, 100.0, Some(2.0), 10000.0, &on, 1.5);
+        assert_eq!((r["stop_loss"].as_f64(), r["take_profit"].as_f64(), r["volatility_factor"].as_f64()), (Some(94.0), Some(109.0), Some(1.5)));
+        // Unscaled, the answer has no extra key and is today's.
+        let same = risk_parameters_scaled("BUY", 10, 100.0, Some(2.0), 10000.0, &on, 1.0);
+        assert_eq!(same, risk_parameters_with("BUY", 10, 100.0, Some(2.0), 10000.0, &params()));
+        assert!(same.get("volatility_factor").is_none());
+
+        // A wider stop buys fewer shares, so the dollars at risk do not grow.
+        let buy = StrategySignal { signal: "BUY".into(), strength: 0.9, ..StrategySignal::hold("t") };
+        let hold = || StrategySignal::hold("none");
+        let wide = technicals::Indicators { current_price: Some(100.0), atr: Some(2.0), atr_slow: Some(1.0), ..Default::default() };
+        let base = combine_with("AAPL", "15Min", buy.clone(), wide, hold(), hold(), Some(100.0), 100_000.0, 0.0, "test", &params());
+        let adj = combine_with("AAPL", "15Min", buy, wide, hold(), hold(), Some(100.0), 100_000.0, 0.0, "test", &on);
+        let (q0, q1) = (base["quantity"].as_i64().unwrap(), adj["quantity"].as_i64().unwrap());
+        assert!(q0 > 0 && q1 == (q0 as f64 / 1.5).floor() as i64, "{q0} -> {q1}");
+        let risk = |v: &Value| v["risk_parameters"]["total_risk"].as_f64().unwrap();
+        assert!(risk(&adj) <= risk(&base) + 0.01, "{} vs {}", risk(&adj), risk(&base));
+    }
 }

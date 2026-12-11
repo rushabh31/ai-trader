@@ -189,7 +189,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- the run ----------------------------------------------------------------------------------
 
-const PAGES = ['/', '/trade', '/trade/NVDA', '/agents', '/portfolio', '/settings', '/welcome'];
+const PAGES = ['/', '/trade', '/trade/NVDA', '/agents', '/backtest', '/portfolio', '/settings', '/welcome'];
 let desk = null;
 
 async function main() {

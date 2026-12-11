@@ -298,6 +298,37 @@ const API = (() => {
       return request('GET', `/desk/simulate/${enc(sym)}?timeframe=${enc(timeframe)}`);
     },
 
+    /* ── strategies and backtests (design spec 2026-12-11, section 8) ──
+       Real today (phase 4): the library, templates, check, adopt | pause | resume | retire, and
+       GET / POST / DELETE backtests, where POST answers the finished run.
+       PHASE 6 ASSUMPTIONS live here and in normalize() of js/backtest.js, nowhere else:
+         - POST /desk/backtests may answer a job {id, status: 'queued' | 'running', progress: 0..1};
+           runBacktest polls GET /desk/backtests/:id until the status is anything else
+         - POST /desk/backtests/:id/cancel stops a running job */
+    strategies()         { return request('GET', '/desk/strategies'); },
+    strategyTemplates()  { return request('GET', '/desk/strategies/templates'); },
+    createStrategy(draft) { return request('POST', '/desk/strategies', draft); },
+    saveStrategy(id, draft) { return request('PUT', `/desk/strategies/${enc(id)}`, draft); },
+    deleteStrategy(id)   { return request('DELETE', `/desk/strategies/${enc(id)}`); },
+    /** Compile, list the inputs and dry-run on recent bars. Stores nothing. */
+    checkStrategy(source, params = {}) { return request('POST', '/desk/strategies/check', { source, params }); },
+    /** action: 'adopt' | 'pause' | 'resume' | 'retire'. */
+    setStrategyStatus(id, action) { return request('POST', `/desk/strategies/${enc(id)}/${enc(action)}`); },
+    backtests()          { return request('GET', '/desk/backtests'); },
+    backtest(id)         { return request('GET', `/desk/backtests/${enc(id)}`); },
+    deleteBacktest(id)   { return request('DELETE', `/desk/backtests/${enc(id)}`); },
+    cancelBacktest(id)   { return request('POST', `/desk/backtests/${enc(id)}/cancel`); },
+    /** Runs a backtest to its end. onProgress(run) is called while a phase-6 job is still going. */
+    async runBacktest(body, onProgress) {
+      let run = await request('POST', '/desk/backtests', body);
+      while (run && (run.status === 'queued' || run.status === 'running')) {
+        if (onProgress) onProgress(run);
+        await new Promise((r) => setTimeout(r, 1000));
+        run = await request('GET', `/desk/backtests/${enc(run.id)}`);
+      }
+      return run;
+    },
+
     /** The desk websocket URL. The session cookie rides on the upgrade; there is no token in the URL. */
     socketUrl() { return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/desk`; },
     /** Close code the server uses for "no session" (also after a revocation). */

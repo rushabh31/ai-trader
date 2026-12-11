@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Backtest · Ennead AI</title>
+  <meta name="description" content="Ennead AI backtest: write a strategy, test it on past prices, and adopt it for autopilot.">
+  <meta name="theme-color" content="#EEF1F5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)">
+  <script src="/static/js/theme-boot.js?v=__ADT_VERSION__"></script>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg?v=__ADT_VERSION__">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" data-font href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" media="print">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap"></noscript>
+  <link rel="stylesheet" href="/static/css/tokens.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/app.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/chart.css?v=__ADT_VERSION__">
+  <link rel="stylesheet" href="/static/css/backtest.css?v=__ADT_VERSION__">
+</head>
+<body class="app" data-page="backtest">
+  <main id="main">
+    <div class="bt" id="bt-root">
+      <div class="page-head bt-head">
+        <div>
+          <h1 class="page-h1">Backtest</h1>
+          <p class="bt-lede">Write a strategy, test it on past prices, then let autopilot hear its vote</p>
+        </div>
+      </div>
+      <p class="notice" id="bt-viewer" hidden>View only: your role cannot change strategies or run backtests.</p>
+
+      <div class="bt-grid">
+        <aside class="card bt-rail" aria-labelledby="bt-lib-h">
+          <div class="cardhead"><h2 id="bt-lib-h">Strategies</h2><small id="bt-lib-count"></small></div>
+          <div class="bt-rail-acts">
+            <button type="button" class="btn btn-sm" id="bt-new">New</button>
+            <label class="btn btn-sm btn-quiet" for="bt-upload">Upload .rhai</label>
+            <input type="file" id="bt-upload" class="sr-only" accept=".rhai,.txt,text/plain">
+          </div>
+          <ul class="bt-list" id="bt-list" aria-busy="true"><li class="bt-list-note"><span class="skeleton bt-sk"></span></li></ul>
+          <details class="bt-tpl">
+            <summary>Starter templates</summary>
+            <ul class="bt-list" id="bt-templates"></ul>
+          </details>
+        </aside>
+
+        <div class="bt-main">
+          <section class="card bt-editor" id="bt-editor" aria-labelledby="bt-ed-h" hidden>
+            <div class="cardhead"><h2 id="bt-ed-h">Strategy</h2><span id="bt-ed-status"></span></div>
+            <div class="bt-pad">
+              <div class="bt-row2">
+                <label class="field"><span class="field-label">Name</span><input class="field-input" id="bt-name" maxlength="80" autocomplete="off"></label>
+                <label class="field"><span class="field-label">Description</span><input class="field-input" id="bt-desc" maxlength="300" autocomplete="off"></label>
+              </div>
+              <div class="field">
+                <label class="field-label" for="bt-code">Script</label>
+                <div class="bt-code">
+                  <pre class="bt-gutter" id="bt-gutter" aria-hidden="true">1</pre>
+                  <textarea class="bt-src" id="bt-code" spellcheck="false" wrap="off" autocapitalize="off" autocomplete="off" aria-describedby="bt-code-err"></textarea>
+                </div>
+                <p class="field-error" id="bt-code-err" role="alert"></p>
+              </div>
+              <div class="bt-params" id="bt-params"></div>
+              <div id="bt-check" role="status"></div>
+              <div class="card-foot" id="bt-ed-acts"></div>
+            </div>
+          </section>
+
+          <section class="card bt-run" aria-labelledby="bt-run-h">
+            <div class="cardhead"><h2 id="bt-run-h">Run</h2><small>Paper money on past prices. No order is ever sent.</small></div>
+            <form class="bt-pad bt-form" id="bt-form" novalidate>
+              <label class="field"><span class="field-label">Test</span><select class="field-input" id="bt-what"></select></label>
+              <label class="field bt-f-syms"><span class="field-label">Symbols</span><input class="field-input" id="bt-syms" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="NVDA, AMD" aria-describedby="bt-syms-hint"><span class="field-hint" id="bt-syms-hint">1 to 10, separated by commas. Capital is split equally.</span></label>
+              <label class="field"><span class="field-label">Timeframe</span>
+                <select class="field-input" id="bt-tf">
+                  <option value="">Your rule's timeframe</option>
+                  <option>1Min</option><option>5Min</option><option>15Min</option><option>1Hour</option><option>1Day</option>
+                </select>
+              </label>
+              <label class="field"><span class="field-label">Starting capital</span><input class="field-input num" id="bt-cap" inputmode="decimal" value="25000"></label>
+              <div class="bt-form-go">
+                <button type="submit" class="btn btn-go" id="bt-go">Run backtest</button>
+                <button type="button" class="btn btn-quiet" id="bt-cancel" hidden>Cancel</button>
+              </div>
+              <p class="field-error bt-form-msg" id="bt-run-err" role="alert"></p>
+              <p class="field-hint bt-form-msg" id="bt-prog" role="status" hidden></p>
+            </form>
+          </section>
+
+          <section class="card bt-result" aria-labelledby="bt-res-h">
+            <div class="cardhead">
+              <h2 id="bt-res-h">Result</h2>
+              <div class="bt-res-ctl">
+                <select class="field-input bt-runs" id="bt-runs" aria-label="Earlier runs" hidden></select>
+                <button type="button" class="btn btn-sm btn-quiet" id="bt-del-run" hidden>Delete run</button>
+                <button type="button" class="btn btn-sm btn-go" id="bt-adopt" hidden>Adopt for autopilot</button>
+              </div>
+            </div>
+            <div class="bt-pad" id="bt-res-empty"></div>
+            <div id="bt-res-body" hidden>
+              <p class="notice notice-warn bt-note" id="bt-partial" hidden>This run stopped early. The numbers cover only the part that finished.</p>
+              <div class="kpis bt-kpis" id="bt-kpis"></div>
+              <div class="tabs bt-tabs" role="tablist" aria-label="Result views">
+                <button type="button" class="tab" role="tab" id="bt-t-overview" data-tab="overview" aria-controls="bt-p-overview" aria-selected="true">Overview</button>
+                <button type="button" class="tab" role="tab" id="bt-t-trades" data-tab="trades" aria-controls="bt-p-trades" aria-selected="false">Trades</button>
+                <button type="button" class="tab" role="tab" id="bt-t-chart" data-tab="chart" aria-controls="bt-p-chart" aria-selected="false">Chart</button>
+                <button type="button" class="tab" role="tab" id="bt-t-score" data-tab="score" aria-controls="bt-p-score" aria-selected="false">Score</button>
+              </div>
+              <div class="bt-pad" id="bt-p-overview" role="tabpanel" aria-labelledby="bt-t-overview">
+                <h3 class="bt-h3" id="bt-eq-h">Account value</h3>
+                <div class="bt-plot" id="bt-equity" role="img" aria-labelledby="bt-eq-h"></div>
+                <h3 class="bt-h3" id="bt-dd-h">Drawdown</h3>
+                <div class="bt-plot bt-plot-sm" id="bt-dd" role="img" aria-labelledby="bt-dd-h"></div>
+                <dl class="bt-stats" id="bt-stats"></dl>
+                <div id="bt-exits"></div>
+                <div id="bt-monthly"></div>
+                <div class="table-wrap" id="bt-persym"></div>
+              </div>
+              <div id="bt-p-trades" role="tabpanel" aria-labelledby="bt-t-trades" hidden>
+                <div class="bt-pad bt-tr-h"><span id="bt-tr-count"></span><button type="button" class="btn btn-sm btn-quiet" id="bt-csv">Export CSV</button></div>
+                <div class="scroll-box" tabindex="0" role="region" aria-label="Trades">
+                  <table class="table bt-trades" id="bt-trades">
+                    <thead><tr><th scope="col">Entry</th><th scope="col">Symbol</th><th scope="col" class="r">Qty</th><th scope="col" class="r">In</th><th scope="col" class="r">Out</th><th scope="col" class="r">P&amp;L</th><th scope="col" class="r">Return</th><th scope="col" class="r">Bars</th><th scope="col">Exit</th><th scope="col">Why it entered</th></tr></thead>
+                    <tbody id="bt-trade-rows"></tbody>
+                  </table>
+                </div>
+              </div>
+              <div class="bt-pad" id="bt-p-chart" role="tabpanel" aria-labelledby="bt-t-chart" hidden>
+                <div class="bt-chart-h"><div class="seg" id="bt-symseg" role="group" aria-label="Symbol"></div><p class="bt-trade-line" id="bt-trade-line" role="status"></p></div>
+                <div class="bt-plot bt-candles" id="bt-candles"></div>
+                <p class="field-hint" id="bt-chart-note"></p>
+              </div>
+              <div class="bt-pad" id="bt-p-score" role="tabpanel" aria-labelledby="bt-t-score" hidden></div>
+              <p class="bt-fine">A backtest is not a promise. Past prices do not tell you what comes next, and nothing here is financial advice.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/brand.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/theme.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/desk-api.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/ui.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/chart-core.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/score-moves.js?v=__ADT_VERSION__"></script>
+  <script src="/static/js/backtest.js?v=__ADT_VERSION__"></script>
+</body>
+</html>

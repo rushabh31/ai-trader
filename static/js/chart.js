@@ -1438,7 +1438,7 @@
     const callCls = a.side === 'buy' ? ' up' : a.side === 'sell' ? ' down' : '';
     panel.innerHTML = `<div class="tp-sig"><div class="tp-call"><span class="tp-call-word${callCls}">${esc(a.title)}</span><span class="pill ${a.pill[0]}">${a.pill[1]}</span></div>`
       + `<p class="tp-why">${Theme.rich(a.sentence)}</p>${leanHtml(a)}${grid}`
-      + `<ul class="tp-inputs">${a.inputs.map((i) => inputRow(i.name, i.label, i.icon, i.r)).join('')}</ul>${acts('Analyze again')}`
+      + `<ul class="tp-inputs">${a.inputs.map((i) => inputRow(i.name, i.label, i.icon, i.r)).join('')}</ul>${ScoreMoves.html(d.ensemble)}${acts('Analyze again')}`
       + `${a.side !== 'hold' && !viewer ? `<button type="button" class="btn btn-block" data-ticket="${a.side}" data-qty="${num(d.quantity) || ''}">Put this on the ticket</button>` : ''}</div>`;
     placeKnobs(panel);
     sum.innerHTML = `<div class="tp-sum-main"><div class="tp-sum-call"><b class="${callCls.trim()}">${esc(a.title)}</b><span class="pill ${a.pill[0]}">${a.pill[1]}</span></div><p class="tp-sum-text">${esc(a.short)}</p></div>`

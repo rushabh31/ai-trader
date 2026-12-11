@@ -1528,6 +1528,7 @@ pub fn router(desk: AppState) -> Router {
     let params_routes = crate::routes_params::router(auth.clone(), desk.vault.clone(), desk.tenants.clone());
     let onboarding_routes = crate::routes_onboarding::router(auth.clone(), desk.vault.clone(), desk.tenants.clone());
     let strategy_routes = crate::routes_strategies::router(auth.clone(), desk.tenants.clone());
+    let pine_routes = crate::routes_pine::router(auth.clone(), desk.vault.clone());
     Router::<()>::new()
         .merge(public)
         .merge(pages)
@@ -1539,6 +1540,7 @@ pub fn router(desk: AppState) -> Router {
         .merge(params_routes)
         .merge(onboarding_routes)
         .merge(strategy_routes)
+        .merge(pine_routes)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(auth.clone(), security_headers_with))
 }

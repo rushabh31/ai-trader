@@ -39,6 +39,7 @@ mod pnl;
 mod portfolios;
 mod routes_onboarding;
 mod routes_params;
+mod routes_pine;
 mod routes_selection;
 mod routes_strategies;
 mod scan;

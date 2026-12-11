@@ -1,0 +1,52 @@
+---
+title: "Overview"
+description: "Bring your own trading strategies, test them on past prices, and let the autopilot weigh the ones you adopt."
+---
+
+A strategy is a short script that looks at a symbol's bars and votes **BUY**, **SELL** or **HOLD**
+on each completed bar. You write it in [Rhai](https://rhai.rs), a small scripting language that
+runs inside the `adt` binary. You test it on past prices and adopt the ones that hold up. The
+[autopilot](/docs/agents/autopilot) then runs every adopted strategy next to its built-in voices
+and combines all the votes into one score.
+
+| Step | Page |
+|---|---|
+| Write a script, or start from a ready one | [Writing a strategy](/docs/strategies/writing), [Starter templates](/docs/strategies/templates) |
+| Give a vote its own stop and target | [Stops and targets](/docs/strategies/levels) |
+| Test it on past prices | [Backtesting](/docs/strategies/backtest) |
+| Bring a strategy over from TradingView | [Importing Pine Script](/docs/strategies/pine-import) |
+| Let the autopilot use it | [Adopting a strategy](/docs/strategies/adopting) |
+| Understand the number it produces | [How the score works](/docs/strategies/score) |
+
+## What a strategy can and cannot do
+
+| A strategy can | A strategy cannot |
+|---|---|
+| Read the bars and indicators of one symbol on your analysis timeframe | Read files, the network, the clock, your keys or another symbol |
+| Vote BUY, SELL or HOLD with a strength and a reason | Place an order or choose a size |
+| Suggest a stop and a target for its own buy | Set a stop outside the bounds your trading rules allow |
+| Raise the stop of a trade it opened | Lower a stop, or move a target after entry |
+
+Your [trading rules](/docs/accounts/trading-rules) and the desk's sizing carry out every trade.
+Strategies are long only, like the rest of the desk, and each one is private to the user who wrote
+it. Viewers can read strategies but not change them.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Strategies per user | 50 |
+| Adopted at once (paused ones count) | 10 |
+| Script size | 64 KB |
+| Stored backtests per user | 20 (the oldest is dropped) |
+
+## What stays the same
+
+Adopting a strategy never changes a trading mode. The defaults stay `review`, `off`, `paper` and
+`signals` ([Safety model](/docs/safety)). With no strategy adopted, the autopilot's analysis is
+exactly what it was before this feature.
+
+<Callout type="warn">
+A backtest is not a promise. Past prices say nothing certain about future ones, and a strategy that
+tested well can lose money. Nothing here is financial advice.
+</Callout>

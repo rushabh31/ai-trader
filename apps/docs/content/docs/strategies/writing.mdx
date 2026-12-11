@@ -1,0 +1,155 @@
+---
+title: "Writing a strategy"
+description: "The script contract, the functions a script can call, inputs with param, and votes."
+---
+
+A strategy is one [Rhai](https://rhai.rs/book/) script that defines `fn signal()`. The desk calls
+it once for each completed bar and reads the vote it returns.
+
+```rust
+// EMA cross with a trend filter
+let fast = param("fast", 9, 2, 50);     // name, default, min, max
+let slow = param("slow", 21, 5, 200);
+
+fn signal() {
+    if ema(fast) > ema(slow) && ema(fast, 1) <= ema(slow, 1) && close() > sma(200) {
+        return buy(0.7, "fast EMA crossed above slow, above the 200 average");
+    }
+    if ema(fast) < ema(slow) && ema(fast, 1) >= ema(slow, 1) {
+        return sell(0.6, "fast EMA crossed below slow");
+    }
+    hold()
+}
+```
+
+The same script runs the same way in a backtest and live. On bar `i` it sees bars `0` to `i` and
+nothing later, so a script cannot look ahead.
+
+Every strategy runs on your one analysis timeframe ([Trading rules](/docs/accounts/trading-rules)).
+There is no per-strategy timeframe, and a script reads one symbol at a time.
+
+## Prices and bars
+
+Each price function takes an optional `ago`: how many bars back to read. `close()` is the bar being
+voted on, `close(1)` the bar before it.
+
+| Function | Returns |
+|---|---|
+| `open(ago)`, `high(ago)`, `low(ago)`, `close(ago)`, `volume(ago)` | That value of the bar |
+| `bar_index()` | The position of the current bar, counted from 0 |
+| `bars_available()` | How many bars the script can see (`bar_index() + 1`) |
+
+## Indicators
+
+Each indicator also takes an optional last argument `ago`. A length is 1 to 400 bars.
+
+| Function | Returns |
+|---|---|
+| `sma(len)`, `ema(len)` | Simple and exponential moving average of the close |
+| `rsi(len)` | Relative strength index, 0 to 100 |
+| `atr(len)` | Average true range, in dollars |
+| `stdev(len)` | Standard deviation of the close |
+| `highest(len)`, `lowest(len)` | The highest high and the lowest low of the last `len` bars |
+| `roc(len)` | Percent change of the close over `len` bars |
+| `stoch(len)` | Where the close sits between the lowest low and highest high, 0 to 100 |
+| `adx(len)` | Trend strength, 0 to 100 |
+| `vwap()` | Volume-weighted average price since the market day began |
+| `obv()` | On-balance volume |
+| `macd(fast, slow, signal)` | A map with `line`, `signal` and `hist` |
+| `bbands(len, k)` | A map with `upper`, `mid` and `lower` (the average, plus and minus `k` deviations) |
+
+Read a map's fields with a dot: `macd(12, 26, 9).hist`, `bbands(20, 2.0).lower`.
+
+`sma`, `ema`, `rsi`, `atr` and `macd` give the same values as the desk's own technical analysis.
+
+## Session
+
+These come from the bar's own timestamp in New York time, never from the wall clock.
+
+| Function | Returns |
+|---|---|
+| `minutes_since_open()` | Minutes after 9:30 |
+| `minutes_to_close()` | Minutes before 16:00 |
+| `day_of_week()` | 1 for Monday to 7 for Sunday |
+
+## Position
+
+| Function | Returns |
+|---|---|
+| `in_position()` | `true` while a position is open in this symbol |
+| `entry_price()` | The position's entry price, or 0 when flat |
+
+Live, this is the autopilot's own position in the symbol. In a backtest it is the run's simulated
+position. In the autopilot's `record` mode there is no broker entry, so `entry_price()` is the last
+price.
+
+## Inputs: `param`
+
+`param(name, default, min, max)` declares a number you can tune without editing the script.
+
+- The default must sit between `min` and `max`.
+- A stored value replaces the default and is clamped to the range.
+- When all three numbers are whole, the value is a whole number. Write `1.5` or `2.0` for a decimal
+  input.
+- A script can declare up to 32 inputs.
+
+Values declared at the top of the script (`let fast = param(...)`) can be read inside `signal()`.
+They cannot be read inside your own helper functions, which is how Rhai works. Pass them to a
+helper as arguments, or call `param` again inside it.
+
+## Votes
+
+`signal()` must return one of these.
+
+| Call | Meaning |
+|---|---|
+| `buy(strength, reason)` | Vote to buy |
+| `sell(strength, reason)` | Vote to sell (this only ever closes a position; the desk is long only) |
+| `hold()` or `hold(reason)` | No view on this bar |
+
+`strength` is how sure the vote is, clamped to 0 to 1. `reason` is a short sentence shown with the
+vote, cut at 200 characters.
+
+A buy can carry its own stop and target, and a hold can raise the stop of an open trade:
+
+```rust
+return buy(0.7, "breakout", #{ stop: lowest(20), target: close() + 3.0 * atr(14) });
+// while in a position:
+return hold(#{ stop: ema(21) });
+```
+
+Both are covered in [Stops and targets](/docs/strategies/levels).
+
+## When a script abstains
+
+An abstention is a HOLD that is left out of the score, with the reason shown. A script abstains
+when:
+
+- an indicator does not have enough bars yet ("Not enough bars yet")
+- the script raises an error ("Script error: ...")
+- the script runs out of time or operations
+- `signal()` returns something that is not a vote
+
+A script that fails cannot stop the analysis, the other strategies, or the server.
+
+## The sandbox
+
+A script has no access to files, the network, the clock, modules or `eval`. `print` does nothing.
+
+| Limit | Value |
+|---|---|
+| Script size | 64 KB |
+| Operations per call | 200,000 |
+| Time per call | 250 ms |
+| Function call depth | 16 |
+| String length | 4,096 |
+| Array size | 1,024 |
+| Map size | 128 |
+| Functions per script | 64 |
+
+## Checking a script
+
+`POST /api/desk/strategies/check` compiles a script without saving it. It lists the inputs the
+script declares and runs it over the recent bars of one symbol (`SPY` unless you name another),
+so you can see how often it would have voted each way. A script that does not compile comes back
+with the line and column of the error. See the [API reference](/docs/reference/api).

@@ -1,0 +1,104 @@
+---
+title: "Stops and targets"
+description: "How a strategy sets its own stop and target, the checks on them, and whose levels are used when several strategies vote."
+---
+
+A buy vote may carry price levels, and a strategy may raise the stop of a trade it opened:
+
+```rust
+return buy(0.7, "breakout", #{ stop: lowest(20), target: close() + 3.0 * atr(14) });
+// while in a position:
+return hold(#{ stop: ema(21) });
+```
+
+Either level may be left out. Your own exit rule fills the gap
+([Trading rules](/docs/accounts/trading-rules), "When to get out").
+
+Levels are prices, not distances. They count in two places only: on a **buy** while there is no
+position, and as a **stop** while holding. Levels on any other vote are ignored, and the vote's
+reason says so.
+
+## The checks
+
+Every level is checked before it leaves the script's sandbox, so an unchecked price never reaches
+sizing or an order. The price it is checked against is the close of the bar the vote was made on.
+
+| Check | Stop | Target |
+|---|---|---|
+| Is a real number | Yes | Yes |
+| Side | At least one cent below the price | At least one cent above the price |
+| Distance, with ATR exits | 0.5 to 6 ATR | 0.5 to 12 ATR |
+| Distance, with percent exits | 0.1% to 20% of the price | 0.1% to 50% of the price |
+
+The distance bounds are the same ones your trading rules allow for a first stop and target. The
+ATR is the 14-bar ATR the desk's own stops use. If you use ATR exits but there is no ATR yet, the
+percent bounds apply.
+
+**A level that fails is dropped, and your own rule is used for it.** The other level is kept if it
+passed. The vote still counts. Its reason gains a note, for example "stop is outside the 0.5 to 6
+ATR your rules allow, your rule is used".
+
+A level that passes is rounded to cents and used as given. The volatility adjustment in your
+trading rules does not scale it.
+
+## Size
+
+A strategy never chooses a size, and its stop can never put more dollars at risk than your sizing
+rule would.
+
+- With risk-based sizing, the quantity is worked out from the strategy's stop.
+- With every other sizing method, a strategy stop that is wider than your own shrinks the quantity
+  by the same ratio. A tighter stop leaves the quantity alone.
+
+## Whose levels win in a set
+
+When several strategies are adopted, one buy can have several suggested stops. The desk uses the
+levels of the **primary voice**: the voice that added most to the winning side of the
+[score](/docs/strategies/score).
+
+- If the primary voice is a strategy and its buy carried levels, those are used.
+- If it gave only one level, your rule fills the other.
+- If it gave none, or the primary voice is a built-in one (technical, sentiment, dividend), your
+  exit rules apply. Another strategy's levels are not borrowed.
+
+The decision records whose levels were used in `risk_parameters.levels_from`: the voice's key, its
+name, the hash of its source, and which of the two levels came from it.
+
+Confidence is then measured from the levels really used, and capped at what your own levels would
+give. A tight stop with a far target cannot buy a script a higher confidence, a pass through your
+minimum-confidence rule, or a larger size.
+
+## Raising a stop while holding
+
+While `in_position()` is true, a vote with a `stop` is a request to raise the stop.
+
+- Only the strategy whose levels opened the trade may move it.
+- The stop only moves up. A lower or equal price is ignored.
+- The new stop is rounded down to whole cents and must sit at least two cents under the price. It
+  has no ATR bound, because a higher stop only lowers the risk.
+- If your trailing or breakeven rule is also on, the higher of the two stops wins.
+- A target is never moved after entry.
+
+The autopilot applies raises in `paper` and `live` mode, each cycle, and writes each move to the
+Agents feed. `record` mode has no broker stop to move.
+
+The owner of the stop is kept in the order's journal event, so it survives a restart. If you edit
+the strategy's script, pause it or retire it, it stops moving the stop. The stop already in force
+stays.
+
+## In a backtest
+
+A backtest applies the same levels and the same rules, with two things to know:
+
+- A vote on one bar fills at the next bar's open, which can gap past a level that was checked
+  against the close. The levels are checked again at the fill price, and one that fails there falls
+  back to your rule.
+- A raised stop takes effect from the next bar.
+
+Exits on a strategy's own levels are reported as "strategy stop" and "strategy target". A bar that
+opens below the stop sells at that open, not at the stop.
+
+## The yardstick does not move
+
+The score grades every voice against your own stop and target, never a strategy's. That keeps all
+the voices on the same test. See [How the score works](/docs/strategies/score).

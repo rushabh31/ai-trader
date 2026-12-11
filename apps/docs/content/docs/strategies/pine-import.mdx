@@ -1,0 +1,79 @@
+---
+title: "Importing Pine Script"
+description: "Paste a TradingView Pine Script and get a Rhai translation to check, test and adopt."
+---
+
+{/* TODO: verify against phase 8 build: the translate route's request and response, the messages, and where Import Pine sits on the Backtest tab. */}
+
+The desk does not run Pine Script. **Import Pine** on the Backtest tab sends your Pine source to
+the AI model you connected in Settings, and gets back a Rhai translation and a list of notes. You
+see the two side by side.
+
+{/* TODO(phase 8): add a screenshot of the Pine import view, Pine and Rhai side by side with the notes, from scripts/shots.mjs. */}
+
+## What you need
+
+A model connected in **Settings → Connections**: Anthropic, or an OpenAI-compatible provider
+([Connections](/docs/accounts/connections)). Jev alone cannot translate, because it judges news
+and does not write code. With no such model connected, or if the model rejects your key, the page
+says to connect one and nothing else on it breaks.
+
+Your Pine source is sent to that model's provider, with a reference of the functions a script can
+call.
+
+## What you get
+
+<Steps>
+<Step>
+
+### A translation
+
+The model writes a Rhai script using the functions in
+[Writing a strategy](/docs/strategies/writing). The desk compiles it. If it does not compile, the
+desk asks the model once more with the error attached.
+
+</Step>
+<Step>
+
+### Notes on what was dropped
+
+A translation is never the whole of the original. The notes always list what was left out.
+
+</Step>
+<Step>
+
+### A draft
+
+The translation is saved as a draft with the original Pine kept beside it. It is never adopted
+for you.
+
+</Step>
+</Steps>
+
+## What does not carry over
+
+| In Pine | In the translation |
+|---|---|
+| Position sizing (`strategy.entry` quantities, percent of equity) | Dropped. Your sizing rule sets every size |
+| Short entries | Dropped. The desk is long only |
+| Alerts and plots | Dropped |
+| Other timeframes and other symbols (`request.security`) | Dropped. A strategy reads one symbol on your analysis timeframe |
+| `strategy.exit` stop and limit prices | Mapped to the vote's `stop` and `target` ([Stops and targets](/docs/strategies/levels)) |
+| Exits it could not map, such as trailing offsets in ticks | Listed in the notes |
+
+## Check it before you trust it
+
+A translation is a model's best reading of your script, not a proof that the two behave alike.
+
+1. Read the notes.
+2. Read the Rhai next to the Pine.
+3. Run **Check**, then a [backtest](/docs/strategies/backtest), and compare the trades with what
+   you see in TradingView.
+
+Differences are normal: the desk fills at the next bar's open, uses your exit rules where the
+script gives none, and may have different price history.
+
+## From the API
+
+`POST /api/desk/strategies/translate` with the Pine source in `pine` returns the Rhai source
+(`rhai`), the `notes`, whether it compiled (`compiled`) and the error when it did not (`error`).

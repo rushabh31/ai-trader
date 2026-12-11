@@ -64,8 +64,8 @@
 .bt-plot{height:240px;min-width:0}
 .bt-plot-sm{height:120px}
 .bt-candles{position:relative;height:min(60dvh,440px)}
-.bt-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;margin:var(--s4) 0 0;background:var(--line);border:1px solid var(--line)}
-.bt-stats>div{padding:8px 12px;background:var(--panel)}
+.bt-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1px;margin:var(--s4) 0 0;padding:1px}
+.bt-stats>div{padding:8px 12px;background:var(--panel);box-shadow:0 0 0 1px var(--line)}
 .bt-stats dt{font-size:var(--t-xs);color:var(--text-3)}
 .bt-stats dd{margin:2px 0 0;font-size:var(--t-sm);color:var(--text)}
 .bt-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0}

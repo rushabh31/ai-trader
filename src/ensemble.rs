@@ -166,7 +166,7 @@ impl State {
     }
 
     /// The correlation of two voices' votes, shrunk toward zero while samples are few.
-    fn overlap(&self, a: &str, b: &str) -> f64 {
+    pub fn overlap(&self, a: &str, b: &str) -> f64 {
         if a == b {
             return 1.0;
         }

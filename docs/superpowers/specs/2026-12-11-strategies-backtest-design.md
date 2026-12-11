@@ -615,6 +615,20 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
     or the end of the data. Returns by weekday and by hour are by entry time.
 28. A stored run keeps the newest 2,000 candles a symbol (`candles`; `bars` stays the
     count it was), 1,000 points of each run curve and 300 of each symbol's.
+29. Set mode: asked for as `{"mode": "set", "strategy_ids": [..]}` or `{"adopted":
+    true}`. The symbols are replayed together, oldest bar first across all of them, with
+    one score that starts from the priors; a label is learned only once bars already
+    past have settled it. The technical voice is in unless `"technical": false`;
+    sentiment and dividend have no history and are left out. The gate is the user's
+    minimum confidence and break-even; the autopilot's other limits (trades a day,
+    cooldown, open positions) are not replayed. Only the strategy whose levels an entry
+    used may raise its stop.
+30. The baselines turn a vote into a win chance on a straight line: break-even at 0,
+    certain at +1, hopeless at -1. "Best single" is the strategy with the lowest Brier
+    score that way. A voice's `weight` is the log-odds a full-strength BUY from it adds
+    at the end of the run.
+31. `analysis::decide_ensemble` is the decision both the live analysis and the set
+    backtest call; `combine_ensemble` wraps it with sizing and the result object.
 
 ## Sources
 

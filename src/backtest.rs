@@ -1,6 +1,7 @@
-//! Backtests of user strategies (design spec, section 7). This is the single-strategy
-//! mode: the strategy's BUY enters and its SELL exits, with no score and no gate, so the
-//! user sees the strategy itself.
+//! Backtests of user strategies (design spec, section 7). Two modes. One strategy alone
+//! (`replay`): its BUY enters and its SELL exits, with no score and no gate, so the user
+//! sees the strategy itself. A set (`replay_set`): every bar goes through the walk-forward
+//! ensemble score and the gate autopilot uses.
 //!
 //! Rules: long only, one position. A vote on bar `i` fills at the open of bar `i + 1`.
 //! Stops, targets, trailing and breakeven follow `pnl::simulate_with`: the stop wins when
@@ -11,7 +12,7 @@
 //! checked against the vote bar's close inside `strategy::evaluate`; the next open can gap
 //! past them, so they are checked again at the fill and fall back to the rule's.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,12 +21,14 @@ use chrono::{Datelike, Timelike};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::analysis::StrategyVoice;
 use crate::backtest_stats as stats;
+use crate::ensemble;
 use crate::params::AnalysisParams;
 use crate::pnl::{Marker, Point, SimExits};
 use crate::series::Series;
 use crate::strategy::{self, Compiled, ATR_LEN};
-use crate::technicals::{self, Bar};
+use crate::technicals::{self, Bar, StrategySignal};
 use crate::util::{f, pyround};
 use crate::{analysis, sizing, stops};
 
@@ -35,6 +38,12 @@ const CURVE_POINTS: usize = 1000;
 const SYMBOL_CURVE_POINTS: usize = 300;
 /// The bars the sizing rule's volatility is measured over, as the live analysis does.
 const VOLATILITY_BARS: usize = 600;
+/// The bars the built-in technical voice reads, as the live analysis does.
+const TECHNICAL_BARS: usize = 300;
+const RELIABILITY_BINS: usize = 10;
+/// A snapshot of the voices' weights every this many labels, thinned to this many for storage.
+const WEIGHT_EVERY: usize = 25;
+const WEIGHT_POINTS: usize = 60;
 
 /// What a running job shares with whoever watches it: a cancel switch and the bars
 /// replayed so far out of `total`.
@@ -129,6 +138,9 @@ pub struct Trade {
     pub mfe_pct: f64,
     /// Commission and slippage paid, in dollars.
     pub costs: f64,
+    /// Set mode: the score that decided the entry, with each voice's part in it (6.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ensemble: Option<Value>,
 }
 
 struct Open {
@@ -146,11 +158,35 @@ struct Open {
     costs: f64,
     /// When the end-of-day rule closes it.
     flatten_at: Option<i64>,
+    owner: Option<String>,
+    ensemble: Option<Value>,
 }
 
 enum Order {
-    Buy { stop: Option<f64>, target: Option<f64>, reason: String, strength: f64 },
+    Buy { stop: Option<f64>, target: Option<f64>, reason: String, strength: f64, owner: Option<String>, ensemble: Option<Value> },
     Sell,
+}
+
+/// What the voice being tested (one strategy, or the ensemble) says on a completed bar.
+struct Call {
+    signal: String,
+    /// A strategy's strength, or the ensemble's confidence: what the sizing rule sizes by.
+    strength: f64,
+    stop: Option<f64>,
+    target: Option<f64>,
+    raise_stop: Option<f64>,
+    reason: String,
+    abstained: bool,
+    /// Set mode: the strategy whose levels the entry uses, and the score that decided it.
+    owner: Option<String>,
+    ensemble: Option<Value>,
+}
+
+impl Call {
+    fn of(vote: StrategySignal) -> Self {
+        let level = |k: &str| vote.extra.get(k).and_then(f);
+        Call { stop: level("stop"), target: level("target"), raise_stop: level("raise_stop"), abstained: vote.extra.contains_key("abstained"), signal: vote.signal, strength: vote.strength, reason: vote.reason, owner: None, ensemble: None }
+    }
 }
 
 /// One symbol's replay: the stored payload, and what the run's totals are worked out from.
@@ -166,41 +202,91 @@ pub struct Replay {
     pub traded_bars: usize,
 }
 
-/// Replay one strategy over `bars`, oldest first: the stored payload only.
-#[cfg(test)]
-pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, cfg: &Config) -> Value {
-    replay(bars, strategy, params, cfg).out
+/// One symbol's account as the bars go by. For each bar: `settle`, then the vote on that
+/// completed bar, then `act`.
+struct Sim<'a> {
+    bars: &'a [Bar],
+    series: Arc<Series>,
+    cfg: &'a Config,
+    closes: Vec<f64>,
+    trades: Vec<Trade>,
+    markers: Vec<Marker>,
+    equity: Vec<Point>,
+    curve: Vec<Point>,
+    hold: Vec<Point>,
+    booked: f64,
+    votes: usize,
+    skipped: usize,
+    raised: usize,
+    abstained: usize,
+    closed_out: usize,
+    in_market: usize,
+    hold_from: Option<f64>,
+    open: Option<Open>,
+    order: Option<Order>,
+    partial: bool,
 }
 
-/// Replay one strategy over `bars`, oldest first.
-pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, cfg: &Config) -> Replay {
-    let series = Series::new(bars.to_vec());
-    let params = Arc::new(params.clone());
-    let atr_exits = !cfg.exits.percent;
-    let atr_at = |i: usize| series.at(("atr", ATR_LEN, 0, 0), i);
-    let slip = cfg.slippage_bps / 10_000.0;
-    // What a fill really costs or pays: `side` is 1 for a buy, -1 for a sale.
-    let fill = |price: f64, side: f64| if slip > 0.0 { pyround(price * (1.0 + side * slip), 4) } else { price };
-    let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-    let mut trades: Vec<Trade> = vec![];
-    let mut markers: Vec<Marker> = vec![];
-    let mut equity = vec![];
-    let (mut curve, mut hold): (Vec<Point>, Vec<Point>) = (vec![], vec![]);
-    let (mut booked, mut votes, mut skipped, mut raised, mut abstained, mut closed_out, mut in_market, mut hold_from) = (0.0, 0usize, 0usize, 0usize, 0usize, 0usize, 0usize, None);
-    let mut open: Option<Open> = None;
-    let mut order: Option<Order> = None;
-    let mark = |kind: &str, side: &str, time: i64, price: f64, text: String| Marker { time, agent: "backtest".into(), kind: kind.into(), side: side.into(), price: Some(price), text };
-    let mut close = |o: Open, i: usize, at: f64, why: &str, booked: &mut f64, markers: &mut Vec<Marker>| {
-        let price = fill(at, -1.0);
-        let costs = pyround(o.costs + cfg.commission + (at - price) * o.qty as f64, 2);
-        let pnl = pyround((price - o.entry) * o.qty as f64 - 2.0 * cfg.commission, 2);
-        *booked = pyround(*booked + pnl, 2);
-        markers.push(mark("exit", "sell", bars[i].time, price, format!("EXIT {why} {pnl:+.2}")));
-        equity.push(Point { time: bars[i].time, value: *booked });
-        trades.push(Trade {
-            entry_time: bars[o.at].time,
+fn mark(kind: &str, side: &str, time: i64, price: f64, text: String) -> Marker {
+    Marker { time, agent: "backtest".into(), kind: kind.into(), side: side.into(), price: Some(price), text }
+}
+
+impl<'a> Sim<'a> {
+    fn new(bars: &'a [Bar], cfg: &'a Config) -> Self {
+        Sim {
+            bars,
+            series: Series::new(bars.to_vec()),
+            cfg,
+            closes: bars.iter().map(|b| b.close).collect(),
+            trades: vec![],
+            markers: vec![],
+            equity: vec![],
+            curve: vec![],
+            hold: vec![],
+            booked: 0.0,
+            votes: 0,
+            skipped: 0,
+            raised: 0,
+            abstained: 0,
+            closed_out: 0,
+            in_market: 0,
+            hold_from: None,
+            open: None,
+            order: None,
+            partial: false,
+        }
+    }
+
+    fn atr(&self, i: usize) -> Option<f64> {
+        self.series.at(("atr", ATR_LEN, 0, 0), i)
+    }
+
+    /// The open position's entry price, as a script sees it.
+    fn entry(&self) -> Option<f64> {
+        self.open.as_ref().map(|o| o.entry)
+    }
+
+    /// What a fill really costs or pays: `side` is 1 for a buy, -1 for a sale.
+    fn fill(&self, price: f64, side: f64) -> f64 {
+        let slip = self.cfg.slippage_bps / 10_000.0;
+        if slip > 0.0 {
+            pyround(price * (1.0 + side * slip), 4)
+        } else {
+            price
+        }
+    }
+
+    fn close(&mut self, o: Open, i: usize, at: f64, why: &str) {
+        let (price, time) = (self.fill(at, -1.0), self.bars[i].time);
+        let costs = pyround(o.costs + self.cfg.commission + (at - price) * o.qty as f64, 2);
+        let pnl = pyround((price - o.entry) * o.qty as f64 - 2.0 * self.cfg.commission, 2);
+        self.booked = pyround(self.booked + pnl, 2);
+        self.markers.push(mark("exit", "sell", time, price, format!("EXIT {why} {pnl:+.2}")));
+        self.equity.push(Point { time, value: self.booked });
+        self.trades.push(Trade {
+            entry_time: self.bars[o.at].time,
             entry_price: o.entry,
-            exit_time: bars[i].time,
+            exit_time: time,
             exit_price: price,
             qty: o.qty,
             pnl,
@@ -215,47 +301,40 @@ pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, 
             mae_pct: pyround((o.low.min(price) / o.entry - 1.0) * 100.0, 3),
             mfe_pct: pyround((o.high.max(price) / o.entry - 1.0) * 100.0, 3),
             costs,
+            ensemble: o.ensemble,
         });
-    };
-    let started = Instant::now();
-    let mut partial = false;
-    for (i, bar) in bars.iter().enumerate() {
-        if i % 64 == 0 {
-            if cfg.budget.is_some_and(|b| started.elapsed() > b) || cfg.ctl.as_ref().is_some_and(|c| c.cancelled()) {
-                partial = true;
-                break;
-            }
-            if let Some(c) = &cfg.ctl {
-                c.done.fetch_add(64.min(bars.len() - i) as u64, Ordering::Relaxed);
-            }
-        }
+    }
+
+    /// Bar `i` before its vote: the order from the bar before fills at this open, then the
+    /// bar is held against the stop and target in force.
+    fn settle(&mut self, i: usize) {
+        let (bar, cfg) = (self.bars[i], self.cfg);
         // 0. A position still open after its flatten time (no bar came in between) goes at this open.
-        if let Some(o) = open.take_if(|o| o.flatten_at.is_some_and(|at| bar.time >= at)) {
-            order = None;
-            close(o, i, bar.open, "flatten", &mut booked, &mut markers);
+        if let Some(o) = self.open.take_if(|o| o.flatten_at.is_some_and(|at| bar.time >= at)) {
+            self.order = None;
+            self.close(o, i, bar.open, "flatten");
         }
         // 1. The vote on the bar before fills at this bar's open.
-        match order.take() {
+        match self.order.take() {
             Some(Order::Sell) => {
-                if let Some(o) = open.take() {
-                    close(o, i, bar.open, "signal", &mut booked, &mut markers);
+                if let Some(o) = self.open.take() {
+                    self.close(o, i, bar.open, "signal");
                 }
             }
-            Some(Order::Buy { stop, target, reason, strength }) if open.is_none() && bar.open > 0.0 => {
+            Some(Order::Buy { stop, target, reason, strength, owner, ensemble }) if self.open.is_none() && bar.open > 0.0 => {
                 let (to_close, session_open) = session_clock(bar.time);
                 if cfg.session.is_some_and(|s| !session_open || to_close <= s.cutoff_minutes * 60) {
-                    closed_out += 1; // outside market hours, or too close to the close
+                    self.closed_out += 1; // outside market hours, or too close to the close
                 } else {
-                    let price = fill(bar.open, 1.0);
-                    let atr = atr_at(i - 1);
-                    let factor = if cfg.exits.volatility_adjust { stops::volatility_factor(atr, series.at(("atr", 50, 0, 0), i - 1)) } else { 1.0 };
+                    let price = self.fill(bar.open, 1.0);
+                    let atr = self.atr(i - 1);
+                    let factor = if cfg.exits.volatility_adjust { stops::volatility_factor(atr, self.series.at(("atr", 50, 0, 0), i - 1)) } else { 1.0 };
                     let (rule_stop, rule_target) = cfg.exits.levels(price, atr, factor);
                     // The strategy's levels, checked again at the price actually paid.
-                    let (own_stop, own_target, _) = strategy::check_levels(stop, target, price, atr, atr_exits);
+                    let (own_stop, own_target, _) = strategy::check_levels(stop, target, price, atr, !cfg.exits.percent);
                     let (stop, target) = (own_stop.unwrap_or(rule_stop), own_target.unwrap_or(rule_target));
                     let mut qty = match &cfg.sizing {
-                        // The vote's strength stands in for the confidence the live rule sizes by.
-                        Some(rule) => analysis::position_size_with("BUY", strength, price, cfg.capital, technicals::volatility(&closes[i.saturating_sub(VOLATILITY_BARS)..i]), cfg.bar_seconds, 0.0, Some(rule_stop), rule),
+                        Some(rule) => analysis::position_size_with("BUY", strength, price, cfg.capital, technicals::volatility(&self.closes[i.saturating_sub(VOLATILITY_BARS)..i]), cfg.bar_seconds, 0.0, Some(rule_stop), rule),
                         None => ((cfg.capital * cfg.position_pct) / price).floor() as i64,
                     };
                     // As live: a wider stop buys fewer shares, so the dollars at risk do not grow.
@@ -264,107 +343,360 @@ pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, 
                     }
                     qty = sizing::shrink_for_wider_stop(qty, price, rule_stop, stop);
                     if qty >= 1 {
-                        markers.push(mark("order", "buy", bar.time, price, format!("BUY {qty} · {reason}")));
+                        self.markers.push(mark("order", "buy", bar.time, price, format!("BUY {qty} · {reason}")));
                         let stop_why = if own_stop.is_some() { "strategy stop" } else { "stop" };
                         let costs = cfg.commission + (price - bar.open) * qty as f64;
                         let flatten_at = cfg.session.map(|s| bar.time + to_close - s.flatten_minutes * 60);
-                        open = Some(Open { at: i, entry: price, qty, stop, target, stop_why, first: (stop, target, own_stop.is_some(), own_target.is_some()), reason, low: price, high: price, costs, flatten_at });
+                        self.open = Some(Open { at: i, entry: price, qty, stop, target, stop_why, first: (stop, target, own_stop.is_some(), own_target.is_some()), reason, low: price, high: price, costs, flatten_at, owner, ensemble });
                     } else {
-                        skipped += 1; // one share costs more than the position allows
+                        self.skipped += 1; // one share costs more than the position allows
                     }
                 }
             }
             _ => {}
         }
         // 2. This bar against the stop and target in force, the stop first.
-        if let Some(mut o) = open.take() {
+        if let Some(mut o) = self.open.take() {
             if bar.low <= o.stop {
                 let why = o.stop_why;
                 // A bar that opens under the stop could only have been sold at that open.
                 let price = o.stop.min(bar.open);
-                close(o, i, price, why, &mut booked, &mut markers);
+                self.close(o, i, price, why);
             } else if bar.high >= o.target {
                 let (price, why) = (o.target, if o.first.3 { "strategy target" } else { "target" });
-                close(o, i, price, why, &mut booked, &mut markers);
+                self.close(o, i, price, why);
             } else if o.flatten_at.is_some_and(|at| bar.time + cfg.bar_seconds >= at) {
                 // The last bar before the flatten time: out at its close.
-                close(o, i, bar.close, "flatten", &mut booked, &mut markers);
+                self.close(o, i, bar.close, "flatten");
             } else {
                 (o.low, o.high) = (o.low.min(bar.low), o.high.max(bar.high));
-                open = Some(o);
+                self.open = Some(o);
             }
         }
-        // 3. The strategy's vote on this completed bar.
-        let vote = strategy::evaluate(strategy, &params, &series, i, open.as_ref().map(|o| o.entry), atr_exits);
-        if vote.extra.contains_key("abstained") {
-            abstained += 1;
-        }
-        if vote.signal != "HOLD" {
-            votes += 1;
-        }
-        match (vote.signal.as_str(), open.as_mut()) {
+    }
+
+    /// Bar `i` after its vote: the order for the next open, or a raised stop, and the
+    /// account's value at this close.
+    fn act(&mut self, i: usize, call: Call) {
+        let (bar, cfg) = (self.bars[i], self.cfg);
+        self.abstained += call.abstained as usize;
+        self.votes += (call.signal != "HOLD") as usize;
+        let atr = self.atr(i);
+        match (call.signal.as_str(), self.open.as_mut()) {
             ("BUY", None) if bar.time >= cfg.trade_from => {
-                order = Some(Order::Buy { stop: vote.extra.get("stop").and_then(f), target: vote.extra.get("target").and_then(f), reason: vote.reason, strength: vote.strength })
+                self.order = Some(Order::Buy { stop: call.stop, target: call.target, reason: call.reason, strength: call.strength, owner: call.owner, ensemble: call.ensemble })
             }
-            ("SELL", Some(_)) => order = Some(Order::Sell),
+            ("SELL", Some(_)) => self.order = Some(Order::Sell),
             (_, Some(o)) => {
                 // Worked out from this bar's close, after its own check: in force from the next bar.
-                let request = vote.extra.get("raise_stop").and_then(f);
-                if let Some((to, why)) = atr_at(i).and_then(|a| stops::next_stop_with(&cfg.exits.rules, o.entry, bar.close, a, o.stop, request)) {
+                if let Some((to, why)) = atr.and_then(|a| stops::next_stop_with(&cfg.exits.rules, o.entry, bar.close, a, o.stop, call.raise_stop)) {
                     o.stop = to;
                     o.stop_why = match why {
                         "strategy" => "strategy stop",
                         "trailing" => "trailing stop",
                         _ => "breakeven stop",
                     };
-                    raised += 1;
+                    self.raised += 1;
                 }
             }
             _ => {}
         }
         // The account at this bar's close: the open position is marked at the close.
         if bar.time >= cfg.trade_from && bar.close > 0.0 {
-            let from = *hold_from.get_or_insert(bar.close);
-            in_market += open.is_some() as usize;
-            curve.push(Point { time: bar.time, value: pyround(cfg.capital + booked + open.as_ref().map_or(0.0, |o| (bar.close - o.entry) * o.qty as f64), 2) });
-            hold.push(Point { time: bar.time, value: pyround(cfg.capital * bar.close / from, 2) });
+            let from = *self.hold_from.get_or_insert(bar.close);
+            self.in_market += self.open.is_some() as usize;
+            self.curve.push(Point { time: bar.time, value: pyround(cfg.capital + self.booked + self.open.as_ref().map_or(0.0, |o| (bar.close - o.entry) * o.qty as f64), 2) });
+            self.hold.push(Point { time: bar.time, value: pyround(cfg.capital * bar.close / from, 2) });
         }
     }
-    if let (Some(o), Some(last)) = (open.take(), bars.last()) {
-        close(o, bars.len() - 1, last.close, "end of data", &mut booked, &mut markers);
+
+    fn finish(mut self, mode: &str, strategy_hash: Value) -> Replay {
+        let (bars, cfg) = (self.bars, self.cfg);
+        if let (Some(o), Some(last)) = (self.open.take(), bars.last()) {
+            self.close(o, bars.len() - 1, last.close, "end of data");
+        }
+        if let Some(last) = self.curve.last_mut() {
+            last.value = pyround(cfg.capital + self.booked, 2);
+        }
+        let wins = self.trades.iter().filter(|t| t.pnl > 0.0).count();
+        let out = json!({
+            "simulated": true,
+            "mode": mode,
+            "partial": self.partial,
+            "strategy_hash": strategy_hash,
+            "capital": cfg.capital,
+            "position_pct": cfg.position_pct,
+            "bars": bars.len(),
+            "votes": self.votes,
+            "abstained": self.abstained,
+            "skipped_entries": self.skipped,
+            "outside_hours": self.closed_out,
+            "stops_raised": self.raised,
+            "booked": self.booked,
+            "total_return_pct": if cfg.capital > 0.0 { pyround(self.booked / cfg.capital * 100.0, 3) } else { 0.0 },
+            "trades": self.trades,
+            "wins": wins,
+            "losses": self.trades.len() - wins,
+            "win_rate": if self.trades.is_empty() { Value::Null } else { json!(pyround(wins as f64 / self.trades.len() as f64, 4)) },
+            "markers": self.markers,
+            "equity": self.equity,
+            "data_from": bars.first().map(|b| b.time),
+            "data_to": bars.last().map(|b| b.time),
+            // The newest candles, for the chart.
+            "candles": bars[bars.len().saturating_sub(SHOWN_BARS)..],
+        });
+        let traded_bars = self.curve.len();
+        Replay { out, trades: self.trades, curve: self.curve, hold: self.hold, capital: cfg.capital, in_market: self.in_market, traded_bars }
     }
-    if let Some(last) = curve.last_mut() {
-        last.value = pyround(cfg.capital + booked, 2);
+}
+
+/// True when the run must stop here (out of time, or cancelled); else `n` more bars are counted as done.
+fn stop_here(cfg: &Config, started: Instant, budget: Option<Duration>, n: usize) -> bool {
+    if budget.is_some_and(|b| started.elapsed() > b) || cfg.ctl.as_ref().is_some_and(|c| c.cancelled()) {
+        return true;
     }
-    let wins = trades.iter().filter(|t| t.pnl > 0.0).count();
-    let out = json!({
-        "simulated": true,
-        "mode": "single",
-        "partial": partial,
-        "strategy_hash": strategy.hash,
-        "capital": cfg.capital,
-        "position_pct": cfg.position_pct,
-        "bars": bars.len(),
-        "votes": votes,
-        "abstained": abstained,
-        "skipped_entries": skipped,
-        "outside_hours": closed_out,
-        "stops_raised": raised,
-        "booked": booked,
-        "total_return_pct": if cfg.capital > 0.0 { pyround(booked / cfg.capital * 100.0, 3) } else { 0.0 },
-        "trades": trades,
-        "wins": wins,
-        "losses": trades.len() - wins,
-        "win_rate": if trades.is_empty() { Value::Null } else { json!(pyround(wins as f64 / trades.len() as f64, 4)) },
-        "markers": markers,
-        "equity": equity,
-        "data_from": bars.first().map(|b| b.time),
-        "data_to": bars.last().map(|b| b.time),
-        // The newest candles, for the chart.
-        "candles": bars[bars.len().saturating_sub(SHOWN_BARS)..],
+    if let Some(c) = &cfg.ctl {
+        c.done.fetch_add(n as u64, Ordering::Relaxed);
+    }
+    false
+}
+
+/// Replay one strategy over `bars`, oldest first: the stored payload only.
+#[cfg(test)]
+pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, cfg: &Config) -> Value {
+    replay(bars, strategy, params, cfg).out
+}
+
+/// Replay one strategy alone over `bars`, oldest first: its BUY enters and its SELL exits.
+pub fn replay(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f64>, cfg: &Config) -> Replay {
+    let mut sim = Sim::new(bars, cfg);
+    let params = Arc::new(params.clone());
+    let started = Instant::now();
+    for i in 0..bars.len() {
+        if i % 64 == 0 && stop_here(cfg, started, cfg.budget, 64.min(bars.len() - i)) {
+            sim.partial = true;
+            break;
+        }
+        sim.settle(i);
+        let vote = strategy::evaluate(strategy, &params, &sim.series, i, sim.entry(), !cfg.exits.percent);
+        sim.act(i, Call::of(vote));
+    }
+    sim.finish("single", json!(strategy.hash))
+}
+
+// --- a set of strategies, through the walk-forward score ----------------------------------------
+
+/// One strategy of a set under test. `key` is its voice key (`s:<id>`).
+pub struct SetVoice {
+    pub key: String,
+    pub name: String,
+    pub compiled: Compiled,
+    pub params: HashMap<String, f64>,
+}
+
+pub struct SetPlan<'a> {
+    pub voices: &'a [SetVoice],
+    /// Add the built-in technical voice, as the live analysis always has it.
+    pub technical: bool,
+    /// The rules the score is learned under: the label's stop and target.
+    pub rules: &'a AnalysisParams,
+    /// The autopilot's gate: no BUY under this confidence, nor under break-even (0.5).
+    pub min_confidence: f64,
+}
+
+/// A scored bar whose label is not known yet.
+struct Pending {
+    i: usize,
+    votes: Vec<ensemble::Vote>,
+    pooled: f64,
+    win_chance: f64,
+    stop_distance: f64,
+    target_distance: f64,
+    horizon: usize,
+}
+
+#[derive(Default)]
+struct VoiceTally {
+    votes: usize,
+    right: usize,
+    contribution: f64,
+    brier: f64,
+}
+
+/// What the Score tab shows: how the walk-forward score did against its labels.
+#[derive(Default)]
+struct Recorder {
+    /// (the score's win chance, the label), each scored before its label was known.
+    graded: Vec<(f64, u8)>,
+    average_brier: f64,
+    voices: BTreeMap<String, VoiceTally>,
+    weights: Vec<Value>,
+    gated: usize,
+}
+
+/// A vote as a win chance, for the baselines: break-even at 0, certain at +1, hopeless at -1.
+fn vote_chance(x: f64, p_be: f64) -> f64 {
+    if x >= 0.0 {
+        p_be + x * (1.0 - p_be)
+    } else {
+        p_be + x * p_be
+    }
+}
+
+impl Recorder {
+    fn grade(&mut self, p: &Pending, label: u8, time: i64, state: &ensemble::State) {
+        let (y, p_be) = (label as f64, ensemble::break_even(p.stop_distance, p.target_distance));
+        self.graded.push((p.win_chance, label));
+        let voting: Vec<f64> = p.votes.iter().filter_map(|v| v.x).collect();
+        let average = if voting.is_empty() { 0.0 } else { voting.iter().sum::<f64>() / voting.len() as f64 };
+        self.average_brier += (vote_chance(average, p_be) - y).powi(2);
+        for v in &p.votes {
+            let tally = self.voices.entry(v.key.clone()).or_default();
+            tally.brier += (vote_chance(v.x.unwrap_or(0.0), p_be) - y).powi(2);
+            if let Some(x) = v.x.filter(|x| *x != 0.0) {
+                tally.votes += 1;
+                tally.right += ((x > 0.0) == (label == 1)) as usize;
+            }
+        }
+        if self.graded.len() % WEIGHT_EVERY == 0 {
+            let weights: BTreeMap<&str, f64> = p.votes.iter().map(|v| (v.key.as_str(), pyround(weight(state, &v.key, p_be), 4))).collect();
+            self.weights.push(json!({"time": time, "weights": weights}));
+        }
+    }
+}
+
+/// What a full-strength BUY from this voice adds to the score right now, in log-odds.
+fn weight(state: &ensemble::State, key: &str, p_be: f64) -> f64 {
+    state.score(&[ensemble::Vote { key: key.to_string(), x: Some(1.0) }], p_be).voices[0].contribution
+}
+
+/// Replay a set of strategies over every symbol at once, oldest bar first across all of
+/// them: each bar's votes go through the ensemble score and the autopilot's gate (6.6).
+/// The score starts from the priors and learns only from labels that bars already past
+/// have settled, so no decision sees its own future. Returns each symbol's replay and the
+/// `ensemble` object of the result.
+pub fn replay_set(symbols: &[(String, Vec<Bar>)], plan: &SetPlan, cfg: &Config) -> (Vec<SymbolRun>, Value) {
+    let atr_exits = plan.rules.exit_method == crate::params::ExitMethod::Atr;
+    let mut sims: Vec<Sim> = symbols.iter().map(|(_, bars)| Sim::new(bars, cfg)).collect();
+    let params: Vec<Arc<HashMap<String, f64>>> = plan.voices.iter().map(|v| Arc::new(v.params.clone())).collect();
+    let mut events: Vec<(i64, usize, usize)> = symbols.iter().enumerate().flat_map(|(s, (_, bars))| bars.iter().enumerate().map(move |(i, b)| (b.time, s, i))).collect();
+    events.sort_unstable();
+    let mut state = ensemble::State::default();
+    let mut pending: Vec<Vec<Pending>> = symbols.iter().map(|_| vec![]).collect();
+    let mut rec = Recorder::default();
+    let (started, budget) = (Instant::now(), cfg.budget.map(|b| b * symbols.len() as u32));
+    let name_of = |key: &str| plan.voices.iter().find(|v| v.key == key).map_or(key, |v| v.name.as_str()).to_string();
+    for (n, &(time, s, i)) in events.iter().enumerate() {
+        if n % 64 == 0 && stop_here(cfg, started, budget, 64.min(events.len() - n)) {
+            sims.iter_mut().for_each(|sim| sim.partial = true);
+            break;
+        }
+        let bars = &symbols[s].1;
+        sims[s].settle(i);
+        // Learn what the bars before this one have settled, oldest vote first.
+        pending[s].retain(|p| match ensemble::label(&bars[..i], p.i, p.stop_distance, p.target_distance, p.horizon) {
+            Some(label) => {
+                rec.grade(p, label, time, &state);
+                state.learn(&p.votes, p.pooled, label, ensemble::break_even(p.stop_distance, p.target_distance));
+                false
+            }
+            None => true,
+        });
+        let entry = sims[s].entry();
+        let voices: Vec<StrategyVoice> = plan
+            .voices
+            .iter()
+            .zip(&params)
+            .map(|(v, p)| StrategyVoice { key: v.key.clone(), name: v.name.clone(), signal: strategy::evaluate(&v.compiled, p, &sims[s].series, i, entry, atr_exits) })
+            .collect();
+        let technical = plan.technical.then(|| technicals::technical_signal(&bars[(i + 1).saturating_sub(TECHNICAL_BARS)..=i]).0);
+        let built_in: Vec<(&str, &StrategySignal)> = technical.iter().map(|t| ("technical", t)).collect();
+        let d = analysis::decide_ensemble(&built_in, &voices, &state, Some(bars[i].close), sims[s].atr(i), plan.rules);
+        for c in d.score.voices.iter().filter(|c| !c.abstained) {
+            rec.voices.entry(c.key.clone()).or_default().contribution += c.contribution;
+        }
+        if d.votes.iter().any(|v| v.x.is_some()) && d.stop_distance > 0.0 {
+            // The label's time limit stops at the flatten, when the run keeps market hours.
+            let horizon = match cfg.session {
+                Some(hours) => (((session_clock(time + cfg.bar_seconds).0 - hours.flatten_minutes * 60) / cfg.bar_seconds.max(1)).max(1) as usize).min(ensemble::LABEL_HORIZON),
+                None => ensemble::LABEL_HORIZON,
+            };
+            pending[s].push(Pending { i, votes: d.votes.clone(), pooled: d.score.pooled, win_chance: d.score.win_chance, stop_distance: d.stop_distance, target_distance: d.target_distance, horizon });
+        }
+        let mut call = Call { signal: "HOLD".into(), strength: d.confidence, stop: None, target: None, raise_stop: None, reason: String::new(), abstained: d.score.voices.iter().all(|c| c.abstained), owner: None, ensemble: None };
+        match (d.score.direction, entry) {
+            ("BUY", None) if d.confidence >= plan.min_confidence.max(0.5) => {
+                let describe = |c: &ensemble::Contribution| {
+                    let voice = voices.iter().find(|v| v.key == c.key).map(|v| (v.name.as_str(), &v.signal, "strategy")).or(technical.as_ref().map(|t| ("technical", t, "built-in")));
+                    voice.map_or(json!({}), |(name, s, kind)| json!({"name": name, "kind": kind, "signal": s.signal, "reason": s.reason}))
+                };
+                call.ensemble = Some(d.score.to_json(state.samples, d.p_be, d.confidence, d.reward_to_risk(), describe));
+                call.signal = "BUY".into();
+                if let Some((key, name, signal, own)) = &d.primary {
+                    call.reason = format!("{name}: {}", signal.reason);
+                    if *own {
+                        let level = |k: &str| signal.extra.get(k).and_then(f);
+                        (call.stop, call.target, call.owner) = (level("stop"), level("target"), Some(key.clone()));
+                    }
+                }
+            }
+            ("BUY", None) => rec.gated += 1,
+            ("SELL", Some(_)) => call.signal = "SELL".into(),
+            (_, Some(_)) => {
+                // Only the strategy whose levels the entry used may raise its stop (5.7).
+                let owner = sims[s].open.as_ref().and_then(|o| o.owner.as_deref());
+                call.raise_stop = owner.and_then(|key| voices.iter().find(|v| v.key == key)).and_then(|v| v.signal.extra.get("raise_stop").and_then(f));
+            }
+            _ => {}
+        }
+        sims[s].act(i, call);
+    }
+    // How the score did, graded only on labels it had not seen.
+    let n = rec.graded.len();
+    let brier = |sum: f64| stats::num((n > 0).then(|| sum / n as f64), 4);
+    let mut bins: Vec<(f64, f64, usize)> = vec![(0.0, 0.0, 0); RELIABILITY_BINS];
+    for (p, y) in &rec.graded {
+        let b = &mut bins[((p * RELIABILITY_BINS as f64) as usize).min(RELIABILITY_BINS - 1)];
+        *b = (b.0 + p, b.1 + *y as f64, b.2 + 1);
+    }
+    let reliability: Vec<Value> = bins.iter().filter(|b| b.2 > 0).map(|b| json!({"predicted": pyround(b.0 / b.2 as f64, 4), "observed": pyround(b.1 / b.2 as f64, 4), "count": b.2})).collect();
+    let p_be = if atr_exits { ensemble::break_even(plan.rules.atr_stop_mult, plan.rules.atr_target_mult) } else { ensemble::break_even(plan.rules.stop_loss_pct, plan.rules.take_profit_pct) };
+    let keys: Vec<String> = plan.technical.then(|| "technical".to_string()).into_iter().chain(plan.voices.iter().map(|v| v.key.clone())).collect();
+    let voices: Vec<Value> = keys
+        .iter()
+        .map(|key| {
+            let t = rec.voices.get(key);
+            json!({
+                "key": key, "name": name_of(key), "kind": if key == "technical" { "built-in" } else { "strategy" },
+                "votes": t.map_or(0, |t| t.votes),
+                "hit_rate": stats::num(t.filter(|t| t.votes > 0).map(|t| t.right as f64 / t.votes as f64), 4),
+                "weight": pyround(weight(&state, key, p_be), 4),
+                "avg_contribution": stats::num(t.filter(|t| t.votes > 0).map(|t| t.contribution / t.votes as f64), 4),
+                "brier": stats::num(t.filter(|_| n > 0).map(|t| t.brier / n as f64), 4),
+            })
+        })
+        .collect();
+    let best_single = plan.voices.iter().filter_map(|v| rec.voices.get(&v.key)).map(|t| t.brier).reduce(f64::min);
+    let correlation: Vec<Vec<f64>> = keys.iter().map(|a| keys.iter().map(|b| pyround(state.overlap(a, b), 3)).collect()).collect();
+    let (a, c) = state.calibration();
+    let step = rec.weights.len().div_ceil(WEIGHT_POINTS).max(1);
+    let score = json!({
+        "labels": n,
+        "open_labels": pending.iter().map(Vec::len).sum::<usize>(),
+        "below_gate": rec.gated,
+        "min_confidence": plan.min_confidence.max(0.5),
+        "brier": brier(rec.graded.iter().map(|(p, y)| (p - *y as f64).powi(2)).sum()),
+        "baselines": {"average": brier(rec.average_brier), "best_single": stats::num(best_single.filter(|_| n > 0).map(|b| b / n as f64), 4)},
+        "reliability": reliability,
+        "voices": voices,
+        "weights_over_time": rec.weights.iter().step_by(step).collect::<Vec<_>>(),
+        "correlation": {"keys": keys, "matrix": correlation},
+        "calibration": {"intercept": pyround(a, 4), "slope": pyround(c, 4), "calibrated": n >= ensemble::MIN_CALIBRATION},
+        // What a newly adopted strategy is seeded from (6.7), tied to the rules it was learned under.
+        "state": {"rules_key": ensemble::rules_key(plan.rules), "voices": state.voices},
     });
-    let traded_bars = curve.len();
-    Replay { out, trades, curve, hold, capital: cfg.capital, in_market, traded_bars }
+    let runs = symbols.iter().zip(sims).map(|((symbol, _), sim)| SymbolRun { symbol: symbol.clone(), replay: sim.finish("set", Value::Null) }).collect();
+    (runs, score)
 }
 
 /// One symbol of a finished (or stopped) run.
@@ -721,5 +1053,90 @@ mod tests {
         let (status, summary, result) = assemble(&three, vec![one("AAA"), one("BBB")], 15_000.0, false);
         assert_eq!((status, summary["partial"].as_bool(), result["equity"].as_array().unwrap().last().unwrap()["value"].as_f64()), ("partial", Some(true), Some(15_030.0)));
         assert_eq!(assemble(&asked, vec![one("AAA"), one("BBB")], 10_000.0, true).0, "cancelled");
+    }
+
+    /// A repeatable random walk with swings big enough to hit stops and targets.
+    fn walk(n: usize, seed: u64) -> Vec<Bar> {
+        let (mut x, mut price) = (seed, 100.0f64);
+        let mut next = || {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((x >> 33) as f64 / (1u64 << 31) as f64) - 0.5
+        };
+        (0..n)
+            .map(|i| {
+                let open = price;
+                price = (price * (1.0 + next() * 0.02)).max(5.0);
+                let wick = next().abs() * 0.5;
+                Bar { time: 1_700_000_000 + i as i64 * 900, open, high: open.max(price) + wick, low: open.min(price) - wick, close: price, volume: 1000.0 }
+            })
+            .collect()
+    }
+
+    fn voices() -> Vec<SetVoice> {
+        let trend = r#"fn signal() { if close() > sma(10) { return buy(0.8, "above the average", #{ stop: lowest(10) }); } sell(0.6, "below the average") }"#;
+        let dip = r#"fn signal() { if rsi(14) < 35.0 { return buy(0.7, "oversold"); } if rsi(14) > 65.0 { return sell(0.7, "overbought"); } hold() }"#;
+        [("s:1", "Trend", trend), ("s:2", "Dip", dip)].map(|(key, name, source)| SetVoice { key: key.into(), name: name.into(), compiled: strategy::compile(source).unwrap(), params: HashMap::new() }).into()
+    }
+
+    fn set(symbols: &[(String, Vec<Bar>)], min_confidence: f64, technical: bool) -> (Vec<SymbolRun>, Value) {
+        let rules = crate::params::TradeParams::code_defaults().analysis();
+        replay_set(symbols, &SetPlan { voices: &voices(), technical, rules: &rules, min_confidence }, &cfg())
+    }
+
+    #[test]
+    fn a_set_trades_through_the_score_and_reports_how_the_score_did() {
+        let symbols = vec![("AAA".to_string(), walk(600, 7)), ("BBB".to_string(), walk(600, 11))];
+        let (runs, score) = set(&symbols, 0.5, true);
+        let trades: Vec<&Trade> = runs.iter().flat_map(|r| &r.replay.trades).collect();
+        assert!(trades.len() > 5, "{} trades", trades.len());
+        assert_eq!((runs[0].replay.out["mode"].as_str(), runs.len()), (Some("set"), 2));
+        // Every entry carries the score that decided it: at or over break-even, with each voice's part.
+        for t in &trades {
+            let e = t.ensemble.as_ref().expect("a set trade has its score");
+            assert!(e["confidence"].as_f64().unwrap() >= 0.5 && e["voices"].as_array().unwrap().len() == 3, "{e}");
+        }
+        // The score is graded on labels it had not seen when it scored the bar.
+        let labels = score["labels"].as_u64().unwrap();
+        assert!(labels > 500, "{score}");
+        assert_eq!(score["reliability"].as_array().unwrap().iter().map(|b| b["count"].as_u64().unwrap()).sum::<u64>(), labels);
+        for key in ["brier", "baselines"] {
+            let b = if key == "brier" { &score[key] } else { &score[key]["average"] };
+            assert!((0.0..=1.0).contains(&b.as_f64().unwrap()), "{key}: {score}");
+        }
+        assert!(score["baselines"]["best_single"].as_f64().is_some());
+        let names: Vec<&str> = score["voices"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["technical", "Trend", "Dip"]);
+        assert!(score["voices"][1]["hit_rate"].as_f64().is_some() && score["voices"][1]["votes"].as_u64().unwrap() > 100);
+        assert_eq!((score["correlation"]["matrix"][0][0].as_f64(), score["correlation"]["keys"].as_array().unwrap().len()), (Some(1.0), 3));
+        assert!(!score["weights_over_time"].as_array().unwrap().is_empty());
+        // The counts a newly adopted strategy would be seeded from, with the rules they belong to.
+        assert_eq!(score["state"]["rules_key"].as_str(), Some("15Min|atr|2|3"));
+        assert!(score["state"]["voices"]["s:1"]["buy_n"].as_f64().unwrap() > 10.0);
+        // A gate nothing clears: the score still learns, and nothing is bought.
+        let (shut, score) = set(&symbols, 0.99, false);
+        assert_eq!(shut.iter().map(|r| r.replay.trades.len()).sum::<usize>(), 0);
+        assert!(score["below_gate"].as_u64().unwrap() > 0 && score["voices"].as_array().unwrap().len() == 2);
+    }
+
+    #[test]
+    fn a_set_never_sees_the_future() {
+        // The same history up to bar 400, then two different futures.
+        let (a, mut b) = (walk(600, 7), walk(600, 7));
+        for bar in &mut b[400..] {
+            (bar.open, bar.high, bar.low, bar.close) = (bar.open * 1.4, bar.high * 1.5, bar.low * 1.3, bar.close * 1.4);
+        }
+        let other = walk(600, 11);
+        let run = |bars: Vec<Bar>| set(&[("AAA".to_string(), bars), ("BBB".to_string(), other.clone())], 0.5, true).0;
+        let (one, two) = (run(a.clone()), run(b));
+        let cut = a[400].time;
+        for s in 0..2 {
+            let past = |r: &Replay| serde_json::to_string(&r.trades.iter().filter(|t| t.exit_time < cut).collect::<Vec<_>>()).unwrap();
+            assert_eq!(past(&one[s].replay), past(&two[s].replay), "symbol {s}: trades closed before the cut");
+            let before = |r: &Replay| r.curve.iter().filter(|p| p.time < cut).map(|p| p.value).collect::<Vec<_>>();
+            assert_eq!(before(&one[s].replay), before(&two[s].replay), "symbol {s}: the account before the cut");
+            assert!(before(&one[s].replay).len() == 400);
+        }
+        // And the futures did differ, so the test could have failed.
+        assert_ne!(one[0].replay.curve.last().unwrap().value, two[0].replay.curve.last().unwrap().value);
     }
 }

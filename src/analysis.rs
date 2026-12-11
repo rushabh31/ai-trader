@@ -407,6 +407,64 @@ fn signed(s: &StrategySignal) -> Option<f64> {
     }
 }
 
+/// What the ensemble decided from one bar's votes, before any sizing: the one decision
+/// path the live analysis and the backtest share (5.3).
+pub struct Decision {
+    pub votes: Vec<ensemble::Vote>,
+    pub score: ensemble::Score,
+    /// The user's own stop and target distances (the label's barriers) and their break-even.
+    pub stop_distance: f64,
+    pub target_distance: f64,
+    pub p_be: f64,
+    /// The primary voice: its key, name and signal, and whether it is a strategy.
+    pub primary: Option<(String, String, StrategySignal, bool)>,
+    /// The stop and target distances a primary strategy asked for on a BUY, if any.
+    pub own_levels: Option<(f64, f64)>,
+    pub confidence: f64,
+}
+
+impl Decision {
+    pub fn reward_to_risk(&self) -> f64 {
+        self.own_levels.map_or(if self.stop_distance > 0.0 { self.target_distance / self.stop_distance } else { 0.0 }, |(s, t)| t / s)
+    }
+}
+
+/// Pool the built-in voices and the strategies into a decision (6.3 to 6.5, 5.7). Pure.
+pub fn decide_ensemble(built_in: &[(&str, &StrategySignal)], strategies: &[StrategyVoice], state: &ensemble::State, price: Option<f64>, atr: Option<f64>, params: &AnalysisParams) -> Decision {
+    // The user's own barriers: what every voice is graded against, and the break-even.
+    let (stop_distance, target_distance) = match (price, params.exit_method, atr) {
+        (_, ExitMethod::Atr, Some(a)) if a > 0.0 => (params.atr_stop_mult * a, params.atr_target_mult * a),
+        (Some(p), _, _) => (p * params.stop_loss_pct / 100.0, p * params.take_profit_pct / 100.0),
+        _ => (0.0, 0.0),
+    };
+    let p_be = ensemble::break_even(stop_distance, target_distance);
+    let votes: Vec<ensemble::Vote> = built_in
+        .iter()
+        .map(|(k, s)| ensemble::Vote { key: k.to_string(), x: signed(s) })
+        .chain(strategies.iter().map(|v| ensemble::Vote { key: v.key.clone(), x: signed(&v.signal) }))
+        .collect();
+    let score = state.score(&votes, p_be);
+    let voice = |key: &str| -> Option<(&str, &StrategySignal, bool)> {
+        built_in.iter().find(|(k, _)| *k == key).map(|(k, s)| (*k, *s, false)).or_else(|| strategies.iter().find(|v| v.key == key).map(|v| (v.name.as_str(), &v.signal, true)))
+    };
+    let primary = score.primary.and_then(|i| voice(&score.voices[i].key).map(|(name, s, own)| (score.voices[i].key.clone(), name.to_string(), s.clone(), own)));
+    // A strategy's levels count only when it is the primary voice of a BUY. Confidence is
+    // measured from the levels really used, and never above what the user's own give.
+    let own_levels = match (&primary, price) {
+        (Some((_, _, s, true)), Some(p)) if score.direction == "BUY" => {
+            let level = |k: &str| s.extra.get(k).and_then(f);
+            let (stop, target, _) = crate::strategy::check_levels(level("stop"), level("target"), p, atr, params.exit_method == ExitMethod::Atr);
+            (stop.is_some() || target.is_some()).then(|| (stop.map_or(stop_distance, |s| p - s), target.map_or(target_distance, |t| t - p)))
+        }
+        _ => None,
+    };
+    let confidence = match own_levels {
+        Some((s, t)) => ensemble::confidence_with_levels(score.direction, score.win_chance, p_be, ensemble::break_even(s, t)),
+        None => ensemble::confidence(score.direction, score.win_chance, p_be),
+    };
+    Decision { votes, score, stop_distance, target_distance, p_be, primary, own_levels, confidence }
+}
+
 /// The analysis for a user with adopted strategies (spec 6.7): the built-in voices and
 /// the strategies are pooled by the ensemble score instead of `fuse`, and the primary
 /// voice's own stop and target go on a BUY (5.7). Pure. The result has today's shape plus
@@ -427,37 +485,11 @@ pub fn combine_ensemble(
     capital_source: &str,
     params: &AnalysisParams,
 ) -> (Value, Scored) {
-    // The user's own barriers: what every voice is graded against, and the break-even.
-    let (stop_distance, target_distance) = match (price, params.exit_method, ind.atr) {
-        (_, ExitMethod::Atr, Some(a)) if a > 0.0 => (params.atr_stop_mult * a, params.atr_target_mult * a),
-        (Some(p), _, _) => (p * params.stop_loss_pct / 100.0, p * params.take_profit_pct / 100.0),
-        _ => (0.0, 0.0),
-    };
-    let p_be = ensemble::break_even(stop_distance, target_distance);
     let built_in = [("technical", &technical), ("sentiment", &sentiment), ("dividend", &dividend)];
-    let votes: Vec<ensemble::Vote> = built_in
-        .iter()
-        .map(|(k, s)| ensemble::Vote { key: k.to_string(), x: signed(s) })
-        .chain(strategies.iter().map(|v| ensemble::Vote { key: v.key.clone(), x: signed(&v.signal) }))
-        .collect();
-    let score = state.score(&votes, p_be);
+    let d = decide_ensemble(&built_in, strategies, state, price, ind.atr, params);
+    let (score, primary, own_levels) = (&d.score, &d.primary, d.own_levels);
     let voice = |key: &str| -> Option<(&str, &StrategySignal, bool)> {
         built_in.iter().find(|(k, _)| *k == key).map(|(k, s)| (*k, *s, false)).or_else(|| strategies.iter().find(|v| v.key == key).map(|v| (v.name.as_str(), &v.signal, true)))
-    };
-    let primary = score.primary.and_then(|i| voice(&score.voices[i].key).map(|(name, s, own)| (score.voices[i].key.clone(), name.to_string(), s.clone(), own)));
-    // A strategy's levels count only when it is the primary voice of a BUY. Confidence is
-    // measured from the levels really used, and never above what the user's own give.
-    let own_levels = match (&primary, price) {
-        (Some((_, _, s, true)), Some(p)) if score.direction == "BUY" => {
-            let level = |k: &str| s.extra.get(k).and_then(f);
-            let (stop, target, _) = crate::strategy::check_levels(level("stop"), level("target"), p, ind.atr, params.exit_method == ExitMethod::Atr);
-            (stop.is_some() || target.is_some()).then(|| (stop.map_or(stop_distance, |s| p - s), target.map_or(target_distance, |t| t - p)))
-        }
-        _ => None,
-    };
-    let confidence = match own_levels {
-        Some((s, t)) => ensemble::confidence_with_levels(score.direction, score.win_chance, p_be, ensemble::break_even(s, t)),
-        None => ensemble::confidence(score.direction, score.win_chance, p_be),
     };
     let side = |x: f64| if score.direction == "SELL" { -x } else { x };
     let with = score.voices.iter().filter(|v| !v.abstained && side(v.vote) > 0.0).count();
@@ -465,7 +497,7 @@ pub fn combine_ensemble(
         signal: score.direction.to_string(),
         primary_strategy: primary.as_ref().map_or("ensemble".to_string(), |p| p.1.clone()),
         primary_reason: primary.as_ref().map_or("No voice has a view".to_string(), |p| p.2.reason.clone()),
-        confidence: pyround(confidence, 3),
+        confidence: pyround(d.confidence, 3),
         confirming: with.saturating_sub(1),
         conflicting: score.voices.iter().filter(|v| !v.abstained && side(v.vote) < 0.0).count(),
     };
@@ -474,15 +506,15 @@ pub fn combine_ensemble(
         all_signals[v.key.as_str()] = json!(v.signal.clone().with("name", json!(v.name)));
     }
     let mut result = combine_decided(symbol, bars_tf, fused, all_signals, ind, price, capital, held, capital_source, params);
-    if let (Some((key, name, s, true)), Some(_)) = (&primary, own_levels) {
+    if let (Some((key, name, s, true)), Some(_)) = (primary, own_levels) {
         apply_levels(&mut result, key, name, s, params);
     }
-    let reward_to_risk = own_levels.map_or(if stop_distance > 0.0 { target_distance / stop_distance } else { 0.0 }, |(s, t)| t / s);
-    result["ensemble"] = score.to_json(state.samples, p_be, confidence, reward_to_risk, |c| {
+    result["ensemble"] = score.to_json(state.samples, d.p_be, d.confidence, d.reward_to_risk(), |c| {
         let (name, s, own) = voice(&c.key).unwrap_or((c.key.as_str(), &technical, false));
         json!({"name": name, "kind": if own { "strategy" } else { "built-in" }, "signal": s.signal, "reason": s.reason})
     });
-    (result, Scored { votes, pooled: score.pooled, stop_distance, target_distance })
+    let (pooled, stop_distance, target_distance) = (score.pooled, d.stop_distance, d.target_distance);
+    (result, Scored { votes: d.votes, pooled, stop_distance, target_distance })
 }
 
 /// `analyze` with a user's analysis rules and, optionally, a sentiment signal the caller

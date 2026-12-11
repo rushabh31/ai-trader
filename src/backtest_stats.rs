@@ -259,6 +259,7 @@ mod tests {
             mae_pct: 0.0,
             mfe_pct: 0.0,
             costs: 1.0,
+            ensemble: None,
         }
     }
 

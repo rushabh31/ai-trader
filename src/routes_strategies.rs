@@ -22,6 +22,9 @@
 //!   per user) and stores the result. It answers at once with the `running` row, and `GET`
 //!   on the id then shows `progress`; with `"wait": true` it answers with the finished run.
 //!   A run ends `done`, `partial` (out of time), `cancelled` or `failed` (with `error`).
+//!   `{"mode": "set", "strategy_ids": [..]}` or `{"adopted": true}` tests strategies
+//!   together through the walk-forward score (`"technical": false` leaves the built-in
+//!   voice out); the result then has `ensemble` and each trade its own `ensemble`.
 //! - `POST /api/desk/backtests/:id/cancel`, `GET /api/desk/backtests/:id/trades.csv`.
 
 use std::collections::HashMap;
@@ -58,6 +61,12 @@ const DEFAULT_SYMBOL: &str = "SPY";
 /// Wall-clock limits: a dry run, and one symbol of a backtest. Past them the answer is partial.
 const CHECK_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 const SYMBOL_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// What a run tests: one strategy with its inputs, or a set with or without the technical voice.
+enum What {
+    One(Box<strategy::Compiled>, HashMap<String, f64>),
+    Set(Vec<backtest::SetVoice>, bool),
+}
 
 /// One user's running backtest.
 pub struct Job {
@@ -338,18 +347,40 @@ async fn trades_csv(State(s): State<StrategiesState>, user: CurrentUser, Path(id
 async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> ApiResult {
     user.require_trader()?;
     let v = body(b)?;
-    // A stored strategy, or source straight from the editor.
-    let (name, source, mut params, strategy_id) = match v.get("strategy_id").and_then(Value::as_i64) {
-        Some(id) => {
-            let st = strategies::get(&s.auth.db, user.id, id)?;
-            (st.name, st.source, st.params, Some(id))
+    // A set of stored strategies scored together, one stored strategy, or source straight from the editor.
+    let adopted = v.get("adopted").and_then(Value::as_bool) == Some(true);
+    let (name, what, params, strategy_id, strategy_ids) = if adopted || v.get("mode").and_then(Value::as_str) == Some("set") || v.get("strategy_ids").is_some() {
+        let mut ids: Vec<i64> = match adopted {
+            true => strategies::in_play(&s.auth.db, user.id)?.iter().map(|st| st.id).collect(),
+            false => v.get("strategy_ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default(),
+        };
+        ids.dedup();
+        if ids.is_empty() || ids.len() as i64 > strategies::MAX_ADOPTED {
+            return Err(invalid("strategy_ids", format!("Pick 1 to {} strategies to test together", strategies::MAX_ADOPTED)));
         }
-        None => ("Unsaved strategy".to_string(), text(&v, "source"), Map::new(), None),
+        let mut voices = vec![];
+        for id in &ids {
+            let st = strategies::get(&s.auth.db, user.id, *id)?;
+            let compiled = strategy::compile(&st.source).map_err(|e| invalid("strategy_ids", format!("{}: {}", st.name, e.message)))?;
+            voices.push(backtest::SetVoice { key: format!("s:{id}"), name: st.name, compiled, params: numbers(&st.params) });
+        }
+        let name = if adopted { "Your adopted set".to_string() } else { format!("Set of {}", voices.len()) };
+        let technical = v.get("technical").and_then(Value::as_bool).unwrap_or(true);
+        (name, What::Set(voices, technical), Map::new(), None, Some(ids))
+    } else {
+        let (name, source, mut params, strategy_id) = match v.get("strategy_id").and_then(Value::as_i64) {
+            Some(id) => {
+                let st = strategies::get(&s.auth.db, user.id, id)?;
+                (st.name, st.source, st.params, Some(id))
+            }
+            None => ("Unsaved strategy".to_string(), text(&v, "source"), Map::new(), None),
+        };
+        if let Some(over) = v.get("params").and_then(Value::as_object) {
+            params.extend(over.clone());
+        }
+        let compiled = strategy::compile(&source).map_err(|e| invalid("source", e.message))?;
+        (name, What::One(Box::new(compiled), numbers(&params)), params, strategy_id, None)
     };
-    if let Some(over) = v.get("params").and_then(Value::as_object) {
-        params.extend(over.clone());
-    }
-    let compiled = strategy::compile(&source).map_err(|e| invalid("source", e.message))?;
     let raw: Vec<&str> = v.get("symbols").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let symbols = crate::desk::clean_symbols(raw);
     if symbols.is_empty() || symbols.len() > MAX_SYMBOLS {
@@ -379,6 +410,8 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
             *slot = x.as_f64().filter(|n| *n >= lo && *n <= hi).ok_or_else(|| invalid("exits", format!("{key} must be between {lo} and {hi}")))?;
         }
     }
+    // What the score learns in a set run is tied to the run's own timeframe and exits.
+    exit_rules.timeframe = tf.clone();
     let exits = SimExits::from_params(&exit_rules);
     let day = |key: &str| match v.get(key).filter(|x| !x.is_null()) {
         None => Ok(None),
@@ -391,10 +424,8 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     let bar_seconds = market_feed::timeframe(&tf).map_or(900, |t| t.1);
     // Market hours apply to intraday bars of a real market; the demo market never closes.
     let follow_hours = v.get("session").and_then(Value::as_bool).unwrap_or(!matches!(rt.data.market, crate::clients::MarketData::Demo));
-    let session = (follow_hours && bar_seconds < 86_400).then(|| {
-        let gates = crate::params::load_effective(&s.auth.db, user.id).unwrap_or_else(|_| crate::params::TradeParams::server_defaults());
-        backtest::Session { cutoff_minutes: gates.entry_cutoff_minutes, flatten_minutes: gates.flatten_minutes }
-    });
+    let gates = crate::params::load_effective(&s.auth.db, user.id).unwrap_or_else(|_| crate::params::TradeParams::server_defaults());
+    let session = (follow_hours && bar_seconds < 86_400).then_some(backtest::Session { cutoff_minutes: gates.entry_cutoff_minutes, flatten_minutes: gates.flatten_minutes });
     let ctl = Arc::new(backtest::Ctl::default());
     // Capital is split equally across the symbols.
     let cfg = backtest::Config {
@@ -409,7 +440,8 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         ..backtest::Config::new(capital / symbols.len() as f64, position_pct, exits)
     };
     let config = json!({
-        "mode": "single", "strategy_id": strategy_id, "strategy": name, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params,
+        "mode": if strategy_ids.is_some() { "set" } else { "single" }, "strategy_id": strategy_id, "strategy_ids": strategy_ids, "strategy": name,
+        "technical": matches!(what, What::Set(_, true)), "min_confidence": gates.min_confidence, "symbols": symbols, "timeframe": tf, "capital": capital, "position_pct": position_pct, "params": params,
         "commission": commission, "slippage_bps": slippage_bps, "sizing": if cfg.sizing.is_some() { "rules" } else { "fixed" },
         "session": session.map(|s| json!({"entry_cutoff_minutes": s.cutoff_minutes, "flatten_minutes": s.flatten_minutes})),
         "start": start, "end": end,
@@ -427,7 +459,7 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         jobs.insert(user.id, Job { id, ctl: ctl.clone() });
         id
     };
-    let (market, run_params) = (rt.data.market.clone(), numbers(&params));
+    let (market, min_confidence) = (rt.data.market.clone(), gates.min_confidence);
     let work = async move {
         let mut loaded = vec![];
         for symbol in &symbols {
@@ -437,18 +469,29 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
         }
         ctl.total.store(loaded.iter().map(|l| l.1.len() as u64).sum(), Ordering::Relaxed);
         let watch = ctl.clone();
-        let per_symbol = tokio::task::spawn_blocking(move || {
-            let mut out = vec![];
-            for (symbol, bars) in loaded {
-                if watch.cancelled() {
-                    break;
+        let (runs, score) = tokio::task::spawn_blocking(move || match what {
+            What::One(compiled, run_params) => {
+                let mut out = vec![];
+                for (symbol, bars) in loaded {
+                    if watch.cancelled() {
+                        break;
+                    }
+                    out.push(backtest::SymbolRun { symbol, replay: backtest::replay(&bars, &compiled, &run_params, &cfg) });
                 }
-                out.push(backtest::SymbolRun { symbol, replay: backtest::replay(&bars, &compiled, &run_params, &cfg) });
+                (out, None)
             }
-            out
+            What::Set(voices, technical) => {
+                // The score is learned under the run's exits: they are the label's barriers.
+                let (runs, score) = backtest::replay_set(&loaded, &backtest::SetPlan { voices: &voices, technical, rules: &exit_rules, min_confidence }, &cfg);
+                (runs, Some(score))
+            }
         })
         .await?;
-        anyhow::Ok(backtest::assemble(&symbols, per_symbol, capital, ctl.cancelled()))
+        let (status, summary, mut result) = backtest::assemble(&symbols, runs, capital, ctl.cancelled());
+        if let Some(score) = score {
+            result["ensemble"] = score;
+        }
+        anyhow::Ok((status, summary, result))
     };
     let (db, jobs, uid) = (s.auth.db.clone(), s.jobs.clone(), user.id);
     let job = tokio::spawn(async move {
@@ -779,5 +822,33 @@ mod tests {
         assert_eq!(csv_cell(&json!("=HYPERLINK(1)")), "'=HYPERLINK(1)");
         assert_eq!(csv_cell(&json!("-2+3,4")), "\"'-2+3,4\"");
         assert_eq!((csv_cell(&json!(-12.5)), csv_cell(&Value::Null)), ("-12.5".to_string(), String::new()));
+    }
+
+    #[tokio::test]
+    async fn a_set_of_strategies_is_tested_through_the_score() {
+        let f = fixture();
+        let u = add_user(&f.auth, "alice", Role::Trader).user;
+        let uri = "/api/desk/backtests";
+        let trend = r#"fn signal() { if close() > sma(10) { return buy(0.8, "above the average"); } sell(0.6, "below the average") }"#;
+        let (_, a) = call(&f, Some(&u), "POST", BASE, json!({"name": "Breakout", "source": BREAKOUT})).await;
+        let (_, b) = call(&f, Some(&u), "POST", BASE, json!({"name": "Trend", "source": trend})).await;
+        // Nothing adopted yet, an empty list and somebody else's strategy are all refused.
+        for bad in [json!({"adopted": true, "symbols": ["AAPL"]}), json!({"mode": "set", "strategy_ids": [], "symbols": ["AAPL"]}), json!({"mode": "set", "symbols": ["AAPL"]})] {
+            let (st, e) = call(&f, Some(&u), "POST", uri, bad).await;
+            assert_eq!((st, e["field"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("strategy_ids")), "{e}");
+        }
+        assert_eq!(call(&f, Some(&u), "POST", uri, json!({"mode": "set", "strategy_ids": [a["id"], 9999], "symbols": ["AAPL"]})).await.0, StatusCode::NOT_FOUND);
+        let (st, run) = call(&f, Some(&u), "POST", uri, json!({"mode": "set", "strategy_ids": [a["id"], b["id"]], "symbols": ["AAPL", "MSFT"], "capital": 50000, "wait": true})).await;
+        assert_eq!((st, run["status"].as_str(), run["name"].as_str()), (StatusCode::OK, Some("done"), Some("Set of 2 on AAPL, MSFT")), "{run}");
+        assert_eq!((run["config"]["mode"].as_str(), &run["config"]["strategy_ids"], &run["config"]["strategy_id"], run["config"]["technical"].as_bool()), (Some("set"), &json!([a["id"], b["id"]]), &Value::Null, Some(true)));
+        let e = &run["result"]["ensemble"];
+        assert!(e["brier"].as_f64().is_some() && e["labels"].as_u64().unwrap() > 500 && e["voices"].as_array().unwrap().len() == 3, "{e}");
+        let trades: Vec<&Value> = run["result"]["symbols"].as_array().unwrap().iter().flat_map(|p| p["result"]["trades"].as_array().unwrap()).collect();
+        assert!(!trades.is_empty() && trades.iter().all(|t| t["ensemble"]["win_chance"].as_f64().is_some()), "{}", run["summary"]);
+        assert_eq!((run["result"]["symbols"][0]["result"]["mode"].as_str(), e["state"]["rules_key"].as_str()), (Some("set"), Some("15Min|atr|2|3")));
+        // The adopted set is the same road.
+        call(&f, Some(&u), "POST", &format!("{BASE}/{}/adopt", a["id"]), json!({})).await;
+        let (st, run) = call(&f, Some(&u), "POST", uri, json!({"adopted": true, "symbols": ["AAPL"], "technical": false, "wait": true})).await;
+        assert_eq!((st, run["name"].as_str(), run["result"]["ensemble"]["voices"].as_array().map(Vec::len)), (StatusCode::OK, Some("Your adopted set on AAPL"), Some(1)), "{run}");
     }
 }

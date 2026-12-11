@@ -137,7 +137,7 @@ Each decision made this way carries an `ensemble` object:
 | `samples` | How many outcomes the score has learned from |
 | `voices` | One entry per voice |
 
-Each voice lists its `name`, `kind` (`strategy` or `built-in`), `signal`, `reason`, `vote`,
+Each voice lists its `key` (`s:` and the strategy's id, or the built-in voice's name), `name`, `kind` (`strategy` or `built-in`), `signal`, `reason`, `vote`,
 `abstained`, and its share of the result: `skill` (its win rate), `recency`, `overlap`,
 `contribution` and `points`. `points` is the voice's share of the move from the base rate to the
 win chance, in percentage points.

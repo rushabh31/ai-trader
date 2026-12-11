@@ -111,11 +111,11 @@ value is a 422 with the `field`; a script that does not compile names the line a
 | `GET /api/desk/strategies/:id` | | One strategy with its source and stored inputs. |
 | `PUT /api/desk/strategies/:id` | Same as `POST` | Replace its text and inputs. The status does not change. |
 | `DELETE /api/desk/strategies/:id` | | Delete it. |
-| `POST /api/desk/strategies/check` | `{source, params?, symbol?, timeframe?}` | Compile without saving: `ok`, `error`, the declared `params`, the latest `vote`, and `votes` counted over up to 600 recent bars of the symbol (`SPY` by default). |
+| `POST /api/desk/strategies/check` | `{source, params?, symbol?, timeframe?}` | Compile without saving: `ok`, `error`, the declared `params`, the latest `vote`, and `votes` counted over up to 600 recent bars of the symbol (`SPY` by default). `votes.partial` is true when the dry run passed its 5 second budget. |
 | `GET /api/desk/strategies/templates` | | The five starter templates: `key`, `name`, `description`, `source`. |
 | `POST /api/desk/strategies/:id/adopt` | | Adopt it for the autopilot. `pause`, `resume` and `retire` in place of `adopt` do what they say. None of them changes a trading mode. |
 | `GET /api/desk/backtests` | | Stored runs, newest first, without the full results. |
-| `POST /api/desk/backtests` | `{strategy_id or source, symbols, timeframe?, capital?, position_pct?, params?}` | Run one strategy alone on 1 to 10 symbols and store the result. |
+| `POST /api/desk/backtests` | `{strategy_id or source, symbols, timeframe?, capital?, position_pct?, params?}` | Run one strategy alone on 1 to 10 symbols and store the result. A symbol that passes its 20 second budget comes back with `partial: true`. |
 | `GET /api/desk/backtests/:id` | | One run with its full result. |
 | `DELETE /api/desk/backtests/:id` | | Delete a stored run. |
 

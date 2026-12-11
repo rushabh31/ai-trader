@@ -146,10 +146,16 @@ A script has no access to files, the network, the clock, modules or `eval`. `pri
 | Array size | 1,024 |
 | Map size | 128 |
 | Functions per script | 64 |
+| Different indicator series per symbol | 64 |
+
+An indicator series is one indicator with its lengths, such as `ema(21)` or `macd(12, 26, 9)`. The
+64 are shared by the strategies running on that symbol. A script that asks for more reads "not
+enough bars" and abstains.
 
 ## Checking a script
 
 `POST /api/desk/strategies/check` compiles a script without saving it. It lists the inputs the
 script declares and runs it over the recent bars of one symbol (`SPY` unless you name another),
-so you can see how often it would have voted each way. A script that does not compile comes back
+so you can see how often it would have voted each way. A dry run that takes longer than 5 seconds
+stops and says its counts are partial. A script that does not compile comes back
 with the line and column of the error. See the [API reference](/docs/reference/api).

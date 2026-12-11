@@ -46,9 +46,11 @@ trading rules does not scale it.
 A strategy never chooses a size, and its stop can never put more dollars at risk than your sizing
 rule would.
 
-- With risk-based sizing, the quantity is worked out from the strategy's stop.
-- With every other sizing method, a strategy stop that is wider than your own shrinks the quantity
-  by the same ratio. A tighter stop leaves the quantity alone.
+One rule applies under every sizing method, risk-based included:
+
+- A strategy stop that is wider than your own shrinks the number of shares by the same ratio, so
+  the trade risks what your own trade would have risked.
+- A tighter stop never buys more shares. The quantity stays as your rule set it.
 
 ## Whose levels win in a set
 

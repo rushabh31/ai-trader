@@ -4,7 +4,7 @@ description: "The Backtest tab: test one strategy or a set on past prices, read 
 ---
 
 {/* TODO: verify against phase 7 build: the tab's layout, labels, result tabs, compare and the phone view. */}
-{/* TODO: verify against phase 6 build: set mode, costs, jobs with progress and cancel, sweep, Monte Carlo, the full metric list, CSV export and 20,000 bars of history. Until phase 6 lands, a run is one strategy alone, up to 10 symbols, 1,000 bars each, and it finishes inside the request. */}
+{/* TODO: verify against phase 6 build: set mode, the date range, the top-candidates picker, exits editable for one run, sizing by the user's rule, compare, costs, jobs with progress and cancel, sweep, Monte Carlo, the full metric list, CSV export and 20,000 bars of history. Until phase 6 lands, a run is one strategy alone, up to 10 symbols, 1,000 bars each, and it finishes inside the request. */}
 
 The **Backtest** tab (`/backtest`, between Agents and Portfolio in the top bar) is where you keep
 your strategies and test them on past prices.
@@ -52,8 +52,12 @@ time per user. The 20 most recent runs are kept.
 - A strategy's own stop and target replace your rule's for that trade
   ([Stops and targets](/docs/strategies/levels)). Those exits are reported as "strategy stop" and
   "strategy target".
-- The entry cutoff and end-of-day flatten follow your rules on intraday timeframes.
 - A strategy sees only the bars up to the one it votes on.
+- A run that goes past its time budget stops and marks the result as partial.
+
+The entry cutoff and end-of-day flatten follow your rules on intraday timeframes.
+
+{/* TODO: verify against phase 6 build: the entry cutoff and end-of-day flatten in a run. The single-strategy engine does not apply them yet. */}
 
 ## Reading the result
 

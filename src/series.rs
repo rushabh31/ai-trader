@@ -18,6 +18,10 @@ use crate::timeutil::MARKET_TZ;
 /// The longest indicator length a script may ask for.
 pub const MAX_LEN: usize = 400;
 
+/// Distinct series one bar list keeps. A script picks its own lengths, so without a cap a
+/// loop over them would fill the memory; past the cap an indicator reads as "not enough bars".
+pub const MAX_KEYS: usize = 64;
+
 /// Which series: the indicator and its lengths (unused ones are 0).
 pub type Key = (&'static str, usize, usize, usize);
 
@@ -30,22 +34,32 @@ pub struct Series {
 impl Series {
     pub fn new(bars: Vec<Bar>) -> Arc<Self> {
         let closes = bars.iter().map(|b| b.close).collect();
-        Arc::new(Series { bars, closes, cache: Mutex::new(HashMap::new()) })
+        let s = Series { bars, closes, cache: Mutex::new(HashMap::new()) };
+        // The desk's own reads (the level checks and the volatility factor) come first, so
+        // a script that fills the cache cannot take them away.
+        s.get(("atr", 14, 0, 0));
+        s.get(("atr", 50, 0, 0));
+        Arc::new(s)
     }
 
-    /// The series for `key`, one value per bar. An unknown name is all `NaN`.
-    pub fn get(&self, key: Key) -> Arc<Vec<f64>> {
-        if let Some(v) = self.cache.lock().get(&key) {
-            return v.clone();
+    /// The series for `key`, one value per bar (an unknown name is all `NaN`). None once
+    /// `MAX_KEYS` different series are held.
+    pub fn get(&self, key: Key) -> Option<Arc<Vec<f64>>> {
+        let mut cache = self.cache.lock();
+        if let Some(v) = cache.get(&key) {
+            return Some(v.clone());
+        }
+        if cache.len() >= MAX_KEYS {
+            return None;
         }
         let v = Arc::new(self.compute(key));
-        self.cache.lock().insert(key, v.clone());
-        v
+        cache.insert(key, v.clone());
+        Some(v)
     }
 
     /// One value, or None before the indicator has enough bars.
     pub fn at(&self, key: Key, i: usize) -> Option<f64> {
-        self.get(key).get(i).copied().filter(|v| v.is_finite())
+        self.get(key)?.get(i).copied().filter(|v| v.is_finite())
     }
 
     fn compute(&self, (name, a, b, c): Key) -> Vec<f64> {
@@ -244,6 +258,19 @@ mod tests {
         assert_eq!(s.at(("adx", 14, 0, 0), 20), None);
         assert_eq!(s.at(("obv", 0, 0, 0), 59), Some(5900.0));
         assert_eq!(s.at(("nonsense", 1, 0, 0), 59), None);
+    }
+
+    #[test]
+    fn the_cache_is_capped_and_the_desks_own_atr_is_always_there() {
+        let s = Series::new(bars(60));
+        for len in 1..=200 {
+            s.get(("sma", len, 0, 0));
+        }
+        assert_eq!(s.cache.lock().len(), MAX_KEYS);
+        // Past the cap a new series reads as missing; the ones already held still answer.
+        assert_eq!(s.at(("ema", 5, 0, 0), 59), None);
+        assert!(s.at(("sma", 10, 0, 0), 59).is_some());
+        assert!(s.at(("atr", 14, 0, 0), 59).is_some() && s.at(("atr", 50, 0, 0), 59).is_some());
     }
 
     #[test]

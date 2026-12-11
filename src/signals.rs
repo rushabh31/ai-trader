@@ -427,7 +427,8 @@ fn reasons_from(all: &Value) -> Vec<Reason> {
         .map(|name| {
             let v = &obj[name.as_str()];
             Reason {
-                name: name.clone(),
+                // A strategy's entry is keyed `s:<id>` and carries its own name.
+                name: text_of(v.get("name")).unwrap_or_else(|| name.clone()),
                 signal: text_of(v.get("signal")).map(|s| s.to_ascii_uppercase()).unwrap_or_else(|| "HOLD".into()),
                 strength: v.get("strength").and_then(f),
                 text: text_of(v.get("reason")).unwrap_or_default(),

@@ -729,6 +729,19 @@ mod tests {
     }
 
     #[test]
+    fn a_script_cannot_fill_the_memory_with_indicator_series() {
+        // 400 x 400 length pairs would be 160,000 series; the bar list keeps 64 and the
+        // script then reads "not enough bars". The level checks still have their ATR.
+        let c = compile("fn signal() { for f in 1..400 { for s in 1..400 { macd(f, s, 9); } } hold() }").unwrap();
+        let s = Series::new(bars(300));
+        let v = evaluate(&c, &no_params(), &s, 299, None, true);
+        assert_eq!(v.extra.get("abstained"), Some(&json!(true)), "{}", v.reason);
+        let ok = compile(r#"fn signal() { buy(0.7, "x", #{ stop: close() - 8.0 * atr(14) }) }"#).unwrap();
+        let v = evaluate(&ok, &no_params(), &s, 299, None, true);
+        assert!(v.reason.contains("outside the 0.5 to 6 ATR"), "the ATR bound still applies: {}", v.reason);
+    }
+
+    #[test]
     fn the_wall_clock_cuts_a_slow_script_off() {
         let c = compile("fn signal() { let x = 0; for i in 0..10000 { x += 1; } hold() }").unwrap();
         let s = Series::new(bars(30));

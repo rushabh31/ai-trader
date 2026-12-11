@@ -48,6 +48,9 @@ const CHECK_BARS: i64 = 600;
 const BACKTEST_BARS: i64 = 1000;
 const MAX_SYMBOLS: usize = 10;
 const DEFAULT_SYMBOL: &str = "SPY";
+/// Wall-clock limits: a dry run, and one symbol of a backtest. Past them the answer is partial.
+const CHECK_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+const SYMBOL_BUDGET: std::time::Duration = std::time::Duration::from_secs(20);
 
 #[derive(Clone)]
 pub struct StrategiesState {
@@ -213,8 +216,13 @@ async fn check(State(s): State<StrategiesState>, user: CurrentUser, b: Body) -> 
         let series = Series::new(bars);
         let last = n.saturating_sub(1);
         let (vote, declared) = strategy::inspect(&compiled, &params, &series, last, None, atr_exits);
-        let mut counts = json!({"buy": 0, "sell": 0, "hold": 0, "abstained": 0});
+        let mut counts = json!({"buy": 0, "sell": 0, "hold": 0, "abstained": 0, "partial": false});
+        let started = std::time::Instant::now();
         for i in 0..n {
+            if started.elapsed() > CHECK_BUDGET {
+                counts["partial"] = json!(true);
+                break;
+            }
             let one = strategy::evaluate(&compiled, &params, &series, i, None, atr_exits);
             let key = if one.extra.contains_key("abstained") { "abstained" } else { &one.signal.to_lowercase() };
             counts[key] = json!(counts[key].as_i64().unwrap_or(0) + 1);
@@ -271,7 +279,7 @@ async fn run_backtest(State(s): State<StrategiesState>, user: CurrentUser, b: Bo
     let position_pct = number("position_pct", rules.max_position_pct / 100.0, 0.001, 1.0)?;
     let exits = SimExits::from_params(&rules);
     // Capital is split equally across the symbols.
-    let cfg = backtest::Config { capital: capital / symbols.len() as f64, position_pct, exits };
+    let cfg = backtest::Config { capital: capital / symbols.len() as f64, position_pct, exits, budget: Some(SYMBOL_BUDGET) };
     let mut loaded = vec![];
     for symbol in &symbols {
         let bars = rt.data.market.bars(symbol, &tf, BACKTEST_BARS).await.map_err(|e| AuthError::BadRequest(format!("{symbol}: {e}")))?;

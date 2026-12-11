@@ -250,8 +250,8 @@ fn risk_parameters_scaled(signal: &str, qty: i64, price: f64, atr: Option<f64>, 
 /// rule's stays. The levels were checked when the script ran and are checked again here
 /// against the price the order will use, so nothing unchecked reaches the order.
 ///
-/// The quantity is sized again so the dollars at risk never pass the user's rule:
-/// risk-based sizing reads the new stop; every other method shrinks for a wider stop.
+/// The quantity never grows, and shrinks for a stop wider than the rule's, so the dollars
+/// at risk never pass what the user's own trade would have risked (under every sizing method).
 /// `risk_parameters.levels_from` records whose levels were used (the autopilot journals it
 /// with the order, which is how the stop's owner survives a restart).
 pub fn apply_levels(result: &mut Value, key: &str, name: &str, voice: &StrategySignal, params: &AnalysisParams) {
@@ -272,10 +272,8 @@ pub fn apply_levels(result: &mut Value, key: &str, name: &str, voice: &StrategyS
     let (stop, target) = (own_stop.unwrap_or(rule_stop), own_target.unwrap_or(rule_target));
     let capital = result.get("capital").and_then(f).unwrap_or(0.0);
     let was = result["quantity"].as_i64().unwrap_or(0);
-    let qty = match params.sizing_method {
-        SizingMethod::RiskBased => sizing::qty_risk_based(capital, params.risk_per_trade_pct, price, Some(stop)).min(sizing::qty_pct_equity(capital, params.max_position_pct, price)),
-        _ => sizing::shrink_for_wider_stop(was, price, rule_stop, stop),
-    };
+    // One rule for every sizing method: never more shares, and fewer for a wider stop.
+    let qty = sizing::shrink_for_wider_stop(was, price, rule_stop, stop);
     let total_risk = (price - stop) * qty as f64;
     result["quantity"] = json!(qty);
     let risk = &mut result["risk_parameters"];
@@ -712,16 +710,14 @@ mod tests {
         apply_levels(&mut r, "s:7", "Breakout", &voice(Some(99.0), None), &p);
         assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64(), r["risk_parameters"]["take_profit"].as_f64()), (Some(10), Some(10.0), Some(103.0)));
         assert_eq!(r["risk_parameters"]["levels_from"]["target"], false);
-        // Risk-based sizing (1% of $10,000 = $100) reads the strategy's stop: 4 away is 25
-        // shares, 1 away is 100 but the 10% position cap allows 10.
-        let risk_based = AnalysisParams { sizing_method: SizingMethod::RiskBased, risk_per_trade_pct: 1.0, ..params() };
+        // The same under risk-based sizing: the rule's own trade risked $20, so does this one.
+        let risk_based = AnalysisParams { sizing_method: SizingMethod::RiskBased, risk_per_trade_pct: 1.0, max_position_pct: 50.0, ..params() };
         let mut r = buy_result();
         apply_levels(&mut r, "s:7", "Breakout", &voice(Some(96.0), None), &risk_based);
-        assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64()), (Some(10), Some(40.0)));
-        let wide = AnalysisParams { max_position_pct: 50.0, ..risk_based.clone() };
+        assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64()), (Some(5), Some(20.0)));
         let mut r = buy_result();
-        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(96.0), None), &wide);
-        assert_eq!((r["quantity"].as_i64(), r["risk_parameters"]["total_risk"].as_f64()), (Some(25), Some(100.0)));
+        apply_levels(&mut r, "s:7", "Breakout", &voice(Some(99.0), None), &risk_based);
+        assert_eq!(r["quantity"], 10, "a tighter stop never buys more shares");
     }
 
     #[test]

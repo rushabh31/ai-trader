@@ -13,6 +13,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -30,6 +31,8 @@ pub struct Config {
     /// The share of capital put into each trade (0.1 = 10%).
     pub position_pct: f64,
     pub exits: SimExits,
+    /// Wall-clock limit for the run. Past it the replay stops and the result is marked partial.
+    pub budget: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,7 +106,13 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
             reason: o.reason,
         });
     };
+    let started = Instant::now();
+    let mut partial = false;
     for (i, bar) in bars.iter().enumerate() {
+        if i % 64 == 0 && cfg.budget.is_some_and(|b| started.elapsed() > b) {
+            partial = true;
+            break;
+        }
         // 1. The vote on the bar before fills at this bar's open.
         match order.take() {
             Some(Order::Sell) => {
@@ -182,6 +191,7 @@ pub fn run_single(bars: &[Bar], strategy: &Compiled, params: &HashMap<String, f6
     json!({
         "simulated": true,
         "mode": "single",
+        "partial": partial,
         "strategy_hash": strategy.hash,
         "capital": cfg.capital,
         "position_pct": cfg.position_pct,
@@ -213,7 +223,7 @@ mod tests {
     }
 
     fn cfg() -> Config {
-        Config { capital: 10_000.0, position_pct: 0.1, exits: SimExits::default() }
+        Config { capital: 10_000.0, position_pct: 0.1, exits: SimExits::default(), budget: None }
     }
 
     /// Buys on bar 20 (so the fill is bar 21's open) with `levels`, then does `holding`.
@@ -355,6 +365,10 @@ mod tests {
         let out = run(&bars, &script("", r#"if bar_index() == 25 { return sell(1.0, "out"); }"#));
         let t = only_trade(&out);
         assert_eq!((t["exit_reason"].as_str(), t["exit_price"].as_f64(), t["exit_time"].as_i64()), (Some("signal"), Some(101.0), Some(bars[26].time)));
+        // Out of time: the run stops and says it is partial.
+        let hurried = Config { budget: Some(Duration::ZERO), ..cfg() };
+        let out = run_single(&flat(200, 100.0), &script("", ""), &HashMap::new(), &hurried);
+        assert_eq!((out["partial"].as_bool(), out["trades"].as_array().unwrap().len()), (Some(true), 0));
         // A script that fails on every bar trades nothing and says so.
         let broken = strategy::compile("fn signal() { nope() }").unwrap();
         let out = run(&flat(40, 100.0), &broken);

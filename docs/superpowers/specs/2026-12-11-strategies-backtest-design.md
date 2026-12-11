@@ -1,6 +1,6 @@
 # User strategies, the ensemble score, and the Backtest tab
 
-Date: 2026-12-11. Status: design, awaiting approval.
+Date: 2026-12-11. Status: approved; build in progress (see `docs/superpowers/plans/2026-12-11-strategies-backtest.md`).
 
 ## 1. Intent
 
@@ -197,10 +197,10 @@ return hold(#{ stop: ema(21) });
   against the close. The levels are checked again at the fill price; one that fails there
   falls back to the user's rule.
 - Position size still comes from the user's sizing rule, and a script can never put more
-  dollars at risk than that rule would. Risk-based sizing reads the strategy's stop. Under
-  every other sizing method, a strategy stop wider than the user's own stop shrinks the
-  quantity by the same ratio (the rule the volatility adjustment already follows); a
-  tighter stop leaves the quantity alone.
+  dollars at risk than that rule's own trade would. Under every sizing method, a strategy
+  stop wider than the user's own stop shrinks the quantity by the same ratio (the rule the
+  volatility adjustment already follows); a tighter stop leaves the quantity alone, so a
+  script's stop never buys more shares.
 - **Whose levels win in a set:** the primary voice's (the largest contribution on the
   winning side). If it gave none, the user's exit rules apply. The decision records whose
   levels were used (`risk_parameters.levels_from`: the voice key, its name and its source
@@ -568,13 +568,25 @@ smoke, multi-user, e2e, chart and screenshot suites extended to cover the new ta
       the stop check now runs for users whose trailing and breakeven rules are off.
     - The stop's owner is kept in the order's journal event, not a new table. A paused,
       retired or edited owner stops moving the stop.
+16. Top-level values in a script (`let fast = param(...)`) are visible inside `signal()`
+    but not inside helper functions, which is how Rhai works. A helper takes them as
+    arguments or calls `param` again.
 17. Section 6.3 scaled a vote's evidence by its strength twice (once in step 1, once in
     the pool). It is scaled once, in the pool: `contribution = h * d * beta * |x|`, with
     `beta` the evidence of a full-strength vote. The win counts and the base rate forget
     slowly (a named constant), so "discounted" has one meaning throughout.
-16. Top-level values in a script (`let fast = param(...)`) are visible inside `signal()`
-    but not inside helper functions, which is how Rhai works. A helper takes them as
-    arguments or calls `param` again.
+18. Sizing under a strategy's levels is one rule for every sizing method (shrink for a
+    wider stop, never more shares). Risk-based sizing could have re-sized from the new
+    stop, but then a tight stop buys more shares and, when your position cap binds, a wide
+    one risks more than your own trade would. The simpler rule cannot do either.
+19. The sandbox: `rhai` is built with `sync`, `no_module` and `no_time`, and without its
+    language-core package (its `sleep` would block a server thread). An indicator cache
+    holds at most 64 series per bar list. A dry run stops after 5 seconds and a backtest
+    after 20 seconds a symbol, with the result marked partial.
+20. `rules_key` is plain text (`15Min|atr|2|3`), not a hash: it is easier to read in the
+    database and collides no more often.
+21. If autopilot buys a symbol a second time while holding it, the newer buy decides who
+    may raise the stop (both lots' stops move together, as the trailing rule does today).
 
 ## Sources
 

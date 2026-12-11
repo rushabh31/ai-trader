@@ -24,6 +24,11 @@ All notable changes to this project will be documented in this file.
   exit is never newly blocked.
 
 ### Added
+- Docs for your own strategies: a new Strategies group on the docs site (writing a strategy in
+  Rhai, stops and targets, the starter templates, backtesting, Pine import, adopting, how the
+  score works), the strategy and backtest routes in the API reference, and a README section. The
+  Backtest tab and Pine import pages are written from the design and carry TODO markers until
+  those screens are checked against the build.
 - Agent Room on Agents: one chart that shows the autopilot's real steps (pick, read, score,
   decide, check your rules, order, filled, holding, exit), plus the news bot, Claude and your own
   trades, as phases, step lanes and a caption built from the journal and live events. It follows

@@ -102,6 +102,44 @@ Keys saved in Settings are encrypted with a master key. With none set, the desk 
 uses the `adt_master_key` secret file instead. A key saved in Settings wins over the same key in
 `.env`.
 
+## Your own strategies
+
+Write a strategy as a short [Rhai](https://rhai.rs) script, or copy one of the five starter
+templates (EMA cross, RSI mean reversion, Donchian breakout, MACD momentum, VWAP reversion). A
+script reads one symbol's bars and votes buy, sell or hold. It can suggest its own stop and target,
+held inside the bounds your trading rules allow. It cannot place an order, choose a size, or reach
+files, the network or the clock.
+
+```rust
+let fast = param("fast", 9, 2, 50);
+let slow = param("slow", 21, 5, 200);
+
+fn signal() {
+    if ema(fast) > ema(slow) && ema(fast, 1) <= ema(slow, 1) {
+        return buy(0.7, "fast EMA crossed above slow", #{ stop: lowest(10), target: close() + 3.0 * atr(14) });
+    }
+    hold()
+}
+```
+
+Test it on past prices in the Backtest tab, then adopt it. The autopilot weighs every adopted
+strategy by how right it has been, discounts the ones that overlap, and combines them with its
+built-in voices into one win chance. Each decision shows what moved the score. Adopting a strategy
+never changes a trading mode, and with none adopted the autopilot works as before.
+
+<!-- TODO(phase 7): add screenshots of the Backtest tab and "What moved the score" from scripts/shots.mjs. -->
+
+| Page | Contents |
+|---|---|
+| [Writing a strategy](https://rushabh.info/ennead.ai/docs/strategies/writing/) | The script contract, the functions a script can call, `param`, votes |
+| [Stops and targets](https://rushabh.info/ennead.ai/docs/strategies/levels/) | The checks on a strategy's levels, and whose levels win in a set |
+| [Starter templates](https://rushabh.info/ennead.ai/docs/strategies/templates/) | The five ready strategies |
+| [Backtesting](https://rushabh.info/ennead.ai/docs/strategies/backtest/) | The Backtest tab and how to read a result |
+| [Importing Pine Script](https://rushabh.info/ennead.ai/docs/strategies/pine-import/) | Translating a TradingView script with your connected model |
+| [Adopting](https://rushabh.info/ennead.ai/docs/strategies/adopting/) and [the score](https://rushabh.info/ennead.ai/docs/strategies/score/) | What adopting changes, and how the votes become one number |
+
+A backtest is not a promise, and nothing here is financial advice.
+
 ## How it fits together
 
 ```
@@ -123,6 +161,7 @@ browser ─────► adt desk ──────► Home, Chart, Agents, O
 | [Quickstart](https://rushabh.info/ennead.ai/docs/getting-started/quickstart/) | Build, demo mode, paper keys |
 | [Configuration](https://rushabh.info/ennead.ai/docs/getting-started/configuration/) | Every setting and its default |
 | [Agents](https://rushabh.info/ennead.ai/docs/agents/) | News bot, autopilot, Claude's scheduled runs |
+| [Strategies](https://rushabh.info/ennead.ai/docs/strategies/) | Writing strategies in Rhai, stops and targets, templates, backtesting, Pine import, adopting, the score |
 | [Desk](https://rushabh.info/ennead.ai/docs/desk/) | The five places, reading chart signals, commands, booked-profit rules |
 | [Accounts](https://rushabh.info/ennead.ai/docs/accounts/) | Welcome flow, connections and models, trading rules, users, security and backups |
 | [Safety](https://rushabh.info/ennead.ai/docs/safety/) | Defaults, order guard, real money |

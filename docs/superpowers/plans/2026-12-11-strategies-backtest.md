@@ -133,6 +133,41 @@ Also: `POST /api/desk/backtests` runs in the request today (up to 10 symbols, 1,
 bars each). It becomes a job with progress and cancel here, and gains `trades.csv` and
 `GET /api/desk/candidates`.
 
+### Phase 6 build note
+
+Build order, one commit each on `confidence-score`:
+
+1. Jobs: every run is a background job with progress and cancel; `trades.csv`.
+2. Costs, the user's sizing rule, entry cutoff and flatten, date range, metrics.
+3. Set mode through the walk-forward score.
+4. Paged history to 20,000 bars, with a cap on what a run stores.
+5. Sweep, Monte Carlo, deflated Sharpe, overfitting estimate.
+6. `GET /api/desk/ensemble` and `GET /api/desk/candidates`.
+
+Rule for every step: phase 7's page is built against the shapes below, so a response
+only ever gains keys. A request body that is valid today gives today's numbers (no costs,
+a fixed percent per trade, the whole loaded range). A test in `routes_strategies.rs` pins
+these key sets as "at least".
+
+Shapes at `534b5fe` (before phase 6):
+
+- `POST /api/desk/backtests`, body `{strategy_id | source, symbols, timeframe?, capital?,
+  position_pct?, params?}` -> `{id, name, status: "done", config, summary, result}`.
+- `GET /api/desk/backtests` -> `{backtests: [row]}`, a row being `{id, name, config,
+  status, progress, summary, created_at, finished_at}` (no `result`).
+- `GET /api/desk/backtests/:id` -> the row plus `result`. `DELETE` -> `{deleted, id}`.
+- `config`: `{mode: "single", strategy_id, strategy, symbols, timeframe, capital,
+  position_pct, params}`.
+- `summary`: `{symbols, trades, wins, booked, total_return_pct, win_rate, bars}`.
+- `result`: `{symbols: [{symbol, result}]}`, the inner `result` being one symbol's run:
+  `{simulated, mode, partial, strategy_hash, capital, position_pct, bars, votes,
+  abstained, skipped_entries, stops_raised, booked, total_return_pct, trades, wins,
+  losses, win_rate, markers, equity}`.
+- A trade: `{entry_time, entry_price, exit_time, exit_price, qty, pnl, return_pct,
+  bars_held, exit_reason, stop, target, strategy_stop, strategy_target, reason}`.
+- `equity`: `[{time, value}]`, the booked profit after each exit. A marker is
+  `pnl::Marker` (`{time, agent, kind, side, price, text}`).
+
 ## Phase 7: screens
 
 Backtest tab (`/backtest`) in the v8 system, the editor, result tabs, compare, adopt.

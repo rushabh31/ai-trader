@@ -103,8 +103,7 @@ impl Schedule {
 pub struct Mark {
     pub date: Option<NaiveDate>,
     pub start_done: bool,
-    pub stop_done: bool,
-    /// The run in progress was started by the schedule (so the stop time may stop it).
+    /// The run in progress was started by the schedule (so a save restarts it with the new settings).
     pub by_schedule: bool,
 }
 
@@ -121,7 +120,7 @@ pub fn decide(s: &Schedule, skip: Option<NaiveDate>, now: DateTime<Utc>, mark: &
     if !s.enabled {
         return Action::Nothing;
     }
-    let (date, inside, after) = s.at(now);
+    let (date, inside, _) = s.at(now);
     if mark.date != Some(date) {
         *mark = Mark { date: Some(date), ..Mark::default() };
     }
@@ -130,12 +129,30 @@ pub fn decide(s: &Schedule, skip: Option<NaiveDate>, now: DateTime<Utc>, mark: &
         // Stopped by hand today, or the user's own run is going: leave it alone.
         return if skip == Some(date) || running { Action::Nothing } else { Action::Start };
     }
-    if after && mark.by_schedule && !mark.stop_done {
-        mark.stop_done = true;
+    // A schedule that is on owns the hours: outside them nothing runs, whoever started it.
+    if !inside && running {
         mark.by_schedule = false;
-        return if running { Action::Stop } else { Action::Nothing };
+        return Action::Stop;
     }
     Action::Nothing
+}
+
+/// Why nothing may run for `user` at `now`: their schedule is on and it is outside its hours.
+pub fn closed(conn: &Connection, user: UserId, now: DateTime<Utc>) -> Result<Option<String>> {
+    Ok(load(conn, user)?
+        .filter(|(s, _)| s.enabled && !s.in_window(now))
+        .map(|(s, _)| format!("Your schedule is on and this is outside its hours ({} to {} New York time)", s.start, s.stop)))
+}
+
+/// `closed` for the owner, for code with no desk around it (the command line, a news bot
+/// started from cron). No desk database (an env-only setup) means no schedule.
+pub fn owner_closed(now: DateTime<Utc>) -> Option<String> {
+    let path = crate::auth::auth_db_path();
+    if !path.exists() {
+        return None;
+    }
+    let conn = crate::auth::AuthDb::open_with(&path, false).and_then(|db| db.connect()).ok()?;
+    closed(&conn, crate::auth::OWNER_ID, now).ok().flatten()
 }
 
 /// The New York date of `now`.
@@ -270,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn starts_once_per_window_and_stops_only_its_own_run() {
+    fn starts_once_per_window_and_stops_every_run_outside_it() {
         let s = sched();
         let mut m = Mark::default();
         assert_eq!(decide(&s, None, ny(2026, 12, 9, 9, 0), &mut m, false), Action::Nothing);
@@ -280,14 +297,28 @@ mod tests {
         assert_eq!(decide(&s, None, ny(2026, 12, 9, 9, 31), &mut m, false), Action::Nothing);
         assert_eq!(decide(&s, None, ny(2026, 12, 9, 12, 0), &mut m, true), Action::Nothing);
         assert_eq!(decide(&s, None, ny(2026, 12, 9, 16, 0), &mut m, true), Action::Stop);
-        assert_eq!(decide(&s, None, ny(2026, 12, 9, 16, 1), &mut m, true), Action::Nothing, "one stop");
+        assert_eq!(decide(&s, None, ny(2026, 12, 9, 16, 1), &mut m, false), Action::Nothing);
         // The next day starts again.
         assert_eq!(decide(&s, None, ny(2026, 12, 10, 9, 30), &mut m, false), Action::Start);
 
-        // The user's own run is never stopped by the schedule.
+        // A run started by hand is left alone inside the hours and stopped outside them:
+        // after the stop time, before the start time, and on a day that is not picked.
         let mut own = Mark::default();
         assert_eq!(decide(&s, None, ny(2026, 12, 9, 9, 30), &mut own, true), Action::Nothing);
-        assert_eq!(decide(&s, None, ny(2026, 12, 9, 16, 0), &mut own, true), Action::Nothing);
+        assert_eq!(decide(&s, None, ny(2026, 12, 9, 16, 0), &mut own, true), Action::Stop);
+        assert_eq!(decide(&s, None, ny(2026, 12, 10, 8, 0), &mut own, true), Action::Stop);
+        assert_eq!(decide(&s, None, ny(2026, 12, 12, 10, 0), &mut own, true), Action::Stop, "a Saturday");
+        // `closed` says why, and only outside the hours of a schedule that is on.
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::db::migrate(&mut conn).unwrap();
+        save(&conn, 1, &s).unwrap();
+        assert!(closed(&conn, 1, ny(2026, 12, 9, 20, 0)).unwrap().unwrap().contains("09:30 to 16:00"));
+        assert_eq!(closed(&conn, 1, ny(2026, 12, 9, 10, 0)).unwrap(), None);
+        assert_eq!(closed(&conn, 2, ny(2026, 12, 9, 20, 0)).unwrap(), None, "no schedule saved");
+        save(&conn, 1, &Schedule { enabled: false, ..sched() }).unwrap();
+        assert_eq!(closed(&conn, 1, ny(2026, 12, 9, 20, 0)).unwrap(), None);
+        // A schedule that is off stops nothing.
+        assert_eq!(decide(&Schedule { enabled: false, ..sched() }, None, ny(2026, 12, 9, 20, 0), &mut own, true), Action::Nothing);
     }
 
     #[test]
@@ -298,8 +329,9 @@ mod tests {
         assert_eq!(decide(&s, Some(market_date(now)), now, &mut Mark::default(), false), Action::Nothing);
         let yesterday = market_date(now).pred_opt();
         assert_eq!(decide(&s, yesterday, now, &mut Mark::default(), false), Action::Start, "yesterday's stop does not hold today");
-        // After the window with no run of its own: nothing to stop.
-        assert_eq!(decide(&s, None, ny(2026, 12, 9, 17, 0), &mut Mark::default(), true), Action::Nothing);
+        // After the window a restarted desk (no marks) still stops whatever is running.
+        assert_eq!(decide(&s, None, ny(2026, 12, 9, 17, 0), &mut Mark::default(), true), Action::Stop);
+        assert_eq!(decide(&s, None, ny(2026, 12, 9, 17, 0), &mut Mark::default(), false), Action::Nothing);
         assert_eq!(decide(&Schedule { enabled: false, ..sched() }, None, now, &mut Mark::default(), false), Action::Nothing);
     }
 

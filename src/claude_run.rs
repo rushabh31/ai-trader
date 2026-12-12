@@ -157,6 +157,10 @@ fn failed(outcome: &Value) -> bool {
 
 pub async fn cmd_run(force: bool, dry_run: bool) -> Result<i32> {
     let now = Utc::now();
+    if let Some(why) = crate::schedule::owner_closed(now) {
+        println!("{}", json!({"skipped": why}));
+        return Ok(0);
+    }
     if !force && !market_is_open(now).await {
         println!("{}", json!({"skipped": "market closed"}));
         return Ok(0);
@@ -188,6 +192,10 @@ pub async fn cmd_run(force: bool, dry_run: bool) -> Result<i32> {
 
 async fn simple(kind: &str, prompt: String, tools: Vec<String>, ok: &str, bad: &str) -> Result<i32> {
     let now = Utc::now();
+    if let Some(why) = crate::schedule::owner_closed(now) {
+        println!("{}", json!({"skipped": why}));
+        return Ok(0);
+    }
     let run_dir = new_run_dir(kind, now)?;
     let outcome = invoke_claude(&prompt, &run_dir, &tools).await?;
     notify(crate::brand::NOTIFY_TITLE, if failed(&outcome) { bad } else { ok });

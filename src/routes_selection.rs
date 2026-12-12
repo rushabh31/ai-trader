@@ -330,6 +330,7 @@ async fn test_selection(
     payload: Option<Json<Value>>,
 ) -> ApiResult<Json<Value>> {
     user.require_trader()?;
+    crate::routes_pine::schedule_open(&c.s.auth, user.id, "test your models")?;
     let body = payload.map(|Json(v)| v).unwrap_or(Value::Null);
     let symbol = test_symbol(&body)?;
     c.deps.test_limit.allow(user.id)?;

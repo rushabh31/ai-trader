@@ -313,6 +313,10 @@ pub fn pause_flag() -> PathBuf {
     config::journal_path().with_file_name("newsbot.paused")
 }
 
+/// Flag file next to the journal, kept by the desk while the owner's autopilot schedule is on
+/// and it is outside its hours: the bot judges nothing, so no model is called.
+pub const OFF_HOURS_FLAG: &str = "newsbot.offhours";
+
 pub fn is_paused() -> bool {
     pause_flag().exists()
 }
@@ -462,6 +466,9 @@ impl NewsBot {
     /// Judge one headline for one symbol, journal it and trade it if it passes every rule.
     pub async fn handle(&self, symbol: &str, article: &Article, received_at: DateTime<Utc>, news_id: &Value) -> Result<Value> {
         let symbol = symbol.to_uppercase();
+        if self.journal.path.with_file_name(OFF_HOURS_FLAG).exists() {
+            return Ok(json!({"signal": "none", "reason": "outside the autopilot schedule: not judged"}));
+        }
         let settings = self.settings();
         let started = Instant::now();
         let (judgment, by) = match &self.judge {
@@ -874,6 +881,10 @@ async fn consume(ws: &mut Ws, bot: &Arc<NewsBot>, seen: &mut SeenIds, workers: &
                 Err(e) => tracing::error!("{e}"),
                 _ => {}
             }
+        }
+        // Also without a desk to keep the off-hours flag: outside the owner's schedule nothing is judged.
+        if crate::schedule::owner_closed(Utc::now()).is_some() {
+            continue;
         }
         let universe = bot.universe.as_ref().map(|u| u.symbols());
         for (symbol, article, id) in news_tasks(&messages, seen, &bot.settings(), universe.as_ref()) {
@@ -1392,6 +1403,14 @@ mod tests {
         assert!(r["blocked"].as_str().unwrap().starts_with("cooldown"), "{r}");
         assert_eq!(bot.journal.count_events_today(ORDER_EVENT, now()).unwrap(), 1);
         assert_eq!(bot.journal.decisions(10).unwrap().len(), 2);
+        // Outside the owner's schedule: nothing is judged, journaled or ordered.
+        let flag = bot.journal.path.with_file_name(OFF_HOURS_FLAG);
+        std::fs::write(&flag, "").unwrap();
+        let r = bot.handle("OTHER", &article(10), now(), &json!(44)).await.unwrap();
+        assert!(r["reason"].as_str().unwrap().contains("outside the autopilot schedule"), "{r}");
+        assert_eq!(bot.journal.decisions(10).unwrap().len(), 2);
+        assert_eq!(broker.orders.lock().len(), 1);
+        std::fs::remove_file(&flag).unwrap();
     }
 
     #[tokio::test]

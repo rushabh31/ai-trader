@@ -1249,8 +1249,22 @@ impl Desk {
         }
     }
 
+    /// Keep the news bot's off-hours flag in step with the owner's schedule, and say so once.
+    fn newsbot_rest(&self, off: bool) {
+        let Ok(flag) = self.tenants.owner_journal_path().map(|p| p.with_file_name(crate::newsbot::OFF_HOURS_FLAG)) else { return };
+        if off == flag.exists() {
+            return;
+        }
+        let done = if off { flag.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&flag, "")) } else { std::fs::remove_file(&flag) };
+        match done {
+            Err(e) => tracing::warn!("news bot off-hours flag: {e}"),
+            Ok(()) if off => self.hub.system_event_to(OWNER_ID, "Outside your schedule: the news bot judges no headlines until it opens", "info"),
+            Ok(()) => self.hub.system_event_to(OWNER_ID, "Inside your schedule: the news bot judges headlines again", "info"),
+        }
+    }
+
     /// One pass of the autopilot schedules at `now`: start the runs whose window opened and
-    /// stop the ones the schedule started whose window closed. Everything a start by hand
+    /// stop every run of a user whose schedule is on and outside its window. Everything a start by hand
     /// checks is checked again here, because the user's keys, role or status may have changed
     /// since they saved the schedule.
     pub async fn schedule_tick(&self, now: DateTime<Utc>) {
@@ -1258,6 +1272,7 @@ impl Desk {
             Ok(r) => r,
             Err(e) => return tracing::warn!("autopilot schedules could not be read: {e}"),
         };
+        self.newsbot_rest(rows.iter().any(|(id, s, _)| *id == OWNER_ID && !s.in_window(now)));
         for (id, s, skip) in rows {
             let running = self.tenants.loaded(id).map(|rt| rt.pilot.running()).unwrap_or(false);
             let action = schedule::decide(&s, skip, now, self.sched_marks.lock().entry(id).or_default(), running);
@@ -1268,7 +1283,7 @@ impl Desk {
                     let status = rt.pilot.stop(true).await;
                     self.schedule_audit(id, "autopilot_stopped", "ok", json!({"by": "schedule"}));
                     self.hub.broadcast_to(id, &json!({"type": "autopilot", "data": status}));
-                    self.hub.system_event_to(id, &format!("Your schedule stopped the autopilot ({} New York time)", s.stop), "info");
+                    self.hub.system_event_to(id, &format!("Your schedule stopped the autopilot: it runs {} to {} New York time on the days you picked", s.start, s.stop), "info");
                 }
                 schedule::Action::Start => {
                     let detail = json!({"by": "schedule", "mode": s.mode, "symbols": s.symbols, "portfolio": s.portfolio, "interval_seconds": s.interval_seconds});
@@ -1656,6 +1671,7 @@ fn one_symbol(raw: &str) -> Result<String, ApiError> {
 
 async fn judge(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>) -> ApiResult {
     user.require_trader()?;
+    require_in_schedule(&d, user.id, "judge the news")?;
     let symbol = one_symbol(&symbol)?;
     let rt = d.rt(&user)?;
     let result = judge_symbol(&rt.data, &symbol).await?;
@@ -1671,6 +1687,7 @@ async fn judge(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<
 
 async fn analyze_symbol(State(d): State<AppState>, user: CurrentUser, Path(symbol): Path<String>, Query(q): Query<HashMap<String, String>>) -> ApiResult {
     user.require_trader()?;
+    require_in_schedule(&d, user.id, "run an analysis")?;
     let symbol = one_symbol(&symbol)?;
     let rt = d.rt(&user)?;
     let portfolio = q.get("portfolio").cloned().unwrap_or_else(|| "default".into());
@@ -1722,6 +1739,7 @@ async fn autopilot_start(State(d): State<AppState>, who: Who, Json(req): Json<Au
     if !rt.data.market.connected() {
         return Err(ApiError::bad(format!("{CONNECT_ALPACA} to use the autopilot")));
     }
+    require_in_schedule(&d, who.user.id, "run the autopilot")?;
     let detail = json!({"mode": req.mode, "symbols": req.symbols, "portfolio": req.portfolio, "interval_seconds": req.interval_seconds});
     let run = RunConfig { symbols: req.symbols, interval_seconds: req.interval_seconds, mode: req.mode, portfolio: req.portfolio };
     let status = match pilot_start(&rt, run).await {
@@ -1733,13 +1751,22 @@ async fn autopilot_start(State(d): State<AppState>, who: Who, Json(req): Json<Au
             return Err(e);
         }
     };
-    // This run is the user's own: the schedule's stop time leaves it alone.
+    // This run is the user's own: a schedule save does not restart it.
     if let Some(m) = d.sched_marks.lock().get_mut(&who.user.id) {
         m.by_schedule = false;
     }
     d.audit(&who, "autopilot_started", "ok", detail);
     d.hub.broadcast_to(who.user.id, &json!({"type": "autopilot", "data": status}));
     Ok(Json(status))
+}
+
+/// A schedule that is on owns the hours: outside them the autopilot does not start and no
+/// model is called for this user (the tick stops a run within seconds anyway).
+fn require_in_schedule(d: &Desk, user: UserId, what: &str) -> Result<(), ApiError> {
+    match schedule::closed(&d.auth.db.connect()?, user, Utc::now())? {
+        Some(why) => Err(ApiError(StatusCode::CONFLICT, format!("{why}. Switch the schedule off in Settings to {what} now."))),
+        None => Ok(()),
+    }
 }
 
 /// Start a user's autopilot under their lifecycle lock (a start by hand or by the schedule).
@@ -1773,7 +1800,6 @@ async fn put_schedule(State(d): State<AppState>, who: Who, Json(req): Json<Sched
         let mut marks = d.sched_marks.lock();
         marks.get_mut(&who.user.id).map(|m| {
             m.start_done = false;
-            m.stop_done = false;
             m.by_schedule
         })
     };
@@ -2915,7 +2941,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_schedule_starts_and_stops_only_its_own_users_run() {
+    async fn the_schedule_starts_only_its_own_users_run_and_stops_any_run_outside_its_hours() {
         let t = TestDesk::new();
         let (a, b) = (t.user("alice", Role::Trader), t.user("bobby", Role::Trader));
         let url = "/api/desk/autopilot/schedule";
@@ -2934,14 +2960,50 @@ mod tests {
         t.desk.schedule_tick(ny_wed(16, 0)).await;
         assert!(!running(a.user.id), "the window closed");
 
-        // B's own run is not the schedule's to stop, even with a schedule saved.
-        t.call(Some(&b.user), Method::PUT, url, Some(weekday_schedule("signals"))).await;
+        // B starts by hand, then switches a schedule on: outside its hours that run is stopped too.
         let start = json!({"symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"});
-        t.desk.schedule_tick(ny_wed(9, 30)).await;
-        assert!(running(b.user.id));
-        t.call(Some(&b.user), Method::POST, "/api/desk/autopilot", Some(start)).await;
+        let (s, _) = t.call(Some(&b.user), Method::POST, "/api/desk/autopilot", Some(start.clone())).await;
+        assert_eq!(s, StatusCode::OK);
+        t.call(Some(&b.user), Method::PUT, url, Some(weekday_schedule("signals"))).await;
+        t.desk.schedule_tick(ny_wed(12, 0)).await;
+        assert!(running(b.user.id), "inside the hours a run by hand is left alone");
         t.desk.schedule_tick(ny_wed(16, 0)).await;
-        assert!(running(b.user.id), "a run restarted by hand is the user's own");
+        assert!(!running(b.user.id), "outside the hours nothing runs, whoever started it");
+
+        // A start by hand outside the hours is refused, and says why.
+        use chrono::Datelike;
+        let today = Utc::now().with_timezone(&timeutil::MARKET_TZ).weekday().number_from_monday();
+        let mut other_days = weekday_schedule("signals");
+        other_days["days"] = json!((1..=7).filter(|d| *d != today).collect::<Vec<u32>>());
+        t.call(Some(&b.user), Method::PUT, url, Some(other_days)).await;
+        let (s, e) = t.call(Some(&b.user), Method::POST, "/api/desk/autopilot", Some(start)).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{e}");
+        assert!(e.to_string().contains("outside its hours"), "{e}");
+        assert!(!running(b.user.id));
+        // So is every model call the user can ask for; a user with no schedule is not affected.
+        let free = t.user("carol", Role::Trader);
+        for path in ["/api/desk/analyze/AAPL", "/api/desk/judge/AAPL"] {
+            let (s, e) = t.call(Some(&b.user), Method::POST, path, None).await;
+            assert_eq!(s, StatusCode::CONFLICT, "{path}: {e}");
+            let (s, e) = t.call(Some(&free.user), Method::POST, path, None).await;
+            assert_ne!(s, StatusCode::CONFLICT, "{path}: {e}");
+        }
+
+        // The owner's schedule also rests the news bot: the flag it checks before judging.
+        let owner = sign_in(&t.desk.auth, OWNER_ID);
+        let flag = t.desk.tenants.owner_journal_path().unwrap().with_file_name(crate::newsbot::OFF_HOURS_FLAG);
+        t.call(Some(&owner.user), Method::PUT, url, Some(weekday_schedule("signals"))).await;
+        t.desk.schedule_tick(ny_wed(9, 0)).await;
+        assert!(flag.exists(), "outside the owner's hours");
+        t.desk.schedule_tick(ny_wed(9, 30)).await;
+        assert!(!flag.exists(), "inside the owner's hours");
+        let mut off = weekday_schedule("signals");
+        off["enabled"] = json!(false);
+        t.desk.schedule_tick(ny_wed(20, 0)).await;
+        assert!(flag.exists());
+        t.call(Some(&owner.user), Method::PUT, url, Some(off)).await;
+        t.desk.schedule_tick(ny_wed(20, 0)).await;
+        assert!(!flag.exists(), "a schedule switched off rests nothing");
         t.desk.tenants.shutdown().await;
     }
 

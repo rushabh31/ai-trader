@@ -76,8 +76,11 @@ card on the **Agents** page shows the saved schedule in one line, with a link to
 | What happens | When |
 |---|---|
 | The desk starts your autopilot | Within 30 seconds of the start time, on the days you picked. |
-| The desk stops that run | At the stop time. Only a run the schedule started is stopped. |
-| Nothing | Your autopilot is already running at the start time. That run stays yours, and the stop time leaves it alone. |
+| The desk stops the autopilot | Within 30 seconds of the stop time, and at any other moment outside the window. This applies to every run, also one you started by hand. |
+| A start by hand, Analyze, Judge news, the Pine import and the model test in Settings are refused | The schedule is on and it is outside the window. Switch the schedule off to use them at another time. |
+| `adt autopilot run`, `score` and `review` skip | The owner's schedule is on and it is outside the window. They print why and call no model. A scoring or review job set for after the stop time needs a later stop time, or the schedule switched off. |
+| Nothing | Your autopilot is already running at the start time. It keeps running until the window closes. |
+| The news bot judges no headlines | The owner's schedule is on and it is outside the window. No model is called until the window opens. Headlines that arrive in that time are not judged later. |
 | No start until the next window | You stopped the autopilot by hand inside the window, or the start failed (for example Alpaca is no longer connected). A failed start shows in the activity feed. |
 | The run starts again | The desk restarts inside the window, unless you stopped the run by hand that day. |
 | The scheduled run follows a save | You save the schedule while its run is going: the run restarts with the new settings, or stops if the window no longer covers now (switched off, today unpicked, times moved). |

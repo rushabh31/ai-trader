@@ -465,7 +465,7 @@ impl<'a> Sim<'a> {
 
 /// True when the run must stop here (out of time, or cancelled); else `n` more bars are counted as done.
 fn stop_here(cfg: &Config, started: Instant, budget: Option<Duration>, n: usize) -> bool {
-    if budget.is_some_and(|b| started.elapsed() > b) || cfg.ctl.as_ref().is_some_and(|c| c.cancelled()) {
+    if budget.is_some_and(|b| started.elapsed() >= b) || cfg.ctl.as_ref().is_some_and(|c| c.cancelled()) {
         return true;
     }
     if let Some(c) = &cfg.ctl {

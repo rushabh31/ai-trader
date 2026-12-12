@@ -371,8 +371,17 @@ fn free_name(wanted: &str, taken: &[String]) -> String {
     (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") }).find(|c| !taken.contains(c)).unwrap_or(base)
 }
 
+/// A schedule that is on owns the hours: outside them no model is called for this user.
+pub(crate) fn schedule_open(auth: &crate::auth::AuthState, user: crate::auth::UserId, what: &str) -> Result<(), AuthError> {
+    match auth.db.connect().and_then(|c| crate::schedule::closed(&c, user, chrono::Utc::now())).map_err(AuthError::Internal)? {
+        Some(why) => Err(AuthError::Conflict(format!("{why}. Switch the schedule off in Settings to {what} now."))),
+        None => Ok(()),
+    }
+}
+
 async fn translate(State(c): State<Ctx>, user: CurrentUser, b: Result<Json<Value>, JsonRejection>) -> Result<Json<Value>, AuthError> {
     user.require_trader()?;
+    schedule_open(&c.s.auth, user.id, "import Pine Script")?;
     // A fixed message: serde's text can echo the submitted body.
     let v = b.map(|Json(v)| v).map_err(|_| AuthError::BadRequest("invalid request body: expected a JSON object".into()))?;
     let pine = v.get("pine").and_then(Value::as_str).unwrap_or("").trim().to_string();
@@ -529,6 +538,20 @@ alertcondition(close > hi, "break")
     /// A Messages API answer carrying `{rhai, notes}`.
     fn claude(rhai: &str, notes: &[&str]) -> Result<verify::ProbeResponse, String> {
         resp(200, &json!({"content": [{"type": "text", "text": json!({"rhai": rhai, "notes": notes}).to_string()}], "stop_reason": "end_turn"}).to_string())
+    }
+
+    #[tokio::test]
+    async fn outside_a_switched_on_schedule_nothing_is_translated() {
+        use chrono::Datelike;
+        let (h, a) = connected(FakeTransport::scripted(vec![]));
+        // Every day but today, so now is outside the hours whenever the test runs.
+        let today = chrono::Utc::now().with_timezone(&crate::timeutil::MARKET_TZ).weekday().number_from_monday();
+        let days: Vec<u32> = (1..=7).filter(|d| *d != today).collect();
+        let s: crate::schedule::Schedule = serde_json::from_value(json!({"enabled": true, "days": days, "start": "09:30", "stop": "16:00", "symbols": ["AAPL"], "interval_seconds": 600, "mode": "signals"})).unwrap();
+        crate::schedule::save(&h.auth.db.connect().unwrap(), a.user.id, &s.validate().unwrap()).unwrap();
+        let (status, _, text) = h.call(Some(&a.user), json!({"pine": PINE})).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{text}");
+        assert!(text.contains("outside its hours"), "{text}");
     }
 
     #[tokio::test]
